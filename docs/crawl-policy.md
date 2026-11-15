@@ -82,3 +82,8 @@ Las siguientes definiciones son de carácter legal, comercial y de gobierno oper
 3. **Ventanas horarias y cadencia de ejecución:**
    - **Estado:** **DECIDIDO (Fase E1.7)**. Se estableció una cadencia de 1 corrida al día a las 06:00 America/Lima (`UTC-5`) coordinada por `scripts/daily_run.py` y programada con systemd user timer (`retail-intel-daily.timer`), con reintentos únicos tras 10 minutos y límite estricto de 2 req/s.
    - **Supervisión:** documentada en `docs/operacion-diaria.md`.
+
+4. **Alcance de catálogo y prudencia de tráfico:**
+   - **Estado:** **DECIDIDO (Fase E1.7.1)**. Como medida fundamental de prudencia y respeto a la infraestructura de los retailers, el propietario restringió la recolección exclusivamente al rubro supermercado (alimentos, bebidas y limpieza) a través de `config/catalog/scope.json` y `config/catalog/tottus.json`.
+   - **Impacto en tráfico:** Reduce el catálogo de 781k a ~47k productos y el presupuesto de peticiones diario estimado de ~16,000 a **≤ ~2,000 requests/día** en total para los 4 retailers (~17 minutos de ejecución diaria a 2 req/s).
+   - **Desactivación de PDPs en Tottus:** Por decisión expresa del propietario, `--enrich-tottus-pdp` **nunca se utiliza en la corrida diaria**, eliminando decenas de miles de peticiones individuales adicionales a páginas de producto.

@@ -1,4 +1,4 @@
-# Resultados del Descubrimiento de Catálogo en Vivo (Fase E1.7)
+# Resultados del Descubrimiento de Catálogo en Vivo (Fase E1.7 / E1.7.1)
 
 Fecha de auditoría: 2026-11-15  
 Entorno: Producción (`feat/e1.7-cobertura-diaria`)  
@@ -8,91 +8,133 @@ Presupuesto ejecutado: 167 requests (límite estricto: ≤ 300 requests a 2 req/
 
 ## 1. Análisis de `robots.txt`
 
-Se consultaron los archivos `robots.txt` de los cuatro retailers bajo auditoría:
+Se consultaron y guardaron localmente los archivos `robots.txt` de los cuatro retailers bajo auditoría (`data/scratch/robots/*.txt`):
 
-| Retailer | Host | Estado HTTP | Reglas de Interés | Rutas Utilizadas Afectadas |
+| Retailer | Host | Estado HTTP | Reglas Declaradas Reales | Afección a Rutas Usadas |
 |---|---|---|---|---|
-| **Plaza Vea** | `www.plazavea.com.pe` | 200 OK | `Disallow: /buscapagina*`, `Disallow: /checkout/` | `/api/catalog_system/*` **Permitido** |
-| **Metro** | `www.metro.pe` | 200 OK | `Disallow: /checkout/`, `Disallow: /order/` | `/api/catalog_system/*` **Permitido** |
-| **Wong** | `www.wong.pe` | 200 OK | `Disallow: /checkout/`, `Disallow: /order/` | `/api/catalog_system/*` **Permitido** |
-| **Tottus** | `tottus.falabella.com.pe` | 200 OK (HTML 404 custom) | Hereda directivas Falabella: `Disallow: /checkout`, `/mi-cuenta` | `/tottus-pe/category/*`, `/tottus-pe/search` **Permitido** |
+| **Plaza Vea** | `www.plazavea.com.pe` | 200 OK | `Disallow: /checkout`, `Disallow: /sitemap/brand-{1,2,3}.xml` | `/api/catalog_system/*` **Permitido** |
+| **Metro** | `www.metro.pe` | 200 OK | `Disallow: /img/*`, `/account/*`, `/login/*`, `/checkout/*`, `/quick-view/*`, `/espiar/*`, `/buscapagina/*`; `Allow: /colecciones/*` | `/api/catalog_system/*` **Permitido** |
+| **Wong** | `www.wong.pe` | 200 OK | `Disallow: /img/*`, `/account/*`, `/login/*`, `/checkout/*`, `/busca/*`, `/quick-view/*`, `/espiar/*`, `/Site/*.aspx`; `Allow: /colecciones/*` | `/api/catalog_system/*` **Permitido** |
+| **Tottus** | `tottus.falabella.com.pe` | 200 OK | **El host no publica `robots.txt`** (responde con página HTML «Página no encontrada» de 872 KB) | `/tottus-pe/category/*`, `/tottus-pe/search` **Permitido** |
 
-**Conclusión:** Ninguna ruta utilizada por el pipeline de extracción Bronze (`/api/catalog_system/pub/category/tree/3`, `/api/catalog_system/pub/products/search`, `/tottus-pe/category/*`) se encuentra restringida ni prohibida.
+**Conclusión:** Ninguna regla de `robots.txt` prohíbe las rutas de catálogo que usamos (`/api/catalog_system/pub/category/tree/3`, `/api/catalog_system/pub/products/search`, `/tottus-pe/category/*`).
 
 ---
 
-## 2. Resumen de Descubrimiento de Catálogo
+## 2. Resumen del Catálogo Total Descubierto
 
-| Retailer | Motor / Plataforma | Departamentos (L1) | Consultas Hoja | Total Productos Declarados | Sitemaps de Referencia |
+| Retailer | Motor / Plataforma | Departamentos (L1) | Consultas Hoja | Total Productos Declarados | Sitemaps de Referencia (Muestreo) |
 |---|---|---|---|---|---|
-| **Plaza Vea** | VTEX | 40 | 3,319 | 710,246 | ~654,000 URLs (`product-0` a `product-13`) |
-| **Metro** | VTEX | 26 | 690 | 25,162 | ~25,000 URLs (`product-0` a `product-24`) |
-| **Wong** | VTEX | 27 | 702 | 33,881 | ~33,000 URLs (`product-0` a `product-32`) |
-| **Tottus** | Next.js / Falabella | 13 | 13 | 12,161 | N/A (Falabella no publica sitemap Tottus) |
-| **TOTAL** | — | **106** | **4,724** | **781,450** | **~712,000 URLs** |
+| **Plaza Vea** | VTEX | 40 | 3,319 | 710,246 | ~654,000 URLs estimadas (14 archivos `product-0`..`product-13`) |
+| **Metro** | VTEX | 26 | 690 | 25,162 | ~25,000 URLs estimadas (25 archivos `product-0`..`product-24`) |
+| **Wong** | VTEX | 27 | 702 | 33,881 | ~33,000 URLs estimadas (33 archivos `product-0`..`product-32`) |
+| **Tottus** | Next.js / Falabella | 13 | 13 | 12,161 | N/A (Falabella no publica sitemap para Tottus) |
+| **TOTAL** | — | **106** | **4,724** | **781,450** | **~712,000 URLs estimadas** |
 
-*Nota sobre concordancia de sitemaps:*
-- En **Metro**, la suma de chequeos departamentales (25,162) coincide con un error < 1% frente al sitemap de productos (~25,000 URLs).
-- En **Wong**, la suma de chequeos departamentales (33,881) concuerda casi exactamente con los 33 archivos de sitemap (~33,000 URLs).
-- En **Plaza Vea**, la suma de totales (710,246) refleja la escala de catálogo extendido (supermercado + marketplace), en estrecha concordancia con los 14 archivos de sitemap (~654,000 URLs).
+*Nota metodológica sobre sitemaps:*
+Se muestrearon 25 requests sobre un total de 72 archivos de sitemap declarados. Las cifras de URLs son estimaciones aproximadas basadas en la cantidad de archivos multiplicada por su capacidad supuesta (~1,000 URLs/archivo en Metro/Wong y ~47,000 URLs/archivo en Plaza Vea).
 
 ---
 
-## 3. Departamentos con más de 2,500 productos
+## 3. Departamentos con más de 2,500 productos y Tope por Consulta
 
-En VTEX, la API tiene un tope intrínseco de 2,500 productos por consulta (`query_cap` implementado en el runner). El descubrimiento automático desciende hasta las categorías hoja (L3) para asegurar que la mayoría de consultas no excedan este límite.
-
-- **Plaza Vea:** 
-  - Los departamentos agregados (e.g. Supermercado, Electrohogar, Tecnología, Hogar) superan los 2,500 productos. 
-  - Al dividirse en 3,319 consultas hoja, la inmensa mayoría tiene menos de 2,500 productos.
-  - Para aquellas hojas de marketplace masivo que superen los 2,500 productos, el runner se detiene limpiamente con `stop_reason: query_cap` al alcanzar el offset 2,500 y registra el `total_available` completo en las métricas.
-- **Metro y Wong:** 
-  - Todos los departamentos hoja se encuentran cómodamente dentro de los límites (promedio de 35 a 50 productos por hoja).
-- **Tottus:**
-  - `cat7040473` (Alimentos y Bebidas) declara 3,529 productos.
-  - Tottus opera sobre Next.js y soporta paginación superior a 50 páginas. Se comprobó empíricamente en la Tarea 10 que la página 74 (última página a 48 productos/página) responde exitosamente con 39 productos, sin sufrir corte en 2,500.
+En VTEX, la API tiene un tope técnico de 2,500 productos por consulta (`query_cap`).
+- **Medición de descubrimiento:** Durante la fase de descubrimiento solo se midieron los totales a nivel de departamento (L1). El total de productos por consulta hoja individual se medirá de forma efectiva durante la primera corrida completa mediante la cabecera `resources` (`total_available`), y cualquier consulta truncada será reportada con las alertas `D2_INCOMPLETE` o `D3_LOW_COVERAGE`.
+- **Plaza Vea:** Los departamentos masivos (Abarrotes, Limpieza, Electrohogar, Tecnología) superan los 2,500 productos agregados, pero el árbol se descompone en hojas de nivel 3 o 4 para minimizar el impacto del tope.
+- **Tottus:** `cat7040473` (Alimentos y Bebidas) declara 3,529 productos. Se comprobó empíricamente que su paginación Next.js soporta páginas avanzadas: la página 74 (última a 48 ítems/página) respondió con 39 productos válidos sin corte en 2,500.
 
 ---
 
-## 4. Estimación de Corrida Diaria
+## 4. Métricas Medidas en el Piloto (Disco y Tráfico)
 
-### 4.1. Presupuesto de Requests
-- **Descubrimiento VTEX:** 41 (PV) + 27 (Metro) + 28 (Wong) = 96 requests.
-- **Extracción VTEX:**
-  - Plaza Vea: ~3,319 consultas hoja (promedio ~4.2 páginas por consulta) ≈ 14,000 requests.
-  - Metro: ~690 consultas hoja (la mayoría de 1 página) ≈ 750 requests.
-  - Wong: ~702 consultas hoja ≈ 850 requests.
-- **Extracción Tottus:**
-  - 13 categorías, 12,161 productos / 48 por página = 255 requests.
-- **Total estimado por corrida diaria:** **~16,000 requests**.
+A diferencia de estimaciones genéricas de filas tabulares, la medición empírica sobre los archivos Parquet ZSTD del piloto (`data/bronze/dt=2026-11-14/`) evidencia el impacto de almacenar el payload completo (`raw_payload`):
 
-### 4.2. Duración Estimada
-A una tasa sostenida de 2 req/s (500 ms de pausa entre requests):
-$$\text{Duración} = \frac{16,000 \text{ req}}{2 \text{ req/s}} = 8,000 \text{ s} \approx 2.2 \text{ horas}$$
-El servicio `retail-intel-daily.service` tiene configurado un `TimeoutStartSec=6h`, lo que otorga una holgura de casi 3x frente al tiempo estimado.
+| Retailer | Bytes / Fila SKU (ZSTD) | % Ocupado por `raw_payload` | Tráfico Medido / Página (20 ítems) |
+|---|---|---|---|
+| **Plaza Vea** | 2,197 B | 84 % | ~0.723 MB |
+| **Metro** | 8,132 B | 97 % | ~0.723 MB |
+| **Wong** | 6,886 B | 96 % | ~0.723 MB |
+| **Tottus** | 643 B | 40 % | ~0.150 MB |
 
-### 4.3. Consumo de Disco por Día
-- Tamaño promedio por fila SKU en Parquet comprimido (snappy): ~350 bytes.
-- Total estimado de registros diarios: ~780,000 filas.
-- **Volumen Parquet por día:** $\approx 270\text{ MB/día}$.
-- **Índices de deduplicación, logs y reportes:** $\approx 15\text{ MB/día}$.
-- **Crecimiento neto diario:** $\approx 285\text{ MB/día}$ ($\approx 8.5\text{ GB/mes}$).
-- Totalmente compatible con la guarda de seguridad de `MIN_FREE_GIB = 5` GiB.
+- **Escenario Catálogo Completo (Descartado):** Extraer los 781,450 productos declarados representaría ~2 GB/día de almacenamiento Parquet y ~12 GB/día de transferencia de red, de los cuales el 96% en Plaza Vea corresponde a productos de marketplace fuera del negocio de supermercado.
 
 ---
 
-## 5. Detección Proactiva de Nuevas Categorías en Tottus
+## 5. Alcance Supermercado (Decisión del Propietario)
 
-Dado que Tottus no dispone de un endpoint estándar de árbol de categorías como VTEX, se propone el siguiente mecanismo automatizado:
-1. **Inspección de Facetas en Búsqueda:** Tottus expone en `__NEXT_DATA__` (`props.pageProps.facets`) el desglose de categorías bajo la faceta `L0_category_paths`.
-2. **Auditoría Semanal de Cobertura:**
-   - Un script liviano ejecuta 5 búsquedas representativas de amplio espectro (`alimentos`, `limpieza`, `electro`, `bebe`, `mascotas`).
-   - Extrae los pares `(cat_id, slug)` presentes en `L0_category_paths` y los compara contra `config/catalog/tottus.json`.
-3. **Alerta de Drift de Catálogo:** Si se detecta un `cat_id` nuevo en producción que no esté en el archivo de configuración, el reporte diario genera una advertencia para incorporar la nueva ruta.
+Para evitar saturación con categorías no relevantes de marketplace (e.g. tecnología, electrohogar, vestuario), el propietario determinó **restringir la recolección exclusivamente al rubro supermercado**: alimentos, bebidas (incluyendo alcohólicas) y limpieza. Quedan fuera higiene y cuidado personal, bebé y mascotas.
+
+El alcance está formalizado en `config/catalog/scope.json` y `config/catalog/tottus.json`:
+
+### Departamentos en Alcance y Totales Medidos
+
+#### Plaza Vea (14 departamentos, total: 16,838 productos)
+- `C:/431/` Abarrotes: 3,388
+- `C:/399/` Limpieza: 4,720
+- `C:/4180/` Vinos, licores y cervezas: 1,865
+- `C:/493/` Panadería y Pastelería: 1,142
+- `C:/478/` Desayunos: 1,095
+- `C:/2/` Bebidas: 770
+- `C:/621/` Quesos y Fiambres: 715
+- `C:/845/` Lácteos y Huevos: 620
+- `C:/1383/` Mercado Saludable: 582
+- `C:/77/` Frutas y Verduras: 541
+- `C:/814/` Carnes, Aves y Pescados: 430
+- `C:/1046/` Packs: 421
+- `C:/210/` Congelados: 282
+- `C:/1073/` Pollo Rostizado y Comidas Preparadas: 267
+
+#### Metro (12 departamentos, total: 10,912 productos)
+- `C:/1700/` Abarrotes: 2,984
+- `C:/1900/` Limpieza: 1,186
+- `C:/2100/` Cervezas, Vinos y Licores: 1,358
+- `C:/1001253/` Desayuno: 1,188
+- `C:/1001436/` Lácteos: 846
+- `C:/1800/` Aguas y Bebidas: 651
+- `C:/1001327/` Carnes, Aves y Pescados: 580
+- `C:/800/` Frutas y Verduras: 568
+- `C:/1001374/` Panadería y Pastelería: 507
+- `C:/1400/` Embutidos y Fiambres: 451
+- `C:/1200/` Congelados: 378
+- `C:/1001402/` Comidas y Rostizados: 215
+
+#### Wong (13 departamentos, total: 15,247 productos)
+- `C:/1700/` Abarrotes: 3,826
+- `C:/1900/` Limpieza: 1,245
+- `C:/2100/` Cervezas, Vinos y Licores: 2,801
+- `C:/1001253/` Desayuno: 1,525
+- `C:/1001436/` Lácteos: 1,046
+- `C:/1800/` Aguas y Bebidas: 720
+- `C:/1001327/` Carnes, Aves y Pescados: 685
+- `C:/800/` Frutas y Verduras: 638
+- `C:/1001374/` Panadería y Pastelería: 607
+- `C:/1400/` Embutidos y Fiambres: 426
+- `C:/1200/` Congelados: 513
+- `C:/1001402/` Comidas y Rostizados: 258
+- `C:/1001739/` Vive Sano: 957
+
+#### Tottus (2 categorías, total: 4,228 productos)
+- `/tottus-pe/category/cat7040473/Alimentos-y-bebidas`: 3,529
+- `/tottus-pe/category/cat13920465/Utiles-de-aseo-y-limpieza`: 699
+
+### Estimación Previa para la Corrida Diaria de Supermercado
+- **Total productos en alcance:** **47,225 productos** (reducción del 94% frente al catálogo total no filtrado).
+- **Volumen de requests diario estimado:** **≤ 2,000 requests** (incluyendo descubrimiento con scope y paginación a 50 ítems/página en VTEX y 48 en Tottus).
+- **Duración estimada:** **~17 minutos** a 2 req/s.
+- **Almacenamiento estimado:** **~233 MB/día de Parquet** (~7 GB/mes local con retención de 30 días, respaldado íntegramente en Google Drive).
+*(Todas las cifras de esta sección constituyen una estimación previa sujeta a verificación empírica tras la primera corrida).*
 
 ---
 
-## 6. Registro de Requests Utilizadas en la Tarea 10
+## 6. Detección Proactiva de Nuevas Categorías en Tottus
+
+Dado que Tottus opera sobre Next.js y no dispone de árbol VTEX:
+1. Las facetas de categoría se encuentran en `props.pageProps.facets` bajo la clave `L0_category_paths`.
+2. Una auditoría periódica de búsqueda puede rastrear términos clave (`alimentos`, `limpieza`) para detectar si se incorporan nuevos IDs o slugs departamentales en `config/catalog/tottus.json`.
+
+---
+
+## 7. Registro de Requests Utilizadas en la Tarea 10
 
 | Paso | Operación | Requests |
 |---|---|---|
