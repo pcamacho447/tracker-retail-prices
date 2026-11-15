@@ -150,6 +150,12 @@ pub async fn run_ingest(
         let mut latest_cp: Option<CheckpointState> = None;
 
         while pages_this_run < config.max_pages {
+            if cap.is_some_and(|c| offset >= c) {
+                cat_stop_reason = Some("query_cap");
+                cat_next_offset = offset;
+                break;
+            }
+
             match adapter
                 .fetch_page(category, offset, effective_page_size, &category_ctx)
                 .await
@@ -1374,6 +1380,67 @@ mod tests {
         };
         let metrics2 = run_ingest(&adapter2, &http, &cfg2).await.unwrap();
         assert_eq!(calls2.load(Ordering::SeqCst), 2);
+        assert_eq!(metrics2.categories_detail[0].stop_reason, "query_cap");
+        assert_eq!(metrics2.categories_detail[0].next_offset, 4);
+        assert_eq!(metrics2.status, "truncated");
+    }
+
+    #[tokio::test]
+    async fn run_ingest_resume_after_query_cap_does_not_fetch_past_cap() {
+        let dir = TempDir::new().unwrap();
+        let prod_json = r#"[
+            {"productId":"1","productName":"P1","items":[{"itemId":"101","sellers":[]}]},
+            {"productId":"2","productName":"P2","items":[{"itemId":"102","sellers":[]}]}
+        ]"#;
+
+        let (base_url, calls) = spawn_vtex_sequence(vec![
+            (206, prod_json.to_string()),
+            (206, prod_json.to_string()),
+            (206, prod_json.to_string()),
+        ])
+        .await;
+
+        let http = fast_http();
+        let base_adapter =
+            VtexAdapter::with_base_url(VtexRetailer::PlazaVea, &base_url, http.clone());
+        let adapter = CappedVtexAdapter {
+            inner: base_adapter,
+            cap: 4,
+        };
+
+        let cfg = IngestConfig {
+            retailer: "plazavea".to_string(),
+            categories: vec!["lacteos".to_string()],
+            page_size: 2,
+            max_pages: 10,
+            output_dir: dir.path().to_path_buf(),
+            resume: true,
+            market_id: "PE".to_string(),
+            postal_code: None,
+        };
+
+        let metrics = run_ingest(&adapter, &http, &cfg).await.unwrap();
+        assert_eq!(calls.load(Ordering::SeqCst), 2);
+        assert_eq!(metrics.categories_detail[0].stop_reason, "query_cap");
+        assert_eq!(metrics.categories_detail[0].next_offset, 4);
+        assert_eq!(metrics.status, "truncated");
+
+        // 2ª corrida, mismo output_dir y config, con un mock nuevo de 3 páginas llenas
+        let (base_url2, calls2) = spawn_vtex_sequence(vec![
+            (206, prod_json.to_string()),
+            (206, prod_json.to_string()),
+            (206, prod_json.to_string()),
+        ])
+        .await;
+        let base_adapter2 =
+            VtexAdapter::with_base_url(VtexRetailer::PlazaVea, &base_url2, http.clone());
+        let adapter2 = CappedVtexAdapter {
+            inner: base_adapter2,
+            cap: 4,
+        };
+
+        let metrics2 = run_ingest(&adapter2, &http, &cfg).await.unwrap();
+        assert_eq!(calls2.load(Ordering::SeqCst), 0);
         assert_eq!(metrics2.categories_detail[0].stop_reason, "query_cap");
         assert_eq!(metrics2.categories_detail[0].next_offset, 4);
         assert_eq!(metrics2.status, "truncated");
