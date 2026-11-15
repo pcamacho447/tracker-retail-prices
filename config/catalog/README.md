@@ -53,14 +53,14 @@ Cada archivo de plan es un JSON que cumple la estructura `CatalogPlan` (`rust-in
 Para evitar saturación con información fuera del rubro de consumo masivo (e.g. electrónica o vestuario de marketplace), el archivo versionado `config/catalog/scope.json` define el alcance estricto de recolección para los retailers VTEX.
 
 ### Criterio
-- **Alcance supermercado:** Alimentos, bebidas (incluyendo alcohólicas) y limpieza.
-- **Exclusiones deliberadas:** Higiene y cuidado personal, bebé y mascotas (para evitar las decenas de miles de productos de marketplace de terceros en Plaza Vea).
+- **Alcance supermercado:** Alimentos, bebidas (incluyendo alcohólicas), limpieza, higiene y cuidado personal, y mascotas (ampliado por el propietario el 15-nov-2026).
+- **Exclusiones deliberadas:** Bebé. En Plaza Vea también Belleza (`C:/1138/`), departamento aparte de Cuidado Personal y Salud.
 
 ### Formato de `scope.json`
 ```json
 {
   "version": 1,
-  "criterion": "supermercado: alimentos, bebidas (incluye alcohol) y limpieza; sin higiene/cuidado personal, bebé ni mascotas",
+  "criterion": "supermercado: alimentos, bebidas (incluye alcohol), limpieza, higiene/cuidado personal y mascotas; sin bebé (y en Plaza Vea sin Belleza)",
   "retailers": {
     "plazavea": [
       {"query": "C:/431/", "label": "Abarrotes"},

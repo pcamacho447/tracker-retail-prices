@@ -84,6 +84,6 @@ Las siguientes definiciones son de carácter legal, comercial y de gobierno oper
    - **Supervisión:** documentada en `docs/operacion-diaria.md`.
 
 4. **Alcance de catálogo y prudencia de tráfico:**
-   - **Estado:** **DECIDIDO (Fase E1.7.1)**. Como medida fundamental de prudencia y respeto a la infraestructura de los retailers, el propietario restringió la recolección exclusivamente al rubro supermercado (alimentos, bebidas y limpieza) a través de `config/catalog/scope.json` y `config/catalog/tottus.json`.
-   - **Impacto en tráfico:** Reduce el catálogo de 781k a ~47k productos y el presupuesto de peticiones diario estimado de ~16,000 a **≤ ~2,000 requests/día** en total para los 4 retailers (~17 minutos de ejecución diaria a 2 req/s).
+   - **Estado:** **DECIDIDO (Fase E1.7.1)**. Como medida fundamental de prudencia y respeto a la infraestructura de los retailers, el propietario restringió la recolección al rubro supermercado (alimentos, bebidas, limpieza y, desde el 15-nov-2026, higiene/cuidado personal y mascotas; sin bebé) a través de `config/catalog/scope.json` y `config/catalog/tottus.json`.
+   - **Impacto en tráfico:** Reduce el catálogo de 781k a ~117k productos y el presupuesto de peticiones diario estimado de ~16,000 a **~3,700 requests/día** en total para los 4 retailers (~30–40 minutos a 2 req/s). Estimación; la primera corrida completa da la cifra real.
    - **Desactivación de PDPs en Tottus:** Por decisión expresa del propietario, `--enrich-tottus-pdp` **nunca se utiliza en la corrida diaria**, eliminando decenas de miles de peticiones individuales adicionales a páginas de producto.

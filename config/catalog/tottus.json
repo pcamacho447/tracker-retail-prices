@@ -10,6 +10,14 @@
     {
       "query": "/tottus-pe/category/cat13920465/Utiles-de-aseo-y-limpieza",
       "label": "Supermercado > Útiles de Aseo y Limpieza"
+    },
+    {
+      "query": "/tottus-pe/category/cat40498/Belleza-higiene-y-salud",
+      "label": "Supermercado > Belleza, Higiene y Salud"
+    },
+    {
+      "query": "/tottus-pe/category/cat8050466/Mascotas",
+      "label": "Supermercado > Mascotas"
     }
   ],
   "checks": [
@@ -22,6 +30,16 @@
       "query": "/tottus-pe/category/cat13920465/Utiles-de-aseo-y-limpieza",
       "label": "Útiles de Aseo y Limpieza",
       "total": 699
+    },
+    {
+      "query": "/tottus-pe/category/cat40498/Belleza-higiene-y-salud",
+      "label": "Belleza, Higiene y Salud",
+      "total": 1718
+    },
+    {
+      "query": "/tottus-pe/category/cat8050466/Mascotas",
+      "label": "Mascotas",
+      "total": 269
     }
   ]
 }

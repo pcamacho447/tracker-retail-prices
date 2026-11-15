@@ -492,11 +492,13 @@ mod tests {
         let expected_queries = [
             "/tottus-pe/category/cat7040473/Alimentos-y-bebidas",
             "/tottus-pe/category/cat13920465/Utiles-de-aseo-y-limpieza",
+            "/tottus-pe/category/cat40498/Belleza-higiene-y-salud",
+            "/tottus-pe/category/cat8050466/Mascotas",
         ];
         let actual_queries: Vec<&str> = plan.queries.iter().map(|q| q.query.as_str()).collect();
         assert_eq!(actual_queries, expected_queries);
 
-        assert_eq!(plan.checks.len(), 2);
+        assert_eq!(plan.checks.len(), 4);
         assert_eq!(
             plan.checks[0].query,
             "/tottus-pe/category/cat7040473/Alimentos-y-bebidas"
@@ -507,6 +509,8 @@ mod tests {
             "/tottus-pe/category/cat13920465/Utiles-de-aseo-y-limpieza"
         );
         assert_eq!(plan.checks[1].total, Some(699));
+        assert_eq!(plan.checks[2].total, Some(1718));
+        assert_eq!(plan.checks[3].total, Some(269));
     }
 
     #[test]
@@ -671,10 +675,10 @@ mod tests {
     fn repo_scope_file_is_loadable() {
         let path = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../config/catalog/scope.json");
         let pv = load_scope(&path, "plazavea").unwrap();
-        assert_eq!(pv.len(), 14);
+        assert_eq!(pv.len(), 16);
         let me = load_scope(&path, "metro").unwrap();
-        assert_eq!(me.len(), 12);
+        assert_eq!(me.len(), 14);
         let wo = load_scope(&path, "wong").unwrap();
-        assert_eq!(wo.len(), 13);
+        assert_eq!(wo.len(), 16);
     }
 }

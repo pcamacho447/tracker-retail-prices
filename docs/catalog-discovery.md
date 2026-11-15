@@ -62,13 +62,13 @@ A diferencia de estimaciones genéricas de filas tabulares, la medición empíri
 
 ## 5. Alcance Supermercado (Decisión del Propietario)
 
-Para evitar saturación con categorías no relevantes de marketplace (e.g. tecnología, electrohogar, vestuario), el propietario determinó **restringir la recolección exclusivamente al rubro supermercado**: alimentos, bebidas (incluyendo alcohólicas) y limpieza. Quedan fuera higiene y cuidado personal, bebé y mascotas.
+Para evitar saturación con categorías no relevantes de marketplace (e.g. tecnología, electrohogar, vestuario), el propietario determinó **restringir la recolección exclusivamente al rubro supermercado**: alimentos, bebidas (incluyendo alcohólicas) y limpieza. El 15-nov-2026 el propietario amplió el alcance a **higiene y cuidado personal y mascotas**; sigue fuera bebé. En Plaza Vea, Belleza (`C:/1138/`, 37,228 productos) queda fuera: es un departamento aparte de Cuidado Personal y Salud (decisión del planificador, editable en `scope.json`). En Metro y Wong la higiene viene en un solo departamento, "Higiene, Salud y Belleza", que entra completo.
 
 El alcance está formalizado en `config/catalog/scope.json` y `config/catalog/tottus.json`:
 
 ### Departamentos en Alcance y Totales Medidos
 
-#### Plaza Vea (14 departamentos, total: 16,838 productos)
+#### Plaza Vea (16 departamentos, total: 77,753 productos)
 - `C:/431/` Abarrotes: 3,388
 - `C:/399/` Limpieza: 4,720
 - `C:/4180/` Vinos, licores y cervezas: 1,865
@@ -83,8 +83,10 @@ El alcance está formalizado en `config/catalog/scope.json` y `config/catalog/to
 - `C:/1046/` Packs: 421
 - `C:/210/` Congelados: 282
 - `C:/1073/` Pollo Rostizado y Comidas Preparadas: 267
+- `C:/297/` Cuidado Personal y Salud: 49,265
+- `C:/620/` Mascotas: 11,650
 
-#### Metro (12 departamentos, total: 10,912 productos)
+#### Metro (14 departamentos, total: 14,023 productos)
 - `C:/1700/` Abarrotes: 2,984
 - `C:/1900/` Limpieza: 1,186
 - `C:/2100/` Cervezas, Vinos y Licores: 1,358
@@ -97,8 +99,10 @@ El alcance está formalizado en `config/catalog/scope.json` y `config/catalog/to
 - `C:/1400/` Embutidos y Fiambres: 451
 - `C:/1200/` Congelados: 378
 - `C:/1001402/` Comidas y Rostizados: 215
+- `C:/2200/` Higiene, Salud y Belleza: 2,144
+- `C:/2000/` Mascotas: 967
 
-#### Wong (13 departamentos, total: 15,247 productos)
+#### Wong (16 departamentos, total: 19,230 productos)
 - `C:/1700/` Abarrotes: 3,826
 - `C:/1900/` Limpieza: 1,245
 - `C:/2100/` Cervezas, Vinos y Licores: 2,801
@@ -112,16 +116,22 @@ El alcance está formalizado en `config/catalog/scope.json` y `config/catalog/to
 - `C:/1200/` Congelados: 513
 - `C:/1001402/` Comidas y Rostizados: 258
 - `C:/1001739/` Vive Sano: 957
+- `C:/2200/` Higiene, Salud y Belleza: 2,852
+- `C:/2000/` Mascotas: 1,018
+- `C:/1001673/` Dermocosmética: 113
 
-#### Tottus (2 categorías, total: 4,228 productos)
+#### Tottus (4 categorías, total: 6,215 productos)
 - `/tottus-pe/category/cat7040473/Alimentos-y-bebidas`: 3,529
 - `/tottus-pe/category/cat13920465/Utiles-de-aseo-y-limpieza`: 699
+- `/tottus-pe/category/cat40498/Belleza-higiene-y-salud`: 1,718
+- `/tottus-pe/category/cat8050466/Mascotas`: 269
 
 ### Estimación Previa para la Corrida Diaria de Supermercado
-- **Total productos en alcance:** **47,225 productos** (reducción del 94% frente al catálogo total no filtrado).
-- **Volumen de requests diario estimado:** **≤ 2,000 requests** (incluyendo descubrimiento con scope y paginación a 50 ítems/página en VTEX y 48 en Tottus).
-- **Duración estimada:** **~17 minutos** a 2 req/s.
-- **Almacenamiento estimado:** **~233 MB/día de Parquet** (~7 GB/mes local con retención de 30 días, respaldado íntegramente en Google Drive).
+- **Total productos en alcance:** **117,221 productos** (85% menos que el catálogo total sin filtrar). Plaza Vea Cuidado Personal y Salud aporta 49,265 por sí solo.
+- **Volumen de requests diario estimado:** **~3,700 requests** (productos/50 + una página parcial por hoja; 1,246 hojas VTEX) (incluyendo descubrimiento con scope y paginación a 50 ítems/página en VTEX y 48 en Tottus).
+- **Duración estimada:** **~30–40 minutos** a 2 req/s.
+- **Almacenamiento estimado:** **~420 MB/día de Parquet** (bytes por fila del piloto: PV 2,197, Metro 8,132, Wong 6,886, Tottus 643), ~12.6 GB/mes. Local: ~13 GB con retención de 30 días; Drive: todo el histórico.
+- **Hojas con más de 2,500 productos:** no medidas. Si alguno de los departamentos nuevos las tiene, parará por `query_cap` y el día quedará marcado `D2_INCOMPLETE`.
 *(Todas las cifras de esta sección constituyen una estimación previa sujeta a verificación empírica tras la primera corrida).*
 
 ---
