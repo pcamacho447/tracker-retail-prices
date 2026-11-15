@@ -14,6 +14,7 @@ use uuid::Uuid;
 
 pub mod adapter;
 pub mod adapters;
+pub mod catalog;
 pub mod checkpoint;
 pub mod dedup;
 pub mod domain;

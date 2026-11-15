@@ -51,8 +51,22 @@ pub struct Cli {
     #[arg(long, value_enum)]
     pub retailer: RetailerArg,
 
-    #[arg(long, value_delimiter = ',', required = true)]
+    #[arg(
+        long,
+        value_delimiter = ',',
+        conflicts_with = "categories_file",
+        required_unless_present_any = ["categories_file", "discover_categories"]
+    )]
     pub categories: Vec<String>,
+
+    #[arg(long, conflicts_with = "categories")]
+    pub categories_file: Option<PathBuf>,
+
+    #[arg(long)]
+    pub discover_categories: Option<PathBuf>,
+
+    #[arg(long, default_value_t = 3)]
+    pub discover_levels: u8,
 
     #[arg(long, default_value_t = 20)]
     pub page_size: usize,
@@ -114,13 +128,22 @@ pub fn build_adapter_for_cli(
 }
 
 pub fn cli_to_config(cli: &Cli) -> anyhow::Result<IngestConfig> {
-    let categories: Vec<String> = cli
-        .categories
-        .iter()
-        .filter_map(|c| normalize_opt_string(Some(c)))
-        .collect();
-    if categories.is_empty() {
-        bail!("--categories must contain at least one non-empty category or query");
+    if cli.discover_categories.is_some() && cli.retailer == RetailerArg::Tottus {
+        bail!("Tottus catalog is configured manually in config/catalog/tottus.json");
+    }
+
+    let categories: Vec<String> = if let Some(path) = &cli.categories_file {
+        let plan = ingestor::catalog::load_catalog_plan(path, cli.retailer.as_str())?;
+        plan.queries.into_iter().map(|q| q.query).collect()
+    } else {
+        cli.categories
+            .iter()
+            .filter_map(|c| normalize_opt_string(Some(c)))
+            .collect()
+    };
+
+    if categories.is_empty() && cli.discover_categories.is_none() {
+        bail!("--categories or --categories-file must contain at least one non-empty category or query");
     }
     if cli.page_size == 0 {
         bail!("--page-size must be greater than 0");
@@ -159,6 +182,30 @@ async fn main() -> anyhow::Result<()> {
     let config = cli_to_config(&cli)?;
     let user_agent = cli.user_agent.as_deref().unwrap_or(DEFAULT_USER_AGENT);
     let http = Arc::new(RateLimitedHttpClient::with_user_agent(user_agent)?);
+
+    if let Some(out_path) = &cli.discover_categories {
+        let vtex_retailer = match cli.retailer {
+            RetailerArg::PlazaVea => VtexRetailer::PlazaVea,
+            RetailerArg::Metro => VtexRetailer::Metro,
+            RetailerArg::Wong => VtexRetailer::Wong,
+            RetailerArg::Tottus => {
+                bail!("Tottus catalog is configured manually in config/catalog/tottus.json");
+            }
+        };
+        let adapter = VtexAdapter::new(vtex_retailer, http.clone());
+        let plan = ingestor::catalog::discover_vtex(&adapter, &http, cli.discover_levels).await?;
+        ingestor::catalog::write_catalog_plan(out_path, &plan)?;
+
+        let queries_count = plan.queries.len();
+        let checks_count = plan.checks.len();
+        let checks_with_total = plan.checks.iter().filter(|c| c.total.is_some()).count();
+        let requests_ok = 1 + checks_with_total;
+        println!(
+            "queries={queries_count} checks={checks_count} checks_with_total={checks_with_total} requests_ok={requests_ok}"
+        );
+        return Ok(());
+    }
+
     let adapter = build_adapter_for_cli(&cli, http.clone());
 
     let metrics = run_ingest(adapter.as_ref(), &http, &config).await?;
@@ -331,5 +378,61 @@ mod tests {
         ])
         .unwrap();
         assert_eq!(without_ua.user_agent, None);
+    }
+
+    #[test]
+    fn cli_accepts_categories_file_instead_of_categories() {
+        let dir = tempfile::tempdir().unwrap();
+        let plan_path = dir.path().join("plan.json");
+        let plan = ingestor::catalog::CatalogPlan {
+            retailer: "plazavea".to_string(),
+            generated_at: chrono::Utc::now(),
+            source: "test".to_string(),
+            queries: vec![ingestor::catalog::CatalogQuery {
+                query: "C:/1/".to_string(),
+                label: "Lácteos".to_string(),
+            }],
+            checks: vec![],
+        };
+        ingestor::catalog::write_catalog_plan(&plan_path, &plan).unwrap();
+
+        let cli = Cli::try_parse_from([
+            "ingestor",
+            "--retailer",
+            "plazavea",
+            "--categories-file",
+            plan_path.to_str().unwrap(),
+        ])
+        .unwrap();
+        let cfg = cli_to_config(&cli).unwrap();
+        assert_eq!(cfg.categories, vec!["C:/1/"]);
+    }
+
+    #[test]
+    fn cli_rejects_categories_with_categories_file() {
+        let res = Cli::try_parse_from([
+            "ingestor",
+            "--retailer",
+            "plazavea",
+            "--categories",
+            "C:/1/",
+            "--categories-file",
+            "/tmp/plan.json",
+        ]);
+        assert!(res.is_err());
+    }
+
+    #[test]
+    fn cli_rejects_discover_for_tottus() {
+        let cli = Cli::try_parse_from([
+            "ingestor",
+            "--retailer",
+            "tottus",
+            "--discover-categories",
+            "/tmp/out.json",
+        ])
+        .unwrap();
+        let err = cli_to_config(&cli).unwrap_err().to_string();
+        assert!(err.contains("Tottus catalog is configured manually in config/catalog/tottus.json"));
     }
 }
