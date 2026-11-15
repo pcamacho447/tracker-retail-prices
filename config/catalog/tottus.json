@@ -1,7 +1,7 @@
 {
   "retailer": "tottus",
   "generated_at": "2026-11-15T19:30:00Z",
-  "source": "manual-discovery-next-data",
+  "source": "manual-discovery-next-data+scope",
   "queries": [
     {
       "query": "/tottus-pe/category/cat7040473/Alimentos-y-bebidas",
@@ -10,50 +10,6 @@
     {
       "query": "/tottus-pe/category/cat13920465/Utiles-de-aseo-y-limpieza",
       "label": "Supermercado > Útiles de Aseo y Limpieza"
-    },
-    {
-      "query": "/tottus-pe/category/cat40498/Belleza-higiene-y-salud",
-      "label": "Supermercado > Belleza, Higiene y Salud"
-    },
-    {
-      "query": "/tottus-pe/category/cat40497/Mundo-Bebe",
-      "label": "Supermercado > Mundo Bebé"
-    },
-    {
-      "query": "/tottus-pe/category/cat8050466/Mascotas",
-      "label": "Supermercado > Mascotas"
-    },
-    {
-      "query": "/tottus-pe/category/cat40584/Electrohogar",
-      "label": "Tienda > Electrohogar"
-    },
-    {
-      "query": "/tottus-pe/category/CATG11947/Decohogar",
-      "label": "Tienda > Decohogar"
-    },
-    {
-      "query": "/tottus-pe/category/cat50684/Dormitorio",
-      "label": "Tienda > Dormitorio"
-    },
-    {
-      "query": "/tottus-pe/category/CATG11951/Muebles-y-Organizacion",
-      "label": "Tienda > Muebles y Organización"
-    },
-    {
-      "query": "/tottus-pe/category/CATG33544/Ninos-y-Jugueteria",
-      "label": "Tienda > Niños y Juguetería"
-    },
-    {
-      "query": "/tottus-pe/category/CATG36090/Calzado-y-zapatillas",
-      "label": "Tienda > Calzado y Zapatillas"
-    },
-    {
-      "query": "/tottus-pe/category/cat40571/Deportes-y-aire-libre",
-      "label": "Tienda > Deportes y Aire Libre"
-    },
-    {
-      "query": "/tottus-pe/category/CATG11950/Moda",
-      "label": "Tienda > Moda"
     }
   ],
   "checks": [
@@ -66,61 +22,6 @@
       "query": "/tottus-pe/category/cat13920465/Utiles-de-aseo-y-limpieza",
       "label": "Útiles de Aseo y Limpieza",
       "total": 699
-    },
-    {
-      "query": "/tottus-pe/category/cat40498/Belleza-higiene-y-salud",
-      "label": "Belleza, Higiene y Salud",
-      "total": 1718
-    },
-    {
-      "query": "/tottus-pe/category/cat40497/Mundo-Bebe",
-      "label": "Mundo Bebé",
-      "total": 733
-    },
-    {
-      "query": "/tottus-pe/category/cat8050466/Mascotas",
-      "label": "Mascotas",
-      "total": 269
-    },
-    {
-      "query": "/tottus-pe/category/cat40584/Electrohogar",
-      "label": "Electrohogar",
-      "total": 444
-    },
-    {
-      "query": "/tottus-pe/category/CATG11947/Decohogar",
-      "label": "Decohogar",
-      "total": 1040
-    },
-    {
-      "query": "/tottus-pe/category/cat50684/Dormitorio",
-      "label": "Dormitorio",
-      "total": 1318
-    },
-    {
-      "query": "/tottus-pe/category/CATG11951/Muebles-y-Organizacion",
-      "label": "Muebles y Organización",
-      "total": 203
-    },
-    {
-      "query": "/tottus-pe/category/CATG33544/Ninos-y-Jugueteria",
-      "label": "Niños y Juguetería",
-      "total": 1442
-    },
-    {
-      "query": "/tottus-pe/category/CATG36090/Calzado-y-zapatillas",
-      "label": "Calzado y Zapatillas",
-      "total": 338
-    },
-    {
-      "query": "/tottus-pe/category/cat40571/Deportes-y-aire-libre",
-      "label": "Deportes y Aire Libre",
-      "total": 196
-    },
-    {
-      "query": "/tottus-pe/category/CATG11950/Moda",
-      "label": "Moda",
-      "total": 232
     }
   ]
 }

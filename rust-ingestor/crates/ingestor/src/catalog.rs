@@ -489,7 +489,24 @@ mod tests {
         let path =
             Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../config/catalog/tottus.json");
         let plan = load_catalog_plan(&path, "tottus").unwrap();
-        assert!(!plan.queries.is_empty());
+        let expected_queries = [
+            "/tottus-pe/category/cat7040473/Alimentos-y-bebidas",
+            "/tottus-pe/category/cat13920465/Utiles-de-aseo-y-limpieza",
+        ];
+        let actual_queries: Vec<&str> = plan.queries.iter().map(|q| q.query.as_str()).collect();
+        assert_eq!(actual_queries, expected_queries);
+
+        assert_eq!(plan.checks.len(), 2);
+        assert_eq!(
+            plan.checks[0].query,
+            "/tottus-pe/category/cat7040473/Alimentos-y-bebidas"
+        );
+        assert_eq!(plan.checks[0].total, Some(3529));
+        assert_eq!(
+            plan.checks[1].query,
+            "/tottus-pe/category/cat13920465/Utiles-de-aseo-y-limpieza"
+        );
+        assert_eq!(plan.checks[1].total, Some(699));
     }
 
     #[test]
