@@ -14,7 +14,7 @@ use ingestor::adapter::RetailerAdapter;
 use ingestor::adapters::falabella::FalabellaListingAdapter;
 use ingestor::adapters::vtex::{VtexAdapter, VtexRetailer};
 use ingestor::domain::normalize_opt_string;
-use ingestor::http::RateLimitedHttpClient;
+use ingestor::http::{RateLimitedHttpClient, DEFAULT_USER_AGENT};
 use ingestor::runner::{run_ingest, IngestConfig};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, ValueEnum)]
@@ -78,6 +78,9 @@ pub struct Cli {
 
     #[arg(long, default_value = "state/tottus_ean_cache.json")]
     pub tottus_ean_cache: PathBuf,
+
+    #[arg(long)]
+    pub user_agent: Option<String>,
 }
 
 pub fn build_adapter(
@@ -154,7 +157,8 @@ async fn main() -> anyhow::Result<()> {
 
     let cli = Cli::parse();
     let config = cli_to_config(&cli)?;
-    let http = Arc::new(RateLimitedHttpClient::new()?);
+    let user_agent = cli.user_agent.as_deref().unwrap_or(DEFAULT_USER_AGENT);
+    let http = Arc::new(RateLimitedHttpClient::with_user_agent(user_agent)?);
     let adapter = build_adapter_for_cli(&cli, http.clone());
 
     let metrics = run_ingest(adapter.as_ref(), &http, &config).await?;
@@ -302,5 +306,30 @@ mod tests {
         assert!(help.contains("--postal-code"));
         assert!(help.contains("applies_geo_context"));
         assert!(help.contains("traceability"));
+    }
+
+    #[test]
+    fn cli_parses_optional_user_agent() {
+        let with_ua = Cli::try_parse_from([
+            "ingestor",
+            "--retailer",
+            "plazavea",
+            "--categories",
+            "lacteos",
+            "--user-agent",
+            "x/1",
+        ])
+        .unwrap();
+        assert_eq!(with_ua.user_agent.as_deref(), Some("x/1"));
+
+        let without_ua = Cli::try_parse_from([
+            "ingestor",
+            "--retailer",
+            "plazavea",
+            "--categories",
+            "lacteos",
+        ])
+        .unwrap();
+        assert_eq!(without_ua.user_agent, None);
     }
 }

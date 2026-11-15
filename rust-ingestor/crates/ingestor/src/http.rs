@@ -8,12 +8,16 @@ use governor::state::{InMemoryState, NotKeyed};
 use governor::{Quota, RateLimiter};
 use reqwest::header::{HeaderMap, HeaderValue, ACCEPT, ACCEPT_LANGUAGE, RETRY_AFTER};
 
+pub const DEFAULT_USER_AGENT: &str =
+    "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36";
+
 #[derive(Debug, Clone)]
 pub struct HttpResponseData {
     pub status: u16,
     pub body: String,
     pub bytes: usize,
     pub latency_ms: f64,
+    pub headers: HeaderMap,
 }
 
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
@@ -43,11 +47,37 @@ impl RateLimitedHttpClient {
         )
     }
 
+    pub fn with_user_agent(user_agent: &str) -> anyhow::Result<Self> {
+        Self::with_config_and_user_agent(
+            NonZeroU32::new(2).expect("2 is non-zero"),
+            3,
+            500,
+            Duration::from_secs(20),
+            user_agent,
+        )
+    }
+
     pub fn with_config(
         requests_per_second: NonZeroU32,
         max_retries: u32,
         base_backoff_ms: u64,
         timeout: Duration,
+    ) -> anyhow::Result<Self> {
+        Self::with_config_and_user_agent(
+            requests_per_second,
+            max_retries,
+            base_backoff_ms,
+            timeout,
+            DEFAULT_USER_AGENT,
+        )
+    }
+
+    pub fn with_config_and_user_agent(
+        requests_per_second: NonZeroU32,
+        max_retries: u32,
+        base_backoff_ms: u64,
+        timeout: Duration,
+        user_agent: &str,
     ) -> anyhow::Result<Self> {
         let mut headers = HeaderMap::new();
         headers.insert(
@@ -63,7 +93,7 @@ impl RateLimitedHttpClient {
 
         let client = reqwest::Client::builder()
             .timeout(timeout)
-            .user_agent("Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36")
+            .user_agent(user_agent)
             .default_headers(headers)
             .build()
             .context("failed to build reqwest HTTP client")?;
@@ -91,6 +121,7 @@ impl RateLimitedHttpClient {
                 Ok(resp) => {
                     let status = resp.status().as_u16();
                     if resp.status().is_success() {
+                        let headers = resp.headers().clone();
                         let content_len = resp
                             .content_length()
                             .and_then(|n| usize::try_from(n).ok())
@@ -106,6 +137,7 @@ impl RateLimitedHttpClient {
                                     body,
                                     bytes,
                                     latency_ms,
+                                    headers,
                                 });
                             }
                             Err(err) => {
@@ -503,5 +535,45 @@ mod tests {
         assert_eq!(ascii_resp.status, 200);
         assert_eq!(ascii_resp.bytes, 11);
         assert_eq!(ascii_resp.body, "hello world");
+    }
+
+    #[tokio::test]
+    async fn http_client_returns_response_headers() {
+        let raw_response = "HTTP/1.1 200 OK\r\nresources: 0-49/1234\r\nContent-Length: 2\r\nConnection: close\r\n\r\nok".to_string();
+        let base_url = spawn_mock_server_raw(vec![raw_response]).await;
+        let client = RateLimitedHttpClient::new().unwrap();
+        let resp = client.get_text(&base_url).await.unwrap();
+        assert_eq!(
+            resp.headers.get("resources").and_then(|v| v.to_str().ok()),
+            Some("0-49/1234")
+        );
+    }
+
+    #[tokio::test]
+    async fn http_client_sends_configured_user_agent() {
+        let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let addr = listener.local_addr().unwrap();
+        let (req_tx, mut req_rx) = tokio::sync::mpsc::channel::<String>(1);
+
+        tokio::spawn(async move {
+            if let Ok((mut socket, _)) = listener.accept().await {
+                let mut buf = [0u8; 2048];
+                let n = socket.read(&mut buf).await.unwrap_or(0);
+                let req_str = String::from_utf8_lossy(&buf[..n]).to_string();
+                let _ = req_tx.send(req_str).await;
+                let resp = "HTTP/1.1 200 OK\r\nContent-Length: 2\r\nConnection: close\r\n\r\nok";
+                let _ = socket.write_all(resp.as_bytes()).await;
+            }
+        });
+
+        let client = RateLimitedHttpClient::with_user_agent("retail-intel-test/1.0").unwrap();
+        let _ = client.get_text(&format!("http://{addr}")).await.unwrap();
+
+        let req = req_rx.recv().await.unwrap();
+        let req_lower = req.to_lowercase();
+        assert!(
+            req_lower.contains("user-agent: retail-intel-test/1.0"),
+            "expected user-agent: retail-intel-test/1.0 in request, got:\n{req}"
+        );
     }
 }
