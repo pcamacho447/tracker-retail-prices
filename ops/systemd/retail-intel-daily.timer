@@ -1,0 +1,11 @@
+[Unit]
+Description=Trigger Retail Pricing Intelligence Daily Run at 06:00 Lima
+Documentation=file://%h/projects/tracker_retail_prices/docs/operacion-diaria.md
+
+[Timer]
+OnCalendar=*-*-* 06:00:00 America/Lima
+Persistent=true
+RandomizedDelaySec=10min
+
+[Install]
+WantedBy=timers.target

@@ -197,11 +197,26 @@ Disponibles en Antigravity (`agy agents`, `agy plugin list`, verificado 14-nov-2
 
 **Reconciliado (14-nov-2026):** `worktree/rapid-stone-5ff6` se fusionó en `main` (`541f567`, seguido de `.gitignore` de `data/` en `c9b269b`) y quedó integrado en `feat/e1.6-bronze-contract` mediante merge (`--no-ff`) siguiendo `docs/superpowers/plans/2026-11-14-e1.6-reconcile-main.md`. **Conservado de `main`:** deduplicación con unión en disco al persistir (`PayloadDeduplicator::persist`), respeto de `Retry-After` (tope 30 s) en `http.rs` (sin jitter), expiración diaria de checkpoints, guardas de productos sin SKU (sin marcar hash en `runner.rs`) y sin `productId` en VTEX/Tottus, parser de precios peruanos en Tottus (`S/`, comas y rangos), `Cargo.lock` versionado y compatibilidad MSRV 1.82. **Corregido en la reconciliación (hallazgos 1–5):** ubicación de `CategoryOutcome` solo dentro de `if cp.completed` en `runner.rs` (sin saltar checkpoints vencidos en `else`), validación y log de expiración de checkpoints por fecha de negocio `America/Lima` (UTC-5), reconocimiento de coma como separador de miles en precios peruanos sin decimales (`1,299`, `12,999`, `1,299,000`), eliminación de parámetros geográficos sin verificar (`_postalCode`/`_storeId` en VTEX y `postalCode`/`storeId` en Tottus) en `fetch_page`, y conteo de ítems rechazados de Tottus en `products_rejected` y `has_more_pages`.
 
-### E1.6 — Integridad del contrato Bronze (vigente)
+### E1.6 — Integridad del contrato Bronze (cerrado)
 
 Plan: `docs/superpowers/plans/2026-11-14-e1.6-bronze-contract-integrity.md` (10 tareas).
 
 Sale cuando: (1) `make verify` verde; (2) piloto regenerado con contrato v2 pasa `inspect_bronze.py --gate`; (3) 0 EAN sembrados y 0 stock fabricado en Bronze; (4) revisión de rama sin hallazgos bloqueantes; (5) corrida de día 2 medida (tasa de repetición por `payload_hash` vs `content_hash`); (6) re-auditoría independiente.
+
+### E1.7 — Cobertura completa del catálogo y corrida diaria (vigente)
+
+Plan: `docs/superpowers/plans/2026-11-15-e1.7-cobertura-diaria.md` (12 tareas).
+Diseño: `docs/superpowers/specs/2026-11-15-e1.7-cobertura-diaria-design.md`.
+
+Alcance:
+- Consultas por filtro de categoría VTEX (`fq=C:...`) con límite de 2,500 productos por consulta y cabecera `resources` para total esperado.
+- Descubrimiento automatizado del árbol VTEX (`/api/catalog_system/pub/category/tree/3`) y plan versionado de Tottus en `config/catalog/tottus.json`.
+- Runner con regla de parada por `query_cap`, totales de lote, deduplicación diaria particionada en `blobs/seen_hashes/dt=<fecha>.json` y código de salida 2 ante `partial_error`.
+- Auditoría por fecha (`inspect_bronze.py --dt YYYY-MM-DD`).
+- Orquestador diario (`scripts/daily_run.py`) con reintentos únicos tras 10 min, preservación de planes ante caídas de árbol, evaluación de reglas D0-D6 y reporte diario en JSON/MD.
+- Temporizador systemd de usuario (`retail-intel-daily.timer`) a las 06:00 Lima.
+
+Sale cuando: (1) `make verify` en verde; (2) Tareas 1 a 10 ejecutadas y discovery documentado en `docs/catalog-discovery.md`; (3) Visto bueno del propietario antes de habilitar corrida completa o temporizador.
 
 ### E2 — Silver (normalización estructural)
 
@@ -253,6 +268,7 @@ Sale cuando: precisión ≥ 0.98 en matches automáticos sobre el benchmark, con
 | 15 | Política de rastreo escrita | P2 | S | E1.6 T10 |
 | 16 | Dinero en decimal, features mínimas de tokio/parquet, partir adaptadores, errores tipados | P3 | M | después de E2 |
 | 17 | Portar desde `worktree/rapid-stone-5ff6`: parser de precios peruanos, `Retry-After` + jitter, dedup con unión en disco, expiración diaria de checkpoints (fecha de Lima) | P2 | S–M | parser de precios, `Retry-After` (tope 30 s), dedup con unión en disco y checkpoints por fecha de Lima reconciliados desde `main`; queda **jitter** en `http.rs` (y `clippy::pedantic` en `make verify`, ≈25 avisos, P3) |
+| 18 | Cobertura completa del catálogo, árbol VTEX, orquestador diario y temporizador systemd | P1 | M | Fase E1.7 (en progreso) |
 
 ## 9. Decisiones del propietario
 

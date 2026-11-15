@@ -1,0 +1,15 @@
+[Unit]
+Description=Retail Pricing Intelligence Peru - Daily Bronze Ingestion
+Documentation=file://%h/projects/tracker_retail_prices/docs/operacion-diaria.md
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=oneshot
+WorkingDirectory=%h/projects/tracker_retail_prices
+ExecStart=%h/projects/tracker_retail_prices/.venv/bin/python scripts/daily_run.py
+Nice=10
+TimeoutStartSec=6h
+
+[Install]
+WantedBy=default.target

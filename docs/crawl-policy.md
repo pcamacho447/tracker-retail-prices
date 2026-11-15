@@ -80,5 +80,5 @@ Las siguientes definiciones son de carácter legal, comercial y de gobierno oper
    - **Decisión requerida:** revisar y aprobar el marco de cumplimiento por cada dominio antes de autorizar cualquier recolección recurrente o ampliación de categorías/páginas.
 
 3. **Ventanas horarias y cadencia de ejecución:**
-   - **Situación actual:** las ejecuciones son exclusivamente manuales y acotadas al presupuesto del piloto (`<= 65` requests a `<= 2 req/s`). Incluso la medición de repetibilidad de día 2 requiere visto bueno explícito del propietario.
-   - **Decisión requerida:** establecer ventanas horarias permitidas (idealmente horarios de baja demanda en hora local de Lima `UTC-5`), cadencia máxima (p. ej. 1 corrida diaria o semanal), presupuesto máximo de requests por dominio/corrida y política ante cambios en precios regionalizados (`applies_geo_context`).
+   - **Estado:** **DECIDIDO (Fase E1.7)**. Se estableció una cadencia de 1 corrida al día a las 06:00 America/Lima (`UTC-5`) coordinada por `scripts/daily_run.py` y programada con systemd user timer (`retail-intel-daily.timer`), con reintentos únicos tras 10 minutos y límite estricto de 2 req/s.
+   - **Supervisión:** documentada en `docs/operacion-diaria.md`.
