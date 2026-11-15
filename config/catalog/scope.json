@@ -1,0 +1,51 @@
+{
+  "version": 1,
+  "criterion": "supermercado: alimentos, bebidas (incluye alcohol) y limpieza; sin higiene/cuidado personal, bebé ni mascotas",
+  "retailers": {
+    "plazavea": [
+      {"query": "C:/431/", "label": "Abarrotes"},
+      {"query": "C:/399/", "label": "Limpieza"},
+      {"query": "C:/4180/", "label": "Vinos, licores y cervezas"},
+      {"query": "C:/493/", "label": "Panadería y Pastelería"},
+      {"query": "C:/478/", "label": "Desayunos"},
+      {"query": "C:/2/", "label": "Bebidas"},
+      {"query": "C:/621/", "label": "Quesos y Fiambres"},
+      {"query": "C:/845/", "label": "Lácteos y Huevos"},
+      {"query": "C:/1383/", "label": "Mercado Saludable"},
+      {"query": "C:/77/", "label": "Frutas y Verduras"},
+      {"query": "C:/814/", "label": "Carnes, Aves y Pescados"},
+      {"query": "C:/1046/", "label": "Packs"},
+      {"query": "C:/210/", "label": "Congelados"},
+      {"query": "C:/1073/", "label": "Pollo Rostizado y Comidas Preparadas"}
+    ],
+    "metro": [
+      {"query": "C:/1700/", "label": "Abarrotes"},
+      {"query": "C:/1900/", "label": "Limpieza"},
+      {"query": "C:/2100/", "label": "Cervezas, Vinos y Licores"},
+      {"query": "C:/1001253/", "label": "Desayuno"},
+      {"query": "C:/1001436/", "label": "Lácteos"},
+      {"query": "C:/1800/", "label": "Aguas y Bebidas"},
+      {"query": "C:/1001327/", "label": "Carnes, Aves y Pescados"},
+      {"query": "C:/800/", "label": "Frutas y Verduras"},
+      {"query": "C:/1001374/", "label": "Panadería y Pastelería"},
+      {"query": "C:/1400/", "label": "Embutidos y Fiambres"},
+      {"query": "C:/1200/", "label": "Congelados"},
+      {"query": "C:/1001402/", "label": "Comidas y Rostizados"}
+    ],
+    "wong": [
+      {"query": "C:/1700/", "label": "Abarrotes"},
+      {"query": "C:/1900/", "label": "Limpieza"},
+      {"query": "C:/2100/", "label": "Cervezas, Vinos y Licores"},
+      {"query": "C:/1001253/", "label": "Desayuno"},
+      {"query": "C:/1001436/", "label": "Lácteos"},
+      {"query": "C:/1800/", "label": "Aguas y Bebidas"},
+      {"query": "C:/1001327/", "label": "Carnes, Aves y Pescados"},
+      {"query": "C:/800/", "label": "Frutas y Verduras"},
+      {"query": "C:/1001374/", "label": "Panadería y Pastelería"},
+      {"query": "C:/1400/", "label": "Embutidos y Fiambres"},
+      {"query": "C:/1200/", "label": "Congelados"},
+      {"query": "C:/1001402/", "label": "Comidas y Rostizados"},
+      {"query": "C:/1001739/", "label": "Vive Sano"}
+    ]
+  }
+}

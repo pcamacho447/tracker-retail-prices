@@ -68,6 +68,9 @@ pub struct Cli {
     #[arg(long, default_value_t = 3)]
     pub discover_levels: u8,
 
+    #[arg(long, requires = "discover_categories")]
+    pub scope_file: Option<PathBuf>,
+
     #[arg(long, default_value_t = 20)]
     pub page_size: usize,
 
@@ -192,8 +195,18 @@ async fn run_cli() -> anyhow::Result<u8> {
                 bail!("Tottus catalog is configured manually in config/catalog/tottus.json");
             }
         };
+        let scope = match &cli.scope_file {
+            Some(path) => Some(ingestor::catalog::load_scope(path, cli.retailer.as_str())?),
+            None => None,
+        };
         let adapter = VtexAdapter::new(vtex_retailer, http.clone());
-        let plan = ingestor::catalog::discover_vtex(&adapter, &http, cli.discover_levels).await?;
+        let plan = ingestor::catalog::discover_vtex(
+            &adapter,
+            &http,
+            cli.discover_levels,
+            scope.as_deref(),
+        )
+        .await?;
         ingestor::catalog::write_catalog_plan(out_path, &plan)?;
 
         let queries_count = plan.queries.len();
@@ -467,5 +480,19 @@ mod tests {
         assert_eq!(exit_code_for_status("partial_error"), 2);
         assert_eq!(exit_code_for_status("success"), 0);
         assert_eq!(exit_code_for_status("truncated"), 0);
+    }
+
+    #[test]
+    fn cli_scope_file_requires_discover() {
+        assert!(Cli::try_parse_from([
+            "ingestor",
+            "--retailer",
+            "plazavea",
+            "--categories",
+            "C:/1/10/",
+            "--scope-file",
+            "config/catalog/scope.json"
+        ])
+        .is_err());
     }
 }

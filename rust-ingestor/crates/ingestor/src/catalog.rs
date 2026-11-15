@@ -33,6 +33,94 @@ pub struct CatalogPlan {
     pub checks: Vec<CatalogCheck>,
 }
 
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ScopeDepartment {
+    pub query: String,
+    pub label: String,
+}
+
+#[derive(Debug, Deserialize)]
+struct ScopeFile {
+    #[allow(dead_code)]
+    pub version: u32,
+    #[allow(dead_code)]
+    pub criterion: Option<String>,
+    pub retailers: std::collections::HashMap<String, Vec<ScopeDepartment>>,
+}
+
+#[must_use]
+pub fn is_vtex_department_filter(s: &str) -> bool {
+    if !s.starts_with("C:/") || !s.ends_with('/') || s.len() < 5 {
+        return false;
+    }
+    let inner = &s[3..s.len() - 1];
+    !inner.is_empty() && !inner.contains('/') && inner.chars().all(|c| c.is_ascii_digit())
+}
+
+pub fn load_scope(path: &Path, retailer: &str) -> anyhow::Result<Vec<ScopeDepartment>> {
+    let content = std::fs::read_to_string(path)
+        .with_context(|| format!("failed to read scope file from {}", path.display()))?;
+    let scope_file: ScopeFile = serde_json::from_str(&content)
+        .with_context(|| format!("failed to parse scope file from {}", path.display()))?;
+
+    let depts = scope_file
+        .retailers
+        .get(retailer)
+        .with_context(|| format!("scope file missing retailer '{retailer}'"))?;
+
+    if depts.is_empty() {
+        bail!("scope for retailer '{retailer}' must not be empty");
+    }
+
+    let mut seen = HashSet::new();
+    for dept in depts {
+        if !seen.insert(&dept.query) {
+            bail!(
+                "duplicate query in scope for '{retailer}': '{}'",
+                dept.query
+            );
+        }
+        if !is_vtex_department_filter(&dept.query) {
+            bail!(
+                "query '{}' is not a valid first-level department (must match C:/<digits>/)",
+                dept.query
+            );
+        }
+    }
+
+    Ok(depts.clone())
+}
+
+pub fn apply_scope(
+    queries: Vec<CatalogQuery>,
+    checks: Vec<CatalogCheck>,
+    scope: &[ScopeDepartment],
+) -> anyhow::Result<(Vec<CatalogQuery>, Vec<CatalogCheck>)> {
+    let check_set: HashSet<&str> = checks.iter().map(|c| c.query.as_str()).collect();
+    for dept in scope {
+        if !check_set.contains(dept.query.as_str()) {
+            bail!(
+                "scope department '{}' ({}) missing from category tree checks",
+                dept.query,
+                dept.label
+            );
+        }
+    }
+
+    let filtered_queries = queries
+        .into_iter()
+        .filter(|q| scope.iter().any(|d| q.query.starts_with(&d.query)))
+        .collect();
+
+    let scope_queries: HashSet<&str> = scope.iter().map(|d| d.query.as_str()).collect();
+    let filtered_checks = checks
+        .into_iter()
+        .filter(|c| scope_queries.contains(c.query.as_str()))
+        .collect();
+
+    Ok((filtered_queries, filtered_checks))
+}
+
 #[must_use]
 pub fn is_vtex_category_filter(s: &str) -> bool {
     if !s.starts_with("C:/") || !s.ends_with('/') || s.len() < 5 {
@@ -176,14 +264,27 @@ pub async fn discover_vtex(
     adapter: &VtexAdapter,
     http: &RateLimitedHttpClient,
     levels: u8,
+    scope: Option<&[ScopeDepartment]>,
 ) -> anyhow::Result<CatalogPlan> {
     let tree_url = adapter.category_tree_url(levels);
     let resp = http.get_text(&tree_url).await?;
     let tree: serde_json::Value = serde_json::from_str(&resp.body)
         .with_context(|| format!("failed to parse VTEX category tree JSON from {tree_url}"))?;
 
-    let queries = vtex_leaf_queries(&tree)?;
-    let mut checks = vtex_department_checks(&tree);
+    let raw_queries = vtex_leaf_queries(&tree)?;
+    let raw_checks = vtex_department_checks(&tree);
+
+    let (queries, mut checks, source) = match scope {
+        Some(sc) => {
+            let (q, c) = apply_scope(raw_queries, raw_checks, sc)?;
+            (q, c, format!("vtex-category-tree-v{levels}+scope"))
+        }
+        None => (
+            raw_queries,
+            raw_checks,
+            format!("vtex-category-tree-v{levels}"),
+        ),
+    };
 
     let ctx = FetchContext::for_run(Uuid::new_v4(), "PE", None);
     for check in &mut checks {
@@ -200,7 +301,7 @@ pub async fn discover_vtex(
     Ok(CatalogPlan {
         retailer: adapter.retailer_slug().to_string(),
         generated_at: Utc::now(),
-        source: format!("vtex-category-tree-v{levels}"),
+        source,
         queries,
         checks,
     })
@@ -376,7 +477,7 @@ mod tests {
             http.clone(),
         );
 
-        let plan = discover_vtex(&adapter, &http, 3).await.unwrap();
+        let plan = discover_vtex(&adapter, &http, 3, None).await.unwrap();
         assert_eq!(plan.queries.len(), 3);
         assert_eq!(plan.checks.len(), 2);
         assert_eq!(plan.checks[0].total, Some(40));
@@ -389,5 +490,174 @@ mod tests {
             Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../config/catalog/tottus.json");
         let plan = load_catalog_plan(&path, "tottus").unwrap();
         assert!(!plan.queries.is_empty());
+    }
+
+    #[test]
+    fn apply_scope_keeps_only_in_scope_leaves_and_checks() {
+        let tree = fixture_tree();
+        let queries = vtex_leaf_queries(&tree).unwrap();
+        let checks = vtex_department_checks(&tree);
+        let scope = vec![ScopeDepartment {
+            query: "C:/1/".to_string(),
+            label: "Lácteos".to_string(),
+        }];
+
+        let (filtered_queries, filtered_checks) = apply_scope(queries, checks, &scope).unwrap();
+        let query_strs: Vec<&str> = filtered_queries.iter().map(|q| q.query.as_str()).collect();
+        assert_eq!(query_strs, vec!["C:/1/10/", "C:/1/11/110/"]);
+        let check_strs: Vec<&str> = filtered_checks.iter().map(|c| c.query.as_str()).collect();
+        assert_eq!(check_strs, vec!["C:/1/"]);
+    }
+
+    #[test]
+    fn apply_scope_prefix_does_not_capture_longer_ids() {
+        let queries = vec![
+            CatalogQuery {
+                query: "C:/2/".to_string(),
+                label: "Q1".to_string(),
+            },
+            CatalogQuery {
+                query: "C:/210/5/".to_string(),
+                label: "Q2".to_string(),
+            },
+        ];
+        let checks = vec![
+            CatalogCheck {
+                query: "C:/2/".to_string(),
+                label: "C1".to_string(),
+                total: None,
+            },
+            CatalogCheck {
+                query: "C:/210/".to_string(),
+                label: "C2".to_string(),
+                total: None,
+            },
+        ];
+        let scope = vec![ScopeDepartment {
+            query: "C:/2/".to_string(),
+            label: "D2".to_string(),
+        }];
+
+        let (filtered_queries, filtered_checks) = apply_scope(queries, checks, &scope).unwrap();
+        let query_strs: Vec<&str> = filtered_queries.iter().map(|q| q.query.as_str()).collect();
+        assert_eq!(query_strs, vec!["C:/2/"]);
+        let check_strs: Vec<&str> = filtered_checks.iter().map(|c| c.query.as_str()).collect();
+        assert_eq!(check_strs, vec!["C:/2/"]);
+    }
+
+    #[test]
+    fn apply_scope_rejects_department_missing_from_tree() {
+        let queries = vec![];
+        let checks = vec![CatalogCheck {
+            query: "C:/1/".to_string(),
+            label: "Lácteos".to_string(),
+            total: None,
+        }];
+        let scope = vec![ScopeDepartment {
+            query: "C:/9/".to_string(),
+            label: "Missing".to_string(),
+        }];
+
+        let err = apply_scope(queries, checks, &scope).unwrap_err();
+        assert!(err.to_string().contains("C:/9/"));
+    }
+
+    #[test]
+    fn load_scope_rejects_invalid_files() {
+        let dir = tempfile::TempDir::new().unwrap();
+
+        // missing retailer
+        let p1 = dir.path().join("missing_retailer.json");
+        std::fs::write(
+            &p1,
+            r#"{"version":1,"retailers":{"plazavea":[{"query":"C:/1/","label":"L"}]}}"#,
+        )
+        .unwrap();
+        assert!(load_scope(&p1, "metro").is_err());
+
+        // empty list
+        let p2 = dir.path().join("empty_list.json");
+        std::fs::write(&p2, r#"{"version":1,"retailers":{"plazavea":[]}}"#).unwrap();
+        assert!(load_scope(&p2, "plazavea").is_err());
+
+        // duplicate query
+        let p3 = dir.path().join("dup_query.json");
+        std::fs::write(&p3, r#"{"version":1,"retailers":{"plazavea":[{"query":"C:/1/","label":"L"},{"query":"C:/1/","label":"L2"}]}}"#).unwrap();
+        assert!(load_scope(&p3, "plazavea").is_err());
+
+        // not first-level (contains multiple segments)
+        let p4 = dir.path().join("not_first_level.json");
+        std::fs::write(
+            &p4,
+            r#"{"version":1,"retailers":{"plazavea":[{"query":"C:/1/10/","label":"Sub"}]}}"#,
+        )
+        .unwrap();
+        assert!(load_scope(&p4, "plazavea").is_err());
+    }
+
+    #[tokio::test]
+    async fn discover_vtex_with_scope_fetches_totals_only_in_scope() {
+        let tree_body = serde_json::to_string(&fixture_tree()).unwrap();
+        let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let addr = listener.local_addr().unwrap();
+
+        let req_count = Arc::new(std::sync::atomic::AtomicUsize::new(0));
+        let rc_clone = req_count.clone();
+
+        tokio::spawn(async move {
+            loop {
+                let Ok((mut socket, _)) = listener.accept().await else {
+                    break;
+                };
+                let count = rc_clone.fetch_add(1, std::sync::atomic::Ordering::SeqCst) + 1;
+                let tree = tree_body.clone();
+                tokio::spawn(async move {
+                    let mut buf = [0u8; 2048];
+                    let _ = socket.read(&mut buf).await;
+                    let (status, headers, body) = match count {
+                        1 => (200, "Content-Type: application/json\r\n", tree),
+                        2 => (206, "resources: 0-0/40\r\n", "[]".to_string()),
+                        _ => (404, "", "{}".to_string()),
+                    };
+                    let resp = format!(
+                        "HTTP/1.1 {status} OK\r\n{headers}Content-Length: {}\r\nConnection: close\r\n\r\n{body}",
+                        body.len()
+                    );
+                    let _ = socket.write_all(resp.as_bytes()).await;
+                });
+            }
+        });
+
+        let http = Arc::new(RateLimitedHttpClient::new().unwrap());
+        let adapter = VtexAdapter::with_base_url(
+            crate::adapters::vtex::VtexRetailer::PlazaVea,
+            format!("http://{addr}"),
+            http.clone(),
+        );
+        let scope = vec![ScopeDepartment {
+            query: "C:/1/".to_string(),
+            label: "Lácteos".to_string(),
+        }];
+
+        let plan = discover_vtex(&adapter, &http, 3, Some(&scope))
+            .await
+            .unwrap();
+        assert_eq!(req_count.load(std::sync::atomic::Ordering::SeqCst), 2);
+        assert_eq!(plan.source, "vtex-category-tree-v3+scope");
+        assert_eq!(plan.queries.len(), 2);
+        assert_eq!(plan.checks.len(), 1);
+        assert_eq!(plan.checks[0].query, "C:/1/");
+        assert_eq!(plan.checks[0].total, Some(40));
+    }
+
+    #[test]
+    fn repo_scope_file_is_loadable() {
+        let path = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../config/catalog/scope.json");
+        let pv = load_scope(&path, "plazavea").unwrap();
+        assert_eq!(pv.len(), 14);
+        let me = load_scope(&path, "metro").unwrap();
+        assert_eq!(me.len(), 12);
+        let wo = load_scope(&path, "wong").unwrap();
+        assert_eq!(wo.len(), 13);
     }
 }
