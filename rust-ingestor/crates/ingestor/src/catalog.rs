@@ -382,4 +382,12 @@ mod tests {
         assert_eq!(plan.checks[0].total, Some(40));
         assert_eq!(plan.checks[1].total, Some(7));
     }
+
+    #[test]
+    fn repo_tottus_plan_is_loadable() {
+        let path =
+            Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../config/catalog/tottus.json");
+        let plan = load_catalog_plan(&path, "tottus").unwrap();
+        assert!(!plan.queries.is_empty());
+    }
 }

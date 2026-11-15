@@ -1,0 +1,12 @@
+{
+  "retailer": "tottus",
+  "generated_at": "2026-11-15T00:00:00Z",
+  "source": "manual-placeholder",
+  "queries": [
+    {
+      "query": "leche",
+      "label": "placeholder: reemplazar en la Tarea 10"
+    }
+  ],
+  "checks": []
+}
