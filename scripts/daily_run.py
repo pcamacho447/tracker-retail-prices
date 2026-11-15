@@ -8,6 +8,7 @@ from dataclasses import asdict, dataclass
 from datetime import date, datetime, timedelta, timezone
 import fcntl
 import json
+import os
 from pathlib import Path
 import shutil
 import subprocess
@@ -39,6 +40,7 @@ class StepResult:
     returncode: int
     attempts: int
     log_path: Path
+    fallback_plan: bool = False
 
 
 def lima_today(now: datetime | None = None) -> date:
@@ -67,6 +69,8 @@ def build_steps(
             r,
             "--discover-categories",
             f"data/catalog/dt={dt}/{r}.json",
+            "--scope-file",
+            "config/catalog/scope.json",
         ]
         if user_agent is not None:
             discover_argv.extend(["--user-agent", user_agent])
@@ -163,7 +167,10 @@ def run_steps(
                         )
                         log_file.flush()
                         results[key] = StepResult(
-                            returncode=0, attempts=attempts, log_path=log_path
+                            returncode=res.returncode,
+                            attempts=attempts,
+                            log_path=log_path,
+                            fallback_plan=True,
                         )
                     else:
                         failed_discover.add(step.retailer)
@@ -171,6 +178,7 @@ def run_steps(
                             returncode=res.returncode,
                             attempts=attempts,
                             log_path=log_path,
+                            fallback_plan=False,
                         )
                 elif step.kind == "collect":
                     sleep(RETRY_DELAY_SECS)
@@ -197,7 +205,13 @@ def run_steps(
     return results
 
 
-def summarize_day(bronze_dir: Path, catalog_dir: Path, dt: date) -> dict[str, Any]:
+def summarize_day(
+    bronze_dir: Path,
+    catalog_dir: Path,
+    dt: date,
+    *,
+    tottus_plan: Path,
+) -> dict[str, Any]:
     """Summarizes collection results, totals and department coverage per retailer."""
     summary: dict[str, Any] = {}
 
@@ -275,9 +289,7 @@ def summarize_day(bronze_dir: Path, catalog_dir: Path, dt: date) -> dict[str, An
         if r in VTEX_RETAILERS:
             plan_file = catalog_dir / f"dt={dt}" / f"{r}.json"
         else:
-            plan_file = bronze_dir.parent / "config" / "catalog" / "tottus.json"
-            if not plan_file.exists():
-                plan_file = Path("config/catalog/tottus.json")
+            plan_file = tottus_plan
 
         plan_checks: list[dict[str, Any]] = []
         if plan_file.exists():
@@ -389,6 +401,10 @@ def evaluate_daily(
     for r in RETAILERS:
         if r not in summary and (r, "collect") not in step_results:
             continue
+
+        discover_res = step_results.get((r, "discover"))
+        if discover_res is not None and discover_res.fallback_plan:
+            violations.append(f"D7_PLAN_FALLBACK:{r}")
 
         collect_res = step_results.get((r, "collect"))
         if collect_res is not None and collect_res.returncode != 0:
@@ -508,7 +524,7 @@ def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description="Daily Bronze ingestion orchestrator")
     parser.add_argument("--repo", type=Path, default=Path.cwd(), help="Path to repository root")
     parser.add_argument("--dry-run", action="store_true", help="Print planned steps without running")
-    parser.add_argument("--user-agent", default=None, help="Custom User-Agent header")
+    parser.add_argument("--user-agent", default=os.environ.get("INGESTOR_USER_AGENT"), help="Custom User-Agent header")
     args = parser.parse_args(argv)
 
     repo: Path = args.repo.resolve()
@@ -565,7 +581,12 @@ def main(argv: list[str] | None = None) -> int:
     raw_gate = evaluate_gate(raw_audit, allow_truncated=True)
     gate_violations = [v for v in raw_gate if v != "G5_RUN_STATUS"]
 
-    summary = summarize_day(bronze_dir, catalog_dir, today)
+    summary = summarize_day(
+        bronze_dir,
+        catalog_dir,
+        today,
+        tottus_plan=repo / "config" / "catalog" / "tottus.json",
+    )
 
     # Find previous report
     prev_dates: list[date] = []

@@ -62,6 +62,12 @@ def test_build_steps_orders_discover_before_collect_and_adds_user_agent(tmp_path
         assert s.argv[-2:] == ["--user-agent", "ua/1"]
         assert "--enrich-tottus-pdp" not in s.argv
 
+    # Check that discover steps include --scope-file
+    for s in steps:
+        if s.kind == "discover":
+            disc_idx = s.argv.index("--discover-categories")
+            assert s.argv[disc_idx + 2 : disc_idx + 4] == ["--scope-file", "config/catalog/scope.json"]
+
     # Exact argv check for tottus
     tottus_step = steps[-1]
     assert tottus_step.argv == [
@@ -145,12 +151,15 @@ def test_run_steps_falls_back_to_previous_plan_when_discover_fails(tmp_path: Pat
     target_plan = repo / "data" / "catalog" / f"dt={dt}" / "metro.json"
     assert target_plan.exists()
     assert json.loads(target_plan.read_text(encoding="utf-8")) == {"retailer": "metro", "queries": [], "checks": []}
+    assert results[("metro", "discover")].fallback_plan is True
+    assert results[("metro", "discover")].returncode != 0
     assert results[("metro", "collect")].returncode == 0
 
     # Test without previous plan
     target_plan.unlink()
     prev_plan_file.unlink()
     results_no_fallback = run_steps(steps, repo=repo, log_dir=log_dir, runner=mock_runner)
+    assert results_no_fallback[("metro", "discover")].fallback_plan is False
     assert results_no_fallback[("metro", "collect")].returncode != 0
 
 
@@ -320,7 +329,7 @@ def test_summarize_day_counts_distinct_products_and_department_coverage(tmp_path
     }
     (plan_dir / "metro.json").write_text(json.dumps(plan), encoding="utf-8")
 
-    res = summarize_day(bronze_dir, catalog_dir, dt)
+    res = summarize_day(bronze_dir, catalog_dir, dt, tottus_plan=tmp_path / "tottus.json")
     metro_summary = res["metro"]
     assert metro_summary["distinct_products"] == 2
     assert abs(metro_summary["price_null_rate"] - 1 / 3) < 1e-6
@@ -381,7 +390,7 @@ def test_summarize_day_uses_latest_manifest_after_resume(tmp_path: Path) -> None
     }
     (plan_dir / "metro.json").write_text(json.dumps(plan), encoding="utf-8")
 
-    res = summarize_day(bronze_dir, catalog_dir, dt)
+    res = summarize_day(bronze_dir, catalog_dir, dt, tottus_plan=tmp_path / "tottus.json")
     metro_summary = res["metro"]
     assert metro_summary["queries"]["C:/1/10/"]["stop_reason"] == "exhausted"
     assert metro_summary["expected"] == 3
@@ -406,3 +415,62 @@ def test_main_dry_run_prints_steps_without_running(tmp_path: Path, capsys: pytes
     captured = capsys.readouterr()
     assert "plazavea" in captured.out
     assert "tottus" in captured.out
+
+
+def test_evaluate_daily_flags_plan_fallback() -> None:
+    summary = {
+        "metro": {
+            "queries": {},
+            "expected": 0,
+            "collected": 0,
+            "distinct_products": 10,
+            "price_null_rate": 0.0,
+            "department_checks": [],
+        }
+    }
+    step_results = {
+        ("metro", "discover"): StepResult(
+            returncode=1, attempts=1, log_path=Path("log"), fallback_plan=True
+        ),
+        ("metro", "collect"): StepResult(
+            returncode=0, attempts=1, log_path=Path("log")
+        ),
+    }
+    violations = evaluate_daily(
+        summary, None, step_results, missing_days=[], gate_violations=[]
+    )
+    assert "D7_PLAN_FALLBACK:metro" in violations
+
+
+def test_summarize_day_uses_given_tottus_plan(tmp_path: Path) -> None:
+    dt = date(2026, 11, 16)
+    bronze_dir = tmp_path / "bronze"
+    catalog_dir = tmp_path / "catalog"
+    tottus_plan_file = tmp_path / "custom_tottus.json"
+    tottus_plan_file.write_text(
+        json.dumps(
+            {
+                "retailer": "tottus",
+                "queries": [],
+                "checks": [
+                    {"query": "/tottus-pe/category/cat1/", "label": "Cat 1", "total": 100}
+                ],
+            }
+        ),
+        encoding="utf-8",
+    )
+    res = summarize_day(bronze_dir, catalog_dir, dt, tottus_plan=tottus_plan_file)
+    assert res["tottus"]["department_checks"][0]["query"] == "/tottus-pe/category/cat1/"
+    assert res["tottus"]["department_checks"][0]["total"] == 100
+
+
+def test_main_dry_run_reads_user_agent_from_env(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    monkeypatch.setenv("INGESTOR_USER_AGENT", "ua/env")
+    rc = main(["--repo", str(tmp_path), "--dry-run"])
+    assert rc == 0
+    captured = capsys.readouterr()
+    assert captured.out.count("--user-agent ua/env") == 7
