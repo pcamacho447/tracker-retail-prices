@@ -15,10 +15,10 @@ release:
 	cd rust-ingestor && cargo build --release --locked
 
 daily:
-	.venv/bin/python scripts/daily_run.py
+	set -a; [ -f $(HOME)/.config/retail-intel-pe/env ] && . $(HOME)/.config/retail-intel-pe/env; set +a; .venv/bin/python scripts/daily_run.py
 
 daily-dry-run:
-	.venv/bin/python scripts/daily_run.py --dry-run
+	set -a; [ -f $(HOME)/.config/retail-intel-pe/env ] && . $(HOME)/.config/retail-intel-pe/env; set +a; .venv/bin/python scripts/daily_run.py --dry-run
 
 install-timer:
 	install -D -m644 ops/systemd/retail-intel-daily.service $(HOME)/.config/systemd/user/retail-intel-daily.service

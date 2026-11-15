@@ -26,6 +26,8 @@ PRICE_NULL_MAX: float = 0.05
 MIN_FREE_GIB: int = 5
 RETRY_DELAY_SECS: int = 600
 LIMA: timezone = timezone(timedelta(hours=-5))
+ARCHIVE_REMOTE_ENV: str = "RETAIL_INTEL_ARCHIVE_REMOTE"
+LOCAL_RETENTION_DAYS: int = 30
 
 
 @dataclass(frozen=True)
@@ -385,12 +387,135 @@ def find_missing_days(report_dir: Path, today: date) -> list[str]:
     return missing
 
 
+def archive_targets(repo: Path, dt: date) -> list[tuple[Path, str]]:
+    """Returns pairs of (existing local path, relative destination path) for a day."""
+    candidates = [
+        (repo / "data" / "bronze" / f"dt={dt}", f"bronze/dt={dt}"),
+        (repo / "data" / "catalog" / f"dt={dt}", f"catalog/dt={dt}"),
+        (repo / "data" / "logs" / f"dt={dt}", f"logs/dt={dt}"),
+    ]
+    return [(path, rel) for path, rel in candidates if path.exists()]
+
+
+def archive_day(
+    repo: Path,
+    dt: date,
+    remote: str,
+    *,
+    runner: Callable[..., Any] = subprocess.run,
+) -> bool:
+    """Copies and verifies all targets for a day to remote using rclone."""
+    targets = archive_targets(repo, dt)
+    if not targets:
+        return False
+
+    for local, rel in targets:
+        res_copy = runner(["rclone", "copy", str(local), f"{remote}/{rel}", "--checksum"])
+        if res_copy.returncode != 0:
+            return False
+        res_check = runner(["rclone", "check", str(local), f"{remote}/{rel}", "--one-way"])
+        if res_check.returncode != 0:
+            return False
+
+    marker_dir = repo / "data" / "archive_state"
+    marker_dir.mkdir(parents=True, exist_ok=True)
+    marker_file = marker_dir / f"dt={dt}.json"
+    marker_data = {
+        "remote": remote,
+        "verified_at": datetime.now(timezone.utc).isoformat(),
+    }
+    marker_file.write_text(json.dumps(marker_data, indent=2), encoding="utf-8")
+    return True
+
+
+def pending_archive_days(repo: Path, today: date) -> list[date]:
+    """Finds unarchived days (<= today) with local bronze data."""
+    bronze_dir = repo / "data" / "bronze"
+    if not bronze_dir.exists():
+        return []
+
+    archive_state_dir = repo / "data" / "archive_state"
+    pending: list[date] = []
+
+    for p in bronze_dir.glob("dt=*"):
+        if not p.is_dir():
+            continue
+        stem = p.name[len("dt=") :]
+        try:
+            d = date.fromisoformat(stem)
+        except ValueError:
+            continue
+
+        if d <= today:
+            marker = archive_state_dir / f"dt={d}.json"
+            if not marker.exists():
+                pending.append(d)
+
+    return sorted(pending)
+
+
+def prune_local(
+    repo: Path,
+    today: date,
+    remote: str,
+    *,
+    retention_days: int = LOCAL_RETENTION_DAYS,
+    runner: Callable[..., Any] = subprocess.run,
+) -> list[date]:
+    """Prunes local bronze, catalog and logs older than retention_days if verified in Drive."""
+    bronze_dir = repo / "data" / "bronze"
+    if not bronze_dir.exists():
+        return []
+
+    cutoff = today - timedelta(days=retention_days)
+    archive_state_dir = repo / "data" / "archive_state"
+    pruned: list[date] = []
+
+    for p in sorted(bronze_dir.glob("dt=*")):
+        if not p.is_dir():
+            continue
+        stem = p.name[len("dt=") :]
+        try:
+            d = date.fromisoformat(stem)
+        except ValueError:
+            continue
+
+        if d < cutoff:
+            marker = archive_state_dir / f"dt={d}.json"
+            if not marker.exists():
+                continue
+
+            targets = archive_targets(repo, d)
+            if not targets:
+                continue
+
+            all_ok = True
+            for local, rel in targets:
+                res_check = runner(
+                    ["rclone", "check", str(local), f"{remote}/{rel}", "--one-way"]
+                )
+                if res_check.returncode != 0:
+                    all_ok = False
+                    break
+
+            if all_ok:
+                for local, _ in targets:
+                    if local.is_dir():
+                        shutil.rmtree(local)
+                    elif local.is_file():
+                        local.unlink()
+                pruned.append(d)
+
+    return sorted(pruned)
+
+
 def evaluate_daily(
     summary: dict[str, Any],
     previous: dict[str, Any] | None,
     step_results: dict[tuple[str, str], StepResult],
     missing_days: list[str],
     gate_violations: list[str],
+    archive: dict[str, Any] | None = None,
 ) -> list[str]:
     """Evaluates business and operational rules D0-D6."""
     violations: list[str] = []
@@ -449,6 +574,9 @@ def evaluate_daily(
     if gate_violations:
         violations.append("D6_GATE")
 
+    if archive and archive.get("status") == "failed":
+        violations.append("D8_ARCHIVE_FAILED")
+
     return violations
 
 
@@ -458,6 +586,7 @@ def write_report(
     summary: dict[str, Any],
     violations: list[str],
     step_results: dict[tuple[str, str], StepResult],
+    archive: dict[str, Any] | None = None,
 ) -> tuple[Path, Path]:
     """Writes JSON and Markdown daily run reports."""
     report_dir.mkdir(parents=True, exist_ok=True)
@@ -474,13 +603,16 @@ def write_report(
         "violations": violations,
         "summary": summary,
         "step_results": serialized_steps,
+        "archive": archive or {"status": "not_configured"},
     }
     json_path.write_text(json.dumps(report_data, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
 
+    archive_status = archive.get("status", "not_configured") if archive else "not_configured"
     md_lines = [
         f"# Reporte Diario de Ingestión Bronze ({dt})",
         "",
         f"**Estado General:** {'CON OBSERVACIONES' if violations else 'LIMPIO'}",
+        f"**Archivo Google Drive:** `{archive_status}`",
         "",
         "## Violaciones Detectadas",
     ]
@@ -520,7 +652,12 @@ def notify(message: str) -> None:
             pass
 
 
-def main(argv: list[str] | None = None) -> int:
+def main(
+    argv: list[str] | None = None,
+    *,
+    runner: Callable[..., Any] = subprocess.run,
+    sleep: Callable[[float], None] = time.sleep,
+) -> int:
     parser = argparse.ArgumentParser(description="Daily Bronze ingestion orchestrator")
     parser.add_argument("--repo", type=Path, default=Path.cwd(), help="Path to repository root")
     parser.add_argument("--dry-run", action="store_true", help="Print planned steps without running")
@@ -566,7 +703,7 @@ def main(argv: list[str] | None = None) -> int:
         return 0
 
     log_dir = data_dir / "logs" / f"dt={today}"
-    step_results = run_steps(steps, repo=repo, log_dir=log_dir)
+    step_results = run_steps(steps, repo=repo, log_dir=log_dir, runner=runner, sleep=sleep)
 
     # 4. In-process gate evaluation
     if str(repo) not in sys.path:
@@ -588,6 +725,31 @@ def main(argv: list[str] | None = None) -> int:
         tottus_plan=repo / "config" / "catalog" / "tottus.json",
     )
 
+    # Archive handling
+    archive_remote = os.environ.get(ARCHIVE_REMOTE_ENV)
+    rclone_bin = shutil.which("rclone")
+    archive_info: dict[str, Any]
+
+    if not archive_remote or not rclone_bin:
+        archive_info = {"status": "not_configured"}
+    else:
+        pending = pending_archive_days(repo, today)
+        archived_days: list[str] = []
+        failed_days: list[str] = []
+        for d in pending:
+            ok = archive_day(repo, d, archive_remote, runner=runner)
+            if ok:
+                archived_days.append(d.isoformat())
+            else:
+                failed_days.append(d.isoformat())
+
+        archive_status = "failed" if failed_days else "ok"
+        archive_info = {
+            "status": archive_status,
+            "days": archived_days,
+            "failed": failed_days,
+        }
+
     # Find previous report
     prev_dates: list[date] = []
     if report_dir.exists():
@@ -603,14 +765,39 @@ def main(argv: list[str] | None = None) -> int:
     if prev_dates:
         latest_prev = max(prev_dates)
         try:
-            prev_json = json.loads((report_dir / f"daily-{latest_prev}.json").read_text(encoding="utf-8"))
+            prev_json = json.loads(
+                (report_dir / f"daily-{latest_prev}.json").read_text(encoding="utf-8")
+            )
             previous = prev_json.get("summary")
         except Exception:
             previous = None
 
     missing_days = find_missing_days(report_dir, today)
-    violations = evaluate_daily(summary, previous, step_results, missing_days, gate_violations)
-    write_report(report_dir, today, summary, violations, step_results)
+    violations = evaluate_daily(
+        summary,
+        previous,
+        step_results,
+        missing_days,
+        gate_violations,
+        archive=archive_info,
+    )
+    write_report(
+        report_dir, today, summary, violations, step_results, archive=archive_info
+    )
+
+    if archive_remote and rclone_bin:
+        rep_copy = runner(
+            ["rclone", "copy", str(report_dir), f"{archive_remote}/reports", "--checksum"]
+        )
+        if rep_copy.returncode != 0:
+            msg = f"Failed to sync reports to {archive_remote}/reports"
+            notify(msg)
+            print(msg, file=sys.stderr)
+            return 1
+        pruned = prune_local(repo, today, archive_remote, runner=runner)
+        if pruned:
+            pruned_str = ", ".join(d.isoformat() for d in pruned)
+            print(f"Pruned local days: {pruned_str}")
 
     # 5. Clean old seen_hashes older than 7 days
     cutoff = today - timedelta(days=7)

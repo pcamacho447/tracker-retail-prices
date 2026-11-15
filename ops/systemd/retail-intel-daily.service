@@ -6,6 +6,7 @@ Wants=network-online.target
 
 [Service]
 Type=oneshot
+EnvironmentFile=-%h/.config/retail-intel-pe/env
 WorkingDirectory=%h/projects/tracker_retail_prices
 ExecStart=%h/projects/tracker_retail_prices/.venv/bin/python scripts/daily_run.py
 Nice=10
