@@ -168,16 +168,16 @@ pub fn cli_to_config(cli: &Cli) -> anyhow::Result<IngestConfig> {
     })
 }
 
-#[tokio::main]
-async fn main() -> anyhow::Result<()> {
-    tracing_subscriber::fmt()
-        .json()
-        .with_env_filter(
-            tracing_subscriber::EnvFilter::try_from_default_env()
-                .unwrap_or_else(|_| tracing_subscriber::EnvFilter::new("info")),
-        )
-        .init();
+#[must_use]
+pub fn exit_code_for_status(status: &str) -> u8 {
+    if status == "partial_error" {
+        2
+    } else {
+        0
+    }
+}
 
+async fn run_cli() -> anyhow::Result<u8> {
     let cli = Cli::parse();
     let config = cli_to_config(&cli)?;
     let user_agent = cli.user_agent.as_deref().unwrap_or(DEFAULT_USER_AGENT);
@@ -203,14 +203,40 @@ async fn main() -> anyhow::Result<()> {
         println!(
             "queries={queries_count} checks={checks_count} checks_with_total={checks_with_total} requests_ok={requests_ok}"
         );
-        return Ok(());
+        return Ok(0);
     }
 
     let adapter = build_adapter_for_cli(&cli, http.clone());
 
-    let metrics = run_ingest(adapter.as_ref(), &http, &config).await?;
-    println!("{}", serde_json::to_string_pretty(&metrics)?);
-    Ok(())
+    match run_ingest(adapter.as_ref(), &http, &config).await {
+        Ok(metrics) => {
+            println!("{}", serde_json::to_string_pretty(&metrics)?);
+            Ok(exit_code_for_status(&metrics.status))
+        }
+        Err(err) => {
+            eprintln!("{err:#}");
+            Ok(exit_code_for_status("partial_error"))
+        }
+    }
+}
+
+#[tokio::main]
+async fn main() -> std::process::ExitCode {
+    tracing_subscriber::fmt()
+        .json()
+        .with_env_filter(
+            tracing_subscriber::EnvFilter::try_from_default_env()
+                .unwrap_or_else(|_| tracing_subscriber::EnvFilter::new("info")),
+        )
+        .init();
+
+    match run_cli().await {
+        Ok(code) => std::process::ExitCode::from(code),
+        Err(err) => {
+            eprintln!("{err:#}");
+            std::process::ExitCode::from(1)
+        }
+    }
 }
 
 #[cfg(test)]
@@ -434,5 +460,12 @@ mod tests {
         .unwrap();
         let err = cli_to_config(&cli).unwrap_err().to_string();
         assert!(err.contains("Tottus catalog is configured manually in config/catalog/tottus.json"));
+    }
+
+    #[test]
+    fn exit_code_for_status_cases() {
+        assert_eq!(exit_code_for_status("partial_error"), 2);
+        assert_eq!(exit_code_for_status("success"), 0);
+        assert_eq!(exit_code_for_status("truncated"), 0);
     }
 }

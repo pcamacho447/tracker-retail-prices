@@ -79,6 +79,31 @@ impl PayloadDeduplicator {
         Ok(Self { index_path, seen })
     }
 
+    /// Opens or initializes `<bronze_dir>/blobs/seen_hashes/dt=<date>.json`.
+    pub fn open_for_date(
+        bronze_dir: impl AsRef<Path>,
+        date: chrono::NaiveDate,
+    ) -> anyhow::Result<Self> {
+        let index_path = bronze_dir
+            .as_ref()
+            .join("blobs")
+            .join("seen_hashes")
+            .join(format!("dt={date}.json"));
+        let seen = if index_path.exists() {
+            let bytes = fs::read(&index_path).with_context(|| {
+                format!("failed to read dedup index at {}", index_path.display())
+            })?;
+            let parsed: SeenHashesFile = serde_json::from_slice(&bytes).with_context(|| {
+                format!("failed to parse dedup index at {}", index_path.display())
+            })?;
+            parsed.seen_hashes.into_iter().collect()
+        } else {
+            HashSet::new()
+        };
+
+        Ok(Self { index_path, seen })
+    }
+
     /// Returns `true` if `payload_hash` was already seen; otherwise records it and returns `false`.
     pub fn check_and_mark(&mut self, payload_hash: &str) -> bool {
         !self.seen.insert(payload_hash.to_string())
@@ -223,5 +248,29 @@ mod tests {
         assert_eq!(dedup_c.len(), 2);
         assert!(dedup_c.contains("hash_a"));
         assert!(dedup_c.contains("hash_b"));
+    }
+
+    #[test]
+    fn payload_dedup_is_scoped_per_business_date() {
+        let dir = TempDir::new().unwrap();
+        let d1 = chrono::NaiveDate::from_ymd_opt(2026, 11, 15).unwrap();
+        let d2 = chrono::NaiveDate::from_ymd_opt(2026, 11, 16).unwrap();
+
+        let mut dedup1 = PayloadDeduplicator::open_for_date(dir.path(), d1).unwrap();
+        dedup1.check_and_mark("h1");
+        dedup1.persist().unwrap();
+
+        let dedup2 = PayloadDeduplicator::open_for_date(dir.path(), d2).unwrap();
+        assert!(!dedup2.contains("h1"));
+
+        let dedup1_reload = PayloadDeduplicator::open_for_date(dir.path(), d1).unwrap();
+        assert!(dedup1_reload.contains("h1"));
+
+        assert!(dir
+            .path()
+            .join("blobs")
+            .join("seen_hashes")
+            .join("dt=2026-11-15.json")
+            .exists());
     }
 }

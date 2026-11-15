@@ -15,6 +15,8 @@ pub struct CategoryOutcome {
     pub products_without_skus: usize,
     pub next_offset: usize,
     pub stop_reason: String,
+    #[serde(default)]
+    pub total_available: Option<u64>,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -42,6 +44,10 @@ pub struct RunMetrics {
     pub total_duration_secs: f64,
     pub peak_ram_mb: f64,
     pub parquet_path: String,
+    #[serde(default)]
+    pub page_size: usize,
+    #[serde(default)]
+    pub max_pages: usize,
 }
 
 fn parse_kb_line(line: &str) -> Option<f64> {
@@ -144,6 +150,7 @@ mod tests {
                     products_without_skus: 0,
                     next_offset: 20,
                     stop_reason: "exhausted".to_string(),
+                    total_available: None,
                 },
                 CategoryOutcome {
                     category: "abarrotes".to_string(),
@@ -154,6 +161,7 @@ mod tests {
                     products_without_skus: 2,
                     next_offset: 20,
                     stop_reason: "max_pages".to_string(),
+                    total_available: None,
                 },
             ],
             started_at: now,
@@ -173,6 +181,8 @@ mod tests {
             total_duration_secs: 1.25,
             peak_ram_mb: read_peak_ram_mb(),
             parquet_path: "data/bronze/dt=2026-11-13/retailer=plazavea/part.parquet".to_string(),
+            page_size: 20,
+            max_pages: 2,
         };
 
         let out_path = metrics.write_json(dir.path()).unwrap();

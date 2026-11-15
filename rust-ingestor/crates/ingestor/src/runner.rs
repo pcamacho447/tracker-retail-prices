@@ -47,7 +47,7 @@ pub async fn run_ingest(
     let business_date = run_date.format("%Y-%m-%d").to_string();
     let slug = adapter.retailer_slug();
 
-    let mut dedup = PayloadDeduplicator::open(&config.output_dir)?;
+    let mut dedup = PayloadDeduplicator::open_for_date(&config.output_dir, run_date)?;
     let checkpoints = CheckpointStore::new(&config.output_dir);
 
     let requested_postal_code = config.postal_code.clone();
@@ -105,6 +105,7 @@ pub async fn run_ingest(
                             products_without_skus: 0,
                             next_offset: cp.next_offset,
                             stop_reason: "exhausted".to_string(),
+                            total_available: None,
                         });
                         continue;
                     }
@@ -137,6 +138,8 @@ pub async fn run_ingest(
         }
 
         let category_ctx = base_ctx.clone().with_query_term(category);
+        let cap = adapter.max_results_per_query();
+        let mut cat_total_available: Option<u64> = None;
         let mut pages_this_run = 0usize;
         let mut cat_products = 0usize;
         let mut cat_skus = 0usize;
@@ -159,6 +162,10 @@ pub async fn run_ingest(
                     latencies_ms.push(batch.latency_ms);
                     cat_products_rejected += batch.products_rejected;
                     cat_next_offset = batch.next_offset;
+
+                    if cat_total_available.is_none() {
+                        cat_total_available = batch.total_available;
+                    }
 
                     let mut page_rows: Vec<BronzeSkuRow> = Vec::new();
                     for product in &batch.products {
@@ -183,7 +190,55 @@ pub async fn run_ingest(
                         return Err(err);
                     }
 
-                    let completed = !batch.has_more;
+                    let total_reached = cat_total_available
+                        .is_some_and(|total| (batch.next_offset as u64) >= total);
+                    let cap_reached = cap.is_some_and(|c| batch.next_offset >= c);
+
+                    if total_reached || !batch.has_more {
+                        latest_cp = Some(CheckpointState {
+                            retailer: slug.to_string(),
+                            category: category.clone(),
+                            next_offset: batch.next_offset,
+                            pages_completed: pages_completed_total,
+                            page_size: Some(effective_page_size),
+                            extraction_run_id,
+                            updated_at: Utc::now(),
+                            completed: true,
+                        });
+                        cat_stop_reason = Some("exhausted");
+                        break;
+                    }
+
+                    if batch.has_more && cap_reached {
+                        latest_cp = Some(CheckpointState {
+                            retailer: slug.to_string(),
+                            category: category.clone(),
+                            next_offset: batch.next_offset,
+                            pages_completed: pages_completed_total,
+                            page_size: Some(effective_page_size),
+                            extraction_run_id,
+                            updated_at: Utc::now(),
+                            completed: false,
+                        });
+                        cat_stop_reason = Some("query_cap");
+                        break;
+                    }
+
+                    if pages_this_run >= config.max_pages {
+                        latest_cp = Some(CheckpointState {
+                            retailer: slug.to_string(),
+                            category: category.clone(),
+                            next_offset: batch.next_offset,
+                            pages_completed: pages_completed_total,
+                            page_size: Some(effective_page_size),
+                            extraction_run_id,
+                            updated_at: Utc::now(),
+                            completed: false,
+                        });
+                        cat_stop_reason = Some("max_pages");
+                        break;
+                    }
+
                     latest_cp = Some(CheckpointState {
                         retailer: slug.to_string(),
                         category: category.clone(),
@@ -192,13 +247,8 @@ pub async fn run_ingest(
                         page_size: Some(effective_page_size),
                         extraction_run_id,
                         updated_at: Utc::now(),
-                        completed,
+                        completed: false,
                     });
-
-                    if completed {
-                        cat_stop_reason = Some("exhausted");
-                        break;
-                    }
                     offset = batch.next_offset;
                 }
                 Err(err) => {
@@ -230,6 +280,7 @@ pub async fn run_ingest(
             products_without_skus: cat_products_without_skus,
             next_offset: cat_next_offset,
             stop_reason: stop_reason.to_string(),
+            total_available: cat_total_available,
         });
     }
 
@@ -254,7 +305,7 @@ pub async fn run_ingest(
             "partial_error"
         } else if categories_detail
             .iter()
-            .any(|c| c.stop_reason == "max_pages")
+            .any(|c| c.stop_reason == "max_pages" || c.stop_reason == "query_cap")
         {
             "truncated"
         } else {
@@ -285,6 +336,8 @@ pub async fn run_ingest(
         total_duration_secs: started_at.elapsed().as_secs_f64(),
         peak_ram_mb: read_peak_ram_mb(),
         parquet_path: parquet_path.display().to_string(),
+        page_size: config.page_size,
+        max_pages: config.max_pages,
     };
 
     let metrics_dir = parquet_path
@@ -586,7 +639,8 @@ mod tests {
         assert!(store.load("plazavea", "lacteos").unwrap().is_some());
         assert!(store.load("plazavea", "broken_cat").unwrap().is_none());
 
-        let dedup = PayloadDeduplicator::open(dir.path()).unwrap();
+        let run_date = business_date_lima(Utc::now());
+        let dedup = PayloadDeduplicator::open_for_date(dir.path(), run_date).unwrap();
         assert_eq!(dedup.len(), 1);
     }
 
@@ -1150,7 +1204,258 @@ mod tests {
         assert_eq!(metrics.products_recovered, 1);
         assert_eq!(metrics.skus_recovered, 0);
 
-        let dedup = PayloadDeduplicator::open(dir.path()).unwrap();
+        let run_date = NaiveDate::parse_from_str(&metrics.business_date, "%Y-%m-%d").unwrap();
+        let dedup = PayloadDeduplicator::open_for_date(dir.path(), run_date).unwrap();
         assert_eq!(dedup.len(), 0);
+    }
+
+    struct CappedVtexAdapter {
+        inner: VtexAdapter,
+        cap: usize,
+    }
+
+    #[async_trait::async_trait]
+    impl RetailerAdapter for CappedVtexAdapter {
+        fn retailer_slug(&self) -> &'static str {
+            self.inner.retailer_slug()
+        }
+
+        fn extractor_version(&self) -> &'static str {
+            self.inner.extractor_version()
+        }
+
+        fn build_page_url(
+            &self,
+            category_or_query: &str,
+            offset: usize,
+            page_size: usize,
+        ) -> String {
+            self.inner
+                .build_page_url(category_or_query, offset, page_size)
+        }
+
+        fn parse_page_payload(
+            &self,
+            body: &str,
+            ctx: &FetchContext,
+        ) -> anyhow::Result<Vec<crate::domain::Product>> {
+            self.inner.parse_page_payload(body, ctx)
+        }
+
+        async fn fetch_page(
+            &self,
+            category_or_query: &str,
+            offset: usize,
+            page_size: usize,
+            ctx: &FetchContext,
+        ) -> anyhow::Result<crate::adapter::PageBatch> {
+            self.inner
+                .fetch_page(category_or_query, offset, page_size, ctx)
+                .await
+        }
+
+        fn max_results_per_query(&self) -> Option<usize> {
+            Some(self.cap)
+        }
+    }
+
+    type MockHeaderList = Vec<(String, String)>;
+    type MockPageWithHeaders = (u16, MockHeaderList, String);
+
+    async fn spawn_vtex_sequence_with_headers(
+        pages: Vec<MockPageWithHeaders>,
+    ) -> (String, Arc<AtomicUsize>) {
+        let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let addr = listener.local_addr().unwrap();
+        let pages = Arc::new(pages);
+        let calls = Arc::new(AtomicUsize::new(0));
+
+        let calls_ref = calls.clone();
+        tokio::spawn(async move {
+            loop {
+                let Ok((mut socket, _)) = listener.accept().await else {
+                    break;
+                };
+                let pages = pages.clone();
+                let calls = calls_ref.clone();
+                tokio::spawn(async move {
+                    let mut buf = [0u8; 2048];
+                    let _ = socket.read(&mut buf).await.unwrap_or(0);
+                    let idx = calls.fetch_add(1, Ordering::SeqCst);
+                    let (status, headers, body) =
+                        pages
+                            .get(idx)
+                            .cloned()
+                            .unwrap_or((200, vec![], "[]".to_string()));
+                    let reason = if status == 206 {
+                        "Partial Content"
+                    } else {
+                        "OK"
+                    };
+                    let extra_headers = headers
+                        .into_iter()
+                        .map(|(k, v)| format!("{k}: {v}\r\n"))
+                        .collect::<Vec<_>>()
+                        .join("");
+                    let resp = format!(
+                        "HTTP/1.1 {status} {reason}\r\nContent-Type: application/json\r\n{extra_headers}Content-Length: {}\r\nConnection: close\r\n\r\n{body}",
+                        body.len()
+                    );
+                    let _ = socket.write_all(resp.as_bytes()).await;
+                });
+            }
+        });
+
+        (format!("http://{addr}"), calls)
+    }
+
+    #[tokio::test]
+    async fn run_ingest_stops_with_query_cap_when_offset_reaches_adapter_limit() {
+        let dir = TempDir::new().unwrap();
+        let prod_json = r#"[
+            {"productId":"1","productName":"P1","items":[{"itemId":"101","sellers":[]}]},
+            {"productId":"2","productName":"P2","items":[{"itemId":"102","sellers":[]}]}
+        ]"#;
+
+        let (base_url, calls) = spawn_vtex_sequence(vec![
+            (206, prod_json.to_string()),
+            (206, prod_json.to_string()),
+            (206, prod_json.to_string()),
+        ])
+        .await;
+
+        let http = fast_http();
+        let base_adapter =
+            VtexAdapter::with_base_url(VtexRetailer::PlazaVea, &base_url, http.clone());
+        let adapter = CappedVtexAdapter {
+            inner: base_adapter,
+            cap: 4,
+        };
+
+        let cfg = IngestConfig {
+            retailer: "plazavea".to_string(),
+            categories: vec!["lacteos".to_string()],
+            page_size: 2,
+            max_pages: 10,
+            output_dir: dir.path().to_path_buf(),
+            resume: false,
+            market_id: "PE".to_string(),
+            postal_code: None,
+        };
+
+        let metrics = run_ingest(&adapter, &http, &cfg).await.unwrap();
+        assert_eq!(calls.load(Ordering::SeqCst), 2);
+        assert_eq!(metrics.categories_detail[0].stop_reason, "query_cap");
+        assert_eq!(metrics.categories_detail[0].next_offset, 4);
+        assert_eq!(metrics.status, "truncated");
+
+        // Segundo caso en el mismo test, con max_pages: 2 también da query_cap
+        let dir2 = TempDir::new().unwrap();
+        let (base_url2, calls2) = spawn_vtex_sequence(vec![
+            (206, prod_json.to_string()),
+            (206, prod_json.to_string()),
+        ])
+        .await;
+        let base_adapter2 =
+            VtexAdapter::with_base_url(VtexRetailer::PlazaVea, &base_url2, http.clone());
+        let adapter2 = CappedVtexAdapter {
+            inner: base_adapter2,
+            cap: 4,
+        };
+        let cfg2 = IngestConfig {
+            retailer: "plazavea".to_string(),
+            categories: vec!["lacteos".to_string()],
+            page_size: 2,
+            max_pages: 2,
+            output_dir: dir2.path().to_path_buf(),
+            resume: false,
+            market_id: "PE".to_string(),
+            postal_code: None,
+        };
+        let metrics2 = run_ingest(&adapter2, &http, &cfg2).await.unwrap();
+        assert_eq!(calls2.load(Ordering::SeqCst), 2);
+        assert_eq!(metrics2.categories_detail[0].stop_reason, "query_cap");
+        assert_eq!(metrics2.categories_detail[0].next_offset, 4);
+        assert_eq!(metrics2.status, "truncated");
+    }
+
+    #[tokio::test]
+    async fn run_ingest_records_total_available_and_run_limits() {
+        let dir = TempDir::new().unwrap();
+        let prod_json = r#"[{"productId":"20402646","productName":"Leche Gloria","brand":"Gloria","items":[{"itemId":"1001","ean":"7750243012345","name":"Leche Gloria 390g","sellers":[{"sellerId":"1","commertialOffer":{"ListPrice":4.5,"Price":4.2,"AvailableQuantity":20}}]}]}]"#;
+
+        let (base_url, _) = spawn_vtex_sequence_with_headers(vec![
+            (
+                206,
+                vec![("resources".to_string(), "0-1/3".to_string())],
+                prod_json.to_string(),
+            ),
+            (200, vec![], "[]".to_string()),
+        ])
+        .await;
+
+        let http = fast_http();
+        let adapter = VtexAdapter::with_base_url(VtexRetailer::PlazaVea, &base_url, http.clone());
+        let cfg = IngestConfig {
+            retailer: "plazavea".to_string(),
+            categories: vec!["lacteos".to_string()],
+            page_size: 2,
+            max_pages: 5,
+            output_dir: dir.path().to_path_buf(),
+            resume: false,
+            market_id: "PE".to_string(),
+            postal_code: None,
+        };
+
+        let metrics = run_ingest(&adapter, &http, &cfg).await.unwrap();
+        assert_eq!(metrics.categories_detail[0].total_available, Some(3));
+        assert_eq!(metrics.page_size, 2);
+        assert_eq!(metrics.max_pages, 5);
+
+        let metrics_file = std::path::Path::new(&metrics.parquet_path)
+            .parent()
+            .unwrap()
+            .join(format!("metrics-{}.json", metrics.extraction_run_id));
+        let raw = std::fs::read_to_string(&metrics_file).unwrap();
+        let reloaded: RunMetrics = serde_json::from_str(&raw).unwrap();
+        assert_eq!(reloaded.categories_detail[0].total_available, Some(3));
+        assert_eq!(reloaded.page_size, 2);
+        assert_eq!(reloaded.max_pages, 5);
+    }
+
+    #[tokio::test]
+    async fn run_ingest_stops_at_total_available_without_extra_request() {
+        let dir = TempDir::new().unwrap();
+        let prod_json = r#"[
+            {"productId":"1","productName":"P1","items":[{"itemId":"101","sellers":[]}]},
+            {"productId":"2","productName":"P2","items":[{"itemId":"102","sellers":[]}]}
+        ]"#;
+
+        let (base_url, calls) = spawn_vtex_sequence_with_headers(vec![
+            (
+                206,
+                vec![("resources".to_string(), "0-1/2".to_string())],
+                prod_json.to_string(),
+            ),
+            (200, vec![], "[]".to_string()),
+        ])
+        .await;
+
+        let http = fast_http();
+        let adapter = VtexAdapter::with_base_url(VtexRetailer::PlazaVea, &base_url, http.clone());
+        let cfg = IngestConfig {
+            retailer: "plazavea".to_string(),
+            categories: vec!["lacteos".to_string()],
+            page_size: 2,
+            max_pages: 10,
+            output_dir: dir.path().to_path_buf(),
+            resume: false,
+            market_id: "PE".to_string(),
+            postal_code: None,
+        };
+
+        let metrics = run_ingest(&adapter, &http, &cfg).await.unwrap();
+        assert_eq!(calls.load(Ordering::SeqCst), 1);
+        assert_eq!(metrics.categories_detail[0].stop_reason, "exhausted");
     }
 }
