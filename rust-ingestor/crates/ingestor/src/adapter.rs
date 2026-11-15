@@ -62,6 +62,7 @@ pub struct PageBatch {
     pub http_status: u16,
     pub latency_ms: f64,
     pub products_rejected: usize,
+    pub total_available: Option<u64>,
 }
 
 #[async_trait]
@@ -77,6 +78,10 @@ pub trait RetailerAdapter: Send + Sync {
         page_size: usize,
         ctx: &FetchContext,
     ) -> anyhow::Result<PageBatch>;
+
+    fn max_results_per_query(&self) -> Option<usize> {
+        None
+    }
 
     fn volatile_payload_keys(&self) -> &'static [&'static str] {
         &[]
@@ -138,6 +143,7 @@ mod tests {
                 http_status: 200,
                 latency_ms: 1.0,
                 products_rejected: 0,
+                total_available: None,
             })
         }
     }

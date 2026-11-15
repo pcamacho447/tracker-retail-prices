@@ -10,6 +10,20 @@ use crate::dedup::{compute_content_hash, compute_payload_hash};
 use crate::domain::{normalize_opt_string, validate_gtin_mod10, AvailabilityObs, Product, SkuItem};
 use crate::http::RateLimitedHttpClient;
 
+pub const VTEX_MAX_RESULTS_PER_QUERY: usize = 2500;
+
+#[must_use]
+pub fn parse_vtex_resources_total(value: &str) -> Option<u64> {
+    let trimmed = value.trim();
+    let mut parts = trimmed.split('/');
+    let _range = parts.next()?;
+    let total_str = parts.next()?;
+    if parts.next().is_some() {
+        return None;
+    }
+    total_str.trim().parse::<u64>().ok()
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum VtexRetailer {
     PlazaVea,
@@ -58,6 +72,14 @@ impl VtexAdapter {
             base_url: base_url.into().trim_end_matches('/').to_string(),
             http,
         }
+    }
+
+    #[must_use]
+    pub fn category_tree_url(&self, levels: u8) -> String {
+        format!(
+            "{}/api/catalog_system/pub/category/tree/{levels}",
+            self.base_url
+        )
     }
 
     pub fn parse_page(
@@ -621,21 +643,34 @@ impl RetailerAdapter for VtexAdapter {
         ]
     }
 
+    fn max_results_per_query(&self) -> Option<usize> {
+        Some(VTEX_MAX_RESULTS_PER_QUERY)
+    }
+
     fn build_page_url(&self, category_or_query: &str, offset: usize, page_size: usize) -> String {
         let effective_size = page_size.clamp(1, 50);
-        let to = offset + effective_size - 1;
-        let trimmed = category_or_query.trim().trim_matches('/');
-        let encoded_path = trimmed
-            .split('/')
-            .filter(|seg| !seg.is_empty())
-            .map(encode_url_segment)
-            .collect::<Vec<_>>()
-            .join("/");
+        let trimmed = category_or_query.trim();
+        if trimmed.starts_with("C:/") {
+            let to = (offset + effective_size - 1).min(VTEX_MAX_RESULTS_PER_QUERY - 1);
+            format!(
+                "{}/api/catalog_system/pub/products/search?fq={}&_from={}&_to={}",
+                self.base_url, trimmed, offset, to
+            )
+        } else {
+            let to = offset + effective_size - 1;
+            let trimmed_path = trimmed.trim_matches('/');
+            let encoded_path = trimmed_path
+                .split('/')
+                .filter(|seg| !seg.is_empty())
+                .map(encode_url_segment)
+                .collect::<Vec<_>>()
+                .join("/");
 
-        format!(
-            "{}/api/catalog_system/pub/products/search/{}?_from={}&_to={}",
-            self.base_url, encoded_path, offset, to
-        )
+            format!(
+                "{}/api/catalog_system/pub/products/search/{}?_from={}&_to={}",
+                self.base_url, encoded_path, offset, to
+            )
+        }
     }
 
     fn parse_page_payload(&self, body: &str, ctx: &FetchContext) -> anyhow::Result<Vec<Product>> {
@@ -656,6 +691,11 @@ impl RetailerAdapter for VtexAdapter {
         let (products, products_rejected) = self.parse_page(&resp.body, &page_ctx)?;
         let raw_count = products.len() + products_rejected;
         let has_more = raw_count > 0 && raw_count >= effective_size;
+        let total_available = resp
+            .headers
+            .get("resources")
+            .and_then(|v| v.to_str().ok())
+            .and_then(parse_vtex_resources_total);
 
         Ok(PageBatch {
             products,
@@ -665,6 +705,7 @@ impl RetailerAdapter for VtexAdapter {
             http_status: resp.status,
             latency_ms: resp.latency_ms,
             products_rejected,
+            total_available,
         })
     }
 }
@@ -688,6 +729,85 @@ mod tests {
             )
             .unwrap(),
         )
+    }
+
+    #[test]
+    fn vtex_builds_category_filter_url() {
+        let adapter = VtexAdapter::new(VtexRetailer::PlazaVea, test_http());
+        let url = adapter.build_page_url("C:/1000041/1000049/", 0, 50);
+        assert_eq!(
+            url,
+            "https://www.plazavea.com.pe/api/catalog_system/pub/products/search?fq=C:/1000041/1000049/&_from=0&_to=49"
+        );
+    }
+
+    #[test]
+    fn vtex_category_filter_never_requests_past_2499() {
+        let adapter = VtexAdapter::new(VtexRetailer::PlazaVea, test_http());
+        let url = adapter.build_page_url("C:/1/", 2450, 50);
+        assert!(
+            url.ends_with("&_from=2450&_to=2499"),
+            "expected URL ending in &_from=2450&_to=2499, got: {url}"
+        );
+    }
+
+    #[test]
+    fn vtex_path_queries_keep_previous_format() {
+        let adapter = VtexAdapter::new(VtexRetailer::PlazaVea, test_http());
+        let url = adapter.build_page_url("lacteos", 0, 20);
+        assert_eq!(
+            url,
+            "https://www.plazavea.com.pe/api/catalog_system/pub/products/search/lacteos?_from=0&_to=19"
+        );
+    }
+
+    #[test]
+    fn parse_vtex_resources_total_cases() {
+        assert_eq!(parse_vtex_resources_total("0-49/1234"), Some(1234));
+        assert_eq!(parse_vtex_resources_total("0-0/0"), Some(0));
+        assert_eq!(parse_vtex_resources_total(" 0-49/77 "), Some(77));
+        assert_eq!(parse_vtex_resources_total("abc"), None);
+        assert_eq!(parse_vtex_resources_total(""), None);
+        assert_eq!(parse_vtex_resources_total("0-49/"), None);
+    }
+
+    #[tokio::test]
+    async fn vtex_fetch_page_reads_total_from_resources_header() {
+        let body = r#"[{"productId":"1","productName":"P1","items":[]}]"#;
+        let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let addr = listener.local_addr().unwrap();
+
+        tokio::spawn(async move {
+            let (mut socket, _) = listener.accept().await.unwrap();
+            let mut buf = [0u8; 1024];
+            let _ = socket.read(&mut buf).await;
+            let resp = format!(
+                "HTTP/1.1 200 OK\r\nresources: 0-1/3\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
+                body.len()
+            );
+            let _ = socket.write_all(resp.as_bytes()).await;
+
+            let (mut socket2, _) = listener.accept().await.unwrap();
+            let _ = socket2.read(&mut buf).await;
+            let resp2 = format!(
+                "HTTP/1.1 200 OK\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
+                body.len()
+            );
+            let _ = socket2.write_all(resp2.as_bytes()).await;
+        });
+
+        let adapter = VtexAdapter::with_base_url(
+            VtexRetailer::PlazaVea,
+            format!("http://{addr}"),
+            test_http(),
+        );
+        let ctx = FetchContext::for_run(Uuid::new_v4(), "PE", None);
+
+        let batch1 = adapter.fetch_page("C:/1/", 0, 50, &ctx).await.unwrap();
+        assert_eq!(batch1.total_available, Some(3));
+
+        let batch2 = adapter.fetch_page("C:/1/", 0, 50, &ctx).await.unwrap();
+        assert_eq!(batch2.total_available, None);
     }
 
     #[test]

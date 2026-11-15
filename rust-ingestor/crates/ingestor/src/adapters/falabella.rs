@@ -910,6 +910,9 @@ impl RetailerAdapter for FalabellaListingAdapter {
         )?;
         let has_more = has_more_pages(&root, products.len() + products_rejected, page_size);
         let mut total_bytes = resp.bytes;
+        let total_available = root
+            .pointer("/props/pageProps/pagination/count")
+            .and_then(serde_json::Value::as_u64);
 
         let to_fetch = self
             .apply_cache_and_collect_pdp_targets(&mut products)
@@ -981,6 +984,7 @@ impl RetailerAdapter for FalabellaListingAdapter {
             http_status: resp.status,
             latency_ms: resp.latency_ms,
             products_rejected,
+            total_available,
         })
     }
 }
@@ -1391,6 +1395,39 @@ mod tests {
             !endpoint.contains("storeId="),
             "product endpoint unexpectedly sent storeId: {endpoint}"
         );
+    }
+
+    #[tokio::test]
+    async fn falabella_fetch_page_reads_total_from_pagination_count() {
+        let body = r#"<html><script id="__NEXT_DATA__" type="application/json">{
+          "props": {
+            "pageProps": {
+              "pagination": {"count": 1, "perPage": 20, "currentPage": 1, "totalPages": 1},
+              "results": [
+                {"productId": "10", "skuId": "10", "displayName": "Producto 10", "prices": []}
+              ]
+            }
+          }
+        }</script></html>"#;
+
+        let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let addr = listener.local_addr().unwrap();
+
+        tokio::spawn(async move {
+            let (mut socket, _) = listener.accept().await.unwrap();
+            let mut buf = [0u8; 1024];
+            let _ = socket.read(&mut buf).await;
+            let resp = format!(
+                "HTTP/1.1 200 OK\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
+                body.len()
+            );
+            let _ = socket.write_all(resp.as_bytes()).await;
+        });
+
+        let adapter = FalabellaListingAdapter::with_base_url(format!("http://{addr}"), test_http());
+        let ctx = FetchContext::for_run(Uuid::new_v4(), "PE", None);
+        let batch = adapter.fetch_page("leche", 0, 20, &ctx).await.unwrap();
+        assert_eq!(batch.total_available, Some(1));
     }
 
     #[test]
