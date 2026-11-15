@@ -1,0 +1,408 @@
+from __future__ import annotations
+
+import json
+import subprocess
+import sys
+from datetime import date, datetime, timedelta, timezone
+from pathlib import Path
+
+import pyarrow as pa
+import pyarrow.parquet as pq
+import pytest
+
+ROOT_DIR = Path(__file__).resolve().parent.parent
+if str(ROOT_DIR) not in sys.path:
+    sys.path.insert(0, str(ROOT_DIR))
+
+from scripts.daily_run import (
+    COVERAGE_MIN,
+    DROP_MAX,
+    PRICE_NULL_MAX,
+    RETRY_DELAY_SECS,
+    Step,
+    StepResult,
+    build_steps,
+    evaluate_daily,
+    find_missing_days,
+    lima_today,
+    main,
+    run_steps,
+    summarize_day,
+)
+
+
+def test_lima_today_uses_utc_minus_5() -> None:
+    dt1 = datetime(2026, 11, 16, 4, 59, 0, tzinfo=timezone.utc)
+    assert lima_today(dt1) == date(2026, 11, 15)
+
+    dt2 = datetime(2026, 11, 16, 5, 0, 0, tzinfo=timezone.utc)
+    assert lima_today(dt2) == date(2026, 11, 16)
+
+
+def test_build_steps_orders_discover_before_collect_and_adds_user_agent(tmp_path: Path) -> None:
+    repo = tmp_path
+    dt = date(2026, 11, 16)
+    binary = repo / "rust-ingestor/target/release/ingestor"
+
+    steps = build_steps(repo, dt, binary=binary, user_agent="ua/1")
+    assert len(steps) == 7
+
+    expected_kinds = [
+        ("plazavea", "discover"),
+        ("plazavea", "collect"),
+        ("metro", "discover"),
+        ("metro", "collect"),
+        ("wong", "discover"),
+        ("wong", "collect"),
+        ("tottus", "collect"),
+    ]
+    assert [(s.retailer, s.kind) for s in steps] == expected_kinds
+
+    for s in steps:
+        assert s.argv[-2:] == ["--user-agent", "ua/1"]
+        assert "--enrich-tottus-pdp" not in s.argv
+
+    # Exact argv check for tottus
+    tottus_step = steps[-1]
+    assert tottus_step.argv == [
+        str(binary),
+        "--retailer",
+        "tottus",
+        "--categories-file",
+        "config/catalog/tottus.json",
+        "--page-size",
+        "48",
+        "--max-pages",
+        "200",
+        "--resume",
+        "--output-dir",
+        "data/bronze",
+        "--user-agent",
+        "ua/1",
+    ]
+
+
+def test_run_steps_retries_failed_collect_once(tmp_path: Path) -> None:
+    repo = tmp_path
+    log_dir = tmp_path / "logs"
+    steps = [
+        Step(retailer="metro", kind="collect", argv=["echo", "test"]),
+    ]
+
+    calls: list[list[str]] = []
+    sleeps: list[int] = []
+
+    def mock_runner(argv, cwd, stdout, stderr):
+        calls.append(argv)
+        # Fail on first call, succeed on second
+        rc = 1 if len(calls) == 1 else 0
+        return subprocess.CompletedProcess(argv, rc)
+
+    def mock_sleep(secs):
+        sleeps.append(secs)
+
+    results = run_steps(steps, repo=repo, log_dir=log_dir, runner=mock_runner, sleep=mock_sleep)
+    assert len(calls) == 2
+    assert sleeps == [RETRY_DELAY_SECS]
+    res = results[("metro", "collect")]
+    assert res.returncode == 0
+    assert res.attempts == 2
+
+
+def test_run_steps_falls_back_to_previous_plan_when_discover_fails(tmp_path: Path) -> None:
+    repo = tmp_path
+    log_dir = tmp_path / "logs"
+    dt = date(2026, 11, 16)
+    dt_prev = date(2026, 11, 15)
+
+    prev_plan_dir = repo / "data" / "catalog" / f"dt={dt_prev}"
+    prev_plan_dir.mkdir(parents=True)
+    prev_plan_file = prev_plan_dir / "metro.json"
+    prev_plan_file.write_text('{"retailer":"metro","queries":[],"checks":[]}', encoding="utf-8")
+
+    steps = [
+        Step(
+            retailer="metro",
+            kind="discover",
+            argv=["dummy", "--retailer", "metro", "--discover-categories", f"data/catalog/dt={dt}/metro.json"],
+        ),
+        Step(
+            retailer="metro",
+            kind="collect",
+            argv=["dummy", "--retailer", "metro", "--categories-file", f"data/catalog/dt={dt}/metro.json"],
+        ),
+    ]
+
+    calls: list[list[str]] = []
+
+    def mock_runner(argv, cwd, stdout, stderr):
+        calls.append(argv)
+        if "discover" in argv[0] or "--discover-categories" in argv:
+            return subprocess.CompletedProcess(argv, 1)  # discover fails
+        return subprocess.CompletedProcess(argv, 0)  # collect succeeds
+
+    results = run_steps(steps, repo=repo, log_dir=log_dir, runner=mock_runner)
+    target_plan = repo / "data" / "catalog" / f"dt={dt}" / "metro.json"
+    assert target_plan.exists()
+    assert json.loads(target_plan.read_text(encoding="utf-8")) == {"retailer": "metro", "queries": [], "checks": []}
+    assert results[("metro", "collect")].returncode == 0
+
+    # Test without previous plan
+    target_plan.unlink()
+    prev_plan_file.unlink()
+    results_no_fallback = run_steps(steps, repo=repo, log_dir=log_dir, runner=mock_runner)
+    assert results_no_fallback[("metro", "collect")].returncode != 0
+
+
+def test_find_missing_days_lists_gaps_since_last_report(tmp_path: Path) -> None:
+    report_dir = tmp_path / "reports"
+    report_dir.mkdir(parents=True)
+
+    (report_dir / "daily-2026-11-12.json").write_text("{}", encoding="utf-8")
+    (report_dir / "daily-2026-11-13.json").write_text("{}", encoding="utf-8")
+
+    today = date(2026, 11, 16)
+    missing = find_missing_days(report_dir, today)
+    assert missing == ["2026-11-14", "2026-11-15"]
+
+    empty_dir = tmp_path / "empty_reports"
+    empty_dir.mkdir(parents=True)
+    assert find_missing_days(empty_dir, today) == []
+
+
+def test_evaluate_daily_clean_day_has_no_violations() -> None:
+    summary = {
+        "metro": {
+            "queries": {"C:/1/": {"stop_reason": "exhausted", "total_available": 100, "collected": 99}},
+            "expected": 100,
+            "collected": 99,
+            "distinct_products": 99,
+            "price_null_rate": 0.01,
+            "department_checks": [{"query": "C:/1/", "total": 100, "distinct_products": 99}],
+        }
+    }
+    step_results = {("metro", "collect"): StepResult(returncode=0, attempts=1, log_path=Path("log"))}
+    violations = evaluate_daily(summary, None, step_results, missing_days=[], gate_violations=[])
+    assert violations == []
+
+
+def test_evaluate_daily_flags_incomplete_queries() -> None:
+    summary = {
+        "metro": {
+            "queries": {"C:/1/": {"stop_reason": "max_pages", "total_available": 100, "collected": 50}},
+            "expected": 100,
+            "collected": 50,
+            "distinct_products": 50,
+            "price_null_rate": 0.0,
+            "department_checks": [],
+        }
+    }
+    step_results = {("metro", "collect"): StepResult(returncode=0, attempts=1, log_path=Path("log"))}
+    violations = evaluate_daily(summary, None, step_results, missing_days=[], gate_violations=[])
+    assert "D2_INCOMPLETE:metro" in violations
+
+
+def test_evaluate_daily_flags_low_coverage() -> None:
+    summary = {
+        "metro": {
+            "queries": {"C:/1/": {"stop_reason": "exhausted", "total_available": 100, "collected": 80}},
+            "expected": 100,
+            "collected": 80,
+            "distinct_products": 80,
+            "price_null_rate": 0.0,
+            "department_checks": [],
+        }
+    }
+    step_results = {("metro", "collect"): StepResult(returncode=0, attempts=1, log_path=Path("log"))}
+    violations = evaluate_daily(summary, None, step_results, missing_days=[], gate_violations=[])
+    assert "D3_LOW_COVERAGE:metro" in violations
+
+
+def test_evaluate_daily_flags_drop() -> None:
+    previous = {"metro": {"distinct_products": 100}}
+    summary = {
+        "metro": {
+            "queries": {},
+            "expected": 0,
+            "collected": 0,
+            "distinct_products": 80,  # 20% drop > 15%
+            "price_null_rate": 0.0,
+            "department_checks": [],
+        }
+    }
+    step_results = {("metro", "collect"): StepResult(returncode=0, attempts=1, log_path=Path("log"))}
+    violations = evaluate_daily(summary, previous, step_results, missing_days=[], gate_violations=[])
+    assert "D4_DROP:metro" in violations
+
+
+def test_evaluate_daily_flags_price_nulls() -> None:
+    summary = {
+        "metro": {
+            "queries": {},
+            "expected": 0,
+            "collected": 0,
+            "distinct_products": 10,
+            "price_null_rate": 0.10,  # 10% > 5%
+            "department_checks": [],
+        }
+    }
+    step_results = {("metro", "collect"): StepResult(returncode=0, attempts=1, log_path=Path("log"))}
+    violations = evaluate_daily(summary, None, step_results, missing_days=[], gate_violations=[])
+    assert "D5_PRICE_NULLS:metro" in violations
+
+
+def test_evaluate_daily_flags_missing_days_and_gate() -> None:
+    summary = {
+        "metro": {
+            "queries": {},
+            "expected": 0,
+            "collected": 0,
+            "distinct_products": 10,
+            "price_null_rate": 0.0,
+            "department_checks": [],
+        }
+    }
+    step_results = {("metro", "collect"): StepResult(returncode=0, attempts=1, log_path=Path("log"))}
+    violations = evaluate_daily(
+        summary,
+        None,
+        step_results,
+        missing_days=["2026-11-15"],
+        gate_violations=["G1_ROW_COUNT"],
+    )
+    assert "D0_MISSING_DAYS" in violations
+    assert "D6_GATE" in violations
+
+
+def test_summarize_day_counts_distinct_products_and_department_coverage(tmp_path: Path) -> None:
+    dt = date(2026, 11, 16)
+    bronze_dir = tmp_path / "data" / "bronze"
+    catalog_dir = tmp_path / "data" / "catalog"
+    retailer_dir = bronze_dir / f"dt={dt}" / "retailer=metro"
+    retailer_dir.mkdir(parents=True)
+
+    # Parquet with 3 rows: 2 distinct products, 1 null price, query_term="C:/1/10/"
+    tbl = pa.Table.from_pydict(
+        {
+            "product_id": ["p1", "p2", "p1"],
+            "selling_price": [10.0, None, 10.0],
+            "query_term": ["C:/1/10/", "C:/1/10/", "C:/1/10/"],
+        }
+    )
+    pq.write_table(tbl, retailer_dir / "part-0.parquet")
+
+    # Metrics JSON
+    manifest = {
+        "finished_at": "2026-11-16T10:00:00Z",
+        "categories_detail": [
+            {
+                "category": "C:/1/10/",
+                "pages_fetched": 1,
+                "products": 2,
+                "skus": 2,
+                "products_rejected": 0,
+                "products_without_skus": 0,
+                "next_offset": 2,
+                "stop_reason": "exhausted",
+                "total_available": 3,
+            }
+        ],
+    }
+    (retailer_dir / "metrics-run1.json").write_text(json.dumps(manifest), encoding="utf-8")
+
+    # Catalog plan with department check C:/1/
+    plan_dir = catalog_dir / f"dt={dt}"
+    plan_dir.mkdir(parents=True)
+    plan = {
+        "retailer": "metro",
+        "queries": [{"query": "C:/1/10/", "label": "Lácteos > Leche"}],
+        "checks": [{"query": "C:/1/", "label": "Lácteos", "total": 2}],
+    }
+    (plan_dir / "metro.json").write_text(json.dumps(plan), encoding="utf-8")
+
+    res = summarize_day(bronze_dir, catalog_dir, dt)
+    metro_summary = res["metro"]
+    assert metro_summary["distinct_products"] == 2
+    assert abs(metro_summary["price_null_rate"] - 1 / 3) < 1e-6
+    assert metro_summary["expected"] == 3
+    assert metro_summary["collected"] == 2
+    assert metro_summary["department_checks"][0]["distinct_products"] == 2
+
+
+def test_summarize_day_uses_latest_manifest_after_resume(tmp_path: Path) -> None:
+    dt = date(2026, 11, 16)
+    bronze_dir = tmp_path / "data" / "bronze"
+    catalog_dir = tmp_path / "data" / "catalog"
+    retailer_dir = bronze_dir / f"dt={dt}" / "retailer=metro"
+    retailer_dir.mkdir(parents=True)
+
+    tbl = pa.Table.from_pydict(
+        {
+            "product_id": ["p1", "p2"],
+            "selling_price": [10.0, 12.0],
+            "query_term": ["C:/1/10/", "C:/1/10/"],
+        }
+    )
+    pq.write_table(tbl, retailer_dir / "part-0.parquet")
+
+    # Manifest 1 (earlier): stop_reason="error", total_available=3
+    m1 = {
+        "finished_at": "2026-11-16T10:00:00Z",
+        "categories_detail": [
+            {
+                "category": "C:/1/10/",
+                "stop_reason": "error",
+                "total_available": 3,
+            }
+        ],
+    }
+    (retailer_dir / "metrics-run1.json").write_text(json.dumps(m1), encoding="utf-8")
+
+    # Manifest 2 (later): stop_reason="exhausted", products=0, total_available=None
+    m2 = {
+        "finished_at": "2026-11-16T10:30:00Z",
+        "categories_detail": [
+            {
+                "category": "C:/1/10/",
+                "stop_reason": "exhausted",
+                "products": 0,
+                "total_available": None,
+            }
+        ],
+    }
+    (retailer_dir / "metrics-run2.json").write_text(json.dumps(m2), encoding="utf-8")
+
+    plan_dir = catalog_dir / f"dt={dt}"
+    plan_dir.mkdir(parents=True)
+    plan = {
+        "retailer": "metro",
+        "queries": [{"query": "C:/1/10/", "label": "Lácteos > Leche"}],
+        "checks": [],
+    }
+    (plan_dir / "metro.json").write_text(json.dumps(plan), encoding="utf-8")
+
+    res = summarize_day(bronze_dir, catalog_dir, dt)
+    metro_summary = res["metro"]
+    assert metro_summary["queries"]["C:/1/10/"]["stop_reason"] == "exhausted"
+    assert metro_summary["expected"] == 3
+    assert metro_summary["collected"] == 2
+
+
+def test_main_refuses_second_concurrent_run(tmp_path: Path) -> None:
+    import fcntl
+    lock_file = tmp_path / "data" / ".daily_run.lock"
+    lock_file.parent.mkdir(parents=True, exist_ok=True)
+    fp = lock_file.open("w")
+    fcntl.flock(fp, fcntl.LOCK_EX | fcntl.LOCK_NB)
+
+    rc = main(["--repo", str(tmp_path)])
+    assert rc == 2
+    fcntl.flock(fp, fcntl.LOCK_UN)
+
+
+def test_main_dry_run_prints_steps_without_running(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
+    rc = main(["--repo", str(tmp_path), "--dry-run"])
+    assert rc == 0
+    captured = capsys.readouterr()
+    assert "plazavea" in captured.out
+    assert "tottus" in captured.out
