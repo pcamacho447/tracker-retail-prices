@@ -6,6 +6,7 @@ from __future__ import annotations
 import argparse
 import json
 import sys
+from datetime import date
 from pathlib import Path
 from typing import Any
 
@@ -437,11 +438,12 @@ def _fetch_dicts(con: duckdb.DuckDBPyConnection, sql: str, params: list[Any]) ->
     return [dict(zip(columns, values)) for values in cursor.fetchall()]
 
 
-def _scan_run_statuses(bronze_dir: Path) -> dict[str, int]:
+def _scan_run_statuses(bronze_dir: Path, dt: str | None = None) -> dict[str, int]:
     if not bronze_dir.exists():
         return {}
     statuses: dict[str, int] = {}
-    for metrics_path in sorted(bronze_dir.glob(METRICS_GLOB_PATTERN)):
+    pattern = f"dt={dt}/retailer=*/metrics-*.json" if dt else METRICS_GLOB_PATTERN
+    for metrics_path in sorted(bronze_dir.glob(pattern)):
         try:
             payload = json.loads(metrics_path.read_text(encoding="utf-8"))
         except (OSError, json.JSONDecodeError):
@@ -474,12 +476,15 @@ def _populate_breakdown(
                 by_retailer[retailer_key][target_key][bucket] = count
 
 
-def audit_bronze(bronze_dir: Path) -> dict[str, Any]:
+def audit_bronze(bronze_dir: Path, dt: str | None = None) -> dict[str, Any]:
     """Query partitioned Bronze Parquet files with DuckDB and compute audit metrics."""
     resolved_dir = Path(bronze_dir)
-    run_statuses = _scan_run_statuses(resolved_dir)
+    run_statuses = _scan_run_statuses(resolved_dir, dt=dt)
+    parquet_pattern = (
+        f"dt={dt}/retailer=*/part-*.parquet" if dt else BRONZE_GLOB_PATTERN
+    )
     parquet_files = (
-        sorted(resolved_dir.glob(BRONZE_GLOB_PATTERN))
+        sorted(resolved_dir.glob(parquet_pattern))
         if resolved_dir.exists()
         else []
     )
@@ -842,6 +847,12 @@ def build_arg_parser() -> argparse.ArgumentParser:
         action="store_true",
         help="Allow runs with status 'truncated' when evaluating --gate.",
     )
+    parser.add_argument(
+        "--dt",
+        type=date.fromisoformat,
+        default=None,
+        help="Filter audit to a single business date (YYYY-MM-DD).",
+    )
     return parser
 
 
@@ -849,7 +860,8 @@ def main(argv: list[str] | None = None) -> int:
     parser = build_arg_parser()
     args = parser.parse_args(argv)
 
-    report = audit_bronze(args.bronze_dir)
+    dt_str = str(args.dt) if args.dt is not None else None
+    report = audit_bronze(args.bronze_dir, dt=dt_str)
     md_report = format_markdown_report(report)
     json_summary = json.dumps(report, indent=2, ensure_ascii=False)
 

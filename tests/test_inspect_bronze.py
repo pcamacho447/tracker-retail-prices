@@ -1548,3 +1548,60 @@ def test_gate_flags_partial_error_without_parquet_and_corrupt_metrics(tmp_path: 
     corrupt_report = audit_bronze(bad_dir)
     assert corrupt_report["gate_inputs"]["run_statuses"] == {"invalid": 1}
     assert evaluate_gate(corrupt_report) == ["G5_RUN_STATUS"]
+
+
+def test_audit_bronze_filters_by_dt(tmp_path: Path) -> None:
+    rows_day1 = [
+        _v2_row(retailer="metro", sku_id="s1", product_id="p1", payload_hash="h1"),
+        _v2_row(retailer="metro", sku_id="s2", product_id="p2", payload_hash="h2"),
+    ]
+    rows_day2 = [
+        _v2_row(retailer="metro", sku_id="s3", product_id="p3", payload_hash="h3"),
+        _v2_row(retailer="metro", sku_id="s4", product_id="p4", payload_hash="h4"),
+        _v2_row(retailer="metro", sku_id="s5", product_id="p5", payload_hash="h5"),
+    ]
+    _write_bronze_partition(
+        tmp_path,
+        dt="2026-11-15",
+        retailer="metro",
+        filename="part-0.parquet",
+        rows=rows_day1,
+        schema=BRONZE_V2_ARROW_SCHEMA,
+    )
+    _write_metrics_json(
+        tmp_path,
+        dt="2026-11-15",
+        retailer="metro",
+        run_id="run-1",
+        status="success",
+    )
+    _write_bronze_partition(
+        tmp_path,
+        dt="2026-11-16",
+        retailer="metro",
+        filename="part-0.parquet",
+        rows=rows_day2,
+        schema=BRONZE_V2_ARROW_SCHEMA,
+    )
+    _write_metrics_json(
+        tmp_path,
+        dt="2026-11-16",
+        retailer="metro",
+        run_id="run-2",
+        status="success",
+    )
+
+    report_filtered = audit_bronze(tmp_path, dt="2026-11-16")
+    assert report_filtered["total"]["row_count"] == 3
+    assert report_filtered["gate_inputs"]["run_statuses"] == {"success": 1}
+
+    report_all = audit_bronze(tmp_path)
+    assert report_all["total"]["row_count"] == 5
+    assert report_all["gate_inputs"]["run_statuses"] == {"success": 2}
+
+
+def test_cli_rejects_bad_dt() -> None:
+    with pytest.raises(SystemExit) as exc_info:
+        main(["--dt", "16-11-2026"])
+    assert exc_info.value.code != 0
+
