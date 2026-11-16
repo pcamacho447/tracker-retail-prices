@@ -571,3 +571,226 @@ def test_daily_run_has_no_rclone() -> None:
     content = Path("scripts/daily_run.py").read_text(encoding="utf-8")
     assert "rclone" not in content
 
+
+def test_run_steps_skips_discover_when_todays_sliced_plan_exists(tmp_path: Path) -> None:
+    repo = tmp_path
+    log_dir = tmp_path / "logs"
+    dt = date(2026, 11, 16)
+
+    plan_dir = repo / "data" / "catalog" / f"dt={dt}"
+    plan_dir.mkdir(parents=True)
+    plan_file = plan_dir / "metro.json"
+    plan_file.write_text(
+        json.dumps({
+            "retailer": "metro",
+            "generated_at": f"{dt}T10:00:00Z",
+            "source": "vtex-price-slices-v1+scope",
+            "queries": [],
+            "checks": [],
+        }),
+        encoding="utf-8",
+    )
+
+    steps = [
+        Step(
+            retailer="metro",
+            kind="discover",
+            argv=["dummy", "--retailer", "metro", "--discover-categories", f"data/catalog/dt={dt}/metro.json"],
+        ),
+        Step(
+            retailer="metro",
+            kind="collect",
+            argv=["dummy", "--retailer", "metro", "--categories-file", f"data/catalog/dt={dt}/metro.json"],
+        ),
+    ]
+
+    calls: list[list[str]] = []
+
+    def mock_runner(argv, cwd, stdout, stderr):
+        calls.append(argv)
+        return subprocess.CompletedProcess(argv, 0)
+
+    results = run_steps(steps, repo=repo, log_dir=log_dir, runner=mock_runner)
+    assert len(calls) == 1
+    assert "--categories-file" in calls[0]
+    assert results[("metro", "discover")].attempts == 0
+    assert results[("metro", "discover")].returncode == 0
+    assert results[("metro", "collect")].returncode == 0
+
+
+def test_run_steps_rediscovers_when_plan_is_leaf_based_or_from_yesterday(tmp_path: Path) -> None:
+    repo = tmp_path
+    log_dir = tmp_path / "logs"
+    dt = date(2026, 11, 16)
+    dt_prev = date(2026, 11, 15)
+
+    plan_dir = repo / "data" / "catalog" / f"dt={dt}"
+    plan_dir.mkdir(parents=True)
+    plan_file = plan_dir / "metro.json"
+
+    steps = [
+        Step(
+            retailer="metro",
+            kind="discover",
+            argv=["dummy", "--retailer", "metro", "--discover-categories", f"data/catalog/dt={dt}/metro.json"],
+        ),
+    ]
+
+    # Case A: Plan from today, but leaf-based
+    plan_file.write_text(
+        json.dumps({
+            "retailer": "metro",
+            "generated_at": f"{dt}T10:00:00Z",
+            "source": "vtex-category-tree-v3+scope",
+            "queries": [],
+            "checks": [],
+        }),
+        encoding="utf-8",
+    )
+    calls_a: list[list[str]] = []
+    run_steps(
+        steps,
+        repo=repo,
+        log_dir=log_dir,
+        runner=lambda a, cwd, stdout, stderr: (calls_a.append(a), subprocess.CompletedProcess(a, 0))[1],
+    )
+    assert len(calls_a) == 1
+
+    # Case B: Sliced plan, but from yesterday
+    plan_file.write_text(
+        json.dumps({
+            "retailer": "metro",
+            "generated_at": f"{dt_prev}T10:00:00Z",
+            "source": "vtex-price-slices-v1+scope",
+            "queries": [],
+            "checks": [],
+        }),
+        encoding="utf-8",
+    )
+    calls_b: list[list[str]] = []
+    run_steps(
+        steps,
+        repo=repo,
+        log_dir=log_dir,
+        runner=lambda a, cwd, stdout, stderr: (calls_b.append(a), subprocess.CompletedProcess(a, 0))[1],
+    )
+    assert len(calls_b) == 1
+
+
+def test_summarize_day_uses_live_tottus_totals_and_declared_out_of_stock(tmp_path: Path) -> None:
+    dt = date(2026, 11, 16)
+    bronze_dir = tmp_path / "bronze"
+    catalog_dir = tmp_path / "catalog"
+
+    # Tottus setup
+    tottus_bronze = bronze_dir / f"dt={dt}" / "retailer=tottus"
+    tottus_bronze.mkdir(parents=True)
+    manifest = {
+        "finished_at": "2026-11-16T12:00:00Z",
+        "categories_detail": [
+            {
+                "category": "/tottus-pe/category/cat13920465/Utiles-de-aseo-y-limpieza?sortBy=derived.price.search%2Casc",
+                "total_available": 705,
+                "stop_reason": "exhausted",
+            },
+            {
+                "category": "/tottus-pe/category/cat13920465/Utiles-de-aseo-y-limpieza?sortBy=derived.price.search%2Cdesc",
+                "total_available": 705,
+                "stop_reason": "exhausted",
+            },
+        ],
+    }
+    (tottus_bronze / "metrics-run1.json").write_text(json.dumps(manifest), encoding="utf-8")
+
+    tottus_plan_file = tmp_path / "tottus.json"
+    tottus_plan_file.write_text(
+        json.dumps({
+            "retailer": "tottus",
+            "queries": [],
+            "checks": [
+                {
+                    "query": "/tottus-pe/category/cat13920465/Utiles-de-aseo-y-limpieza",
+                    "label": "Útiles de Aseo y Limpieza",
+                    "total": 699,
+                }
+            ],
+        }),
+        encoding="utf-8",
+    )
+
+    # VTEX (Metro) setup
+    vtex_plan_dir = catalog_dir / f"dt={dt}"
+    vtex_plan_dir.mkdir(parents=True)
+    vtex_plan_file = vtex_plan_dir / "metro.json"
+    vtex_plan_file.write_text(
+        json.dumps({
+            "retailer": "metro",
+            "source": "vtex-price-slices-v1+scope",
+            "queries": [],
+            "checks": [
+                {
+                    "query": "C:/1/",
+                    "label": "Lácteos",
+                    "total": 6173,
+                    "total_all": 11650,
+                }
+            ],
+        }),
+        encoding="utf-8",
+    )
+
+    res = summarize_day(bronze_dir, catalog_dir, dt, tottus_plan=tottus_plan_file)
+    tottus_check = res["tottus"]["department_checks"][0]
+    assert tottus_check["total"] == 705
+
+    metro_summary = res["metro"]
+    assert metro_summary["declared_out_of_stock"] == 5477
+    assert metro_summary["department_checks"][0]["total_all"] == 11650
+
+
+def test_evaluate_daily_d3_prefers_department_checks() -> None:
+    summary = {
+        "tottus": {
+            "queries": {
+                "q1": {"stop_reason": "exhausted", "total_available": 699, "collected": 650},
+                "q2": {"stop_reason": "exhausted", "total_available": 699, "collected": 650},
+            },
+            "expected": 1398,
+            "collected": 1300,
+            "distinct_products": 699,
+            "price_null_rate": 0.0,
+            "department_checks": [
+                {
+                    "query": "cat1",
+                    "label": "Cat 1",
+                    "total": 699,
+                    "distinct_products": 699,
+                }
+            ],
+        }
+    }
+    step_results = {("tottus", "collect"): StepResult(returncode=0, attempts=1, log_path=Path("log"))}
+    violations = evaluate_daily(summary, None, step_results, missing_days=[], gate_violations=[])
+    assert "D3_LOW_COVERAGE:tottus" not in violations
+
+
+def test_write_report_shows_declared_out_of_stock(tmp_path: Path) -> None:
+    rep_dir = tmp_path / "reports"
+    dt = date(2026, 11, 16)
+    summary = {
+        "metro": {
+            "distinct_products": 6000,
+            "total_rows": 6000,
+            "expected": 6173,
+            "collected": 6000,
+            "price_null_rate": 0.0,
+            "out_of_stock_rate": 0.0,
+            "declared_out_of_stock": 5477,
+            "department_checks": [],
+        }
+    }
+    j_p, m_p = write_report(rep_dir, dt, summary, [], {})
+    content = m_p.read_text(encoding="utf-8")
+    assert "Agotados declarados" in content
+    assert "5,477" in content
+

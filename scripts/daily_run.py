@@ -115,6 +115,32 @@ def build_steps(
     return steps
 
 
+def plan_is_fresh(plan_path: Path, dt: date) -> bool:
+    """Returns True if plan exists, is readable, source starts with 'vtex-price-slices', and generated_at matches dt in Lima."""
+    try:
+        if not plan_path.exists():
+            return False
+        data = json.loads(plan_path.read_text(encoding="utf-8"))
+        source = str(data.get("source", ""))
+        if not source.startswith("vtex-price-slices"):
+            return False
+        gen_at_str = data.get("generated_at")
+        if not gen_at_str:
+            return False
+        gen_dt = datetime.fromisoformat(gen_at_str)
+        return lima_today(gen_dt) == dt
+    except Exception:
+        return False
+
+
+def _discover_target_path(argv: list[str], repo: Path) -> Path | None:
+    try:
+        disc_idx = argv.index("--discover-categories")
+        return repo / argv[disc_idx + 1]
+    except (ValueError, IndexError):
+        return None
+
+
 def run_steps(
     steps: list[Step],
     *,
@@ -136,6 +162,21 @@ def run_steps(
             results[key] = StepResult(returncode=1, attempts=0, log_path=log_path)
             continue
 
+        if step.kind == "discover":
+            target_path = _discover_target_path(step.argv, repo)
+            if target_path is not None:
+                try:
+                    dt_str = target_path.parent.name.split("=")[1]
+                    step_dt = date.fromisoformat(dt_str)
+                except (ValueError, IndexError):
+                    step_dt = None
+                if step_dt is not None and plan_is_fresh(target_path, step_dt):
+                    with log_path.open("a", encoding="utf-8") as log_file:
+                        log_file.write(f"Plan is fresh ({target_path}); skipping discover\n")
+                        log_file.flush()
+                    results[key] = StepResult(returncode=0, attempts=0, log_path=log_path)
+                    continue
+
         with log_path.open("a", encoding="utf-8") as log_file:
             res = runner(step.argv, cwd=repo, stdout=log_file, stderr=subprocess.STDOUT)
             attempts = 1
@@ -143,23 +184,25 @@ def run_steps(
             if res.returncode != 0:
                 if step.kind == "discover":
                     # Parse target plan path from discover arguments
+                    target_path = _discover_target_path(step.argv, repo)
                     try:
-                        disc_idx = step.argv.index("--discover-categories")
-                        target_path = repo / step.argv[disc_idx + 1]
-                        dt_str = target_path.parent.name.split("=")[1]
-                        dt = date.fromisoformat(dt_str)
-                        prev_dt = dt - timedelta(days=1)
-                        prev_plan = (
-                            repo
-                            / "data"
-                            / "catalog"
-                            / f"dt={prev_dt}"
-                            / f"{step.retailer}.json"
-                        )
+                        if target_path is not None:
+                            dt_str = target_path.parent.name.split("=")[1]
+                            dt = date.fromisoformat(dt_str)
+                            prev_dt = dt - timedelta(days=1)
+                            prev_plan = (
+                                repo
+                                / "data"
+                                / "catalog"
+                                / f"dt={prev_dt}"
+                                / f"{step.retailer}.json"
+                            )
+                        else:
+                            prev_plan = Path("missing")
                     except (ValueError, IndexError):
                         prev_plan = Path("missing")
 
-                    if prev_plan.exists():
+                    if target_path is not None and prev_plan.exists():
                         target_path.parent.mkdir(parents=True, exist_ok=True)
                         shutil.copy2(prev_plan, target_path)
                         log_file.write(
@@ -321,14 +364,36 @@ def summarize_day(
                     ).fetchone()
                     if res and res[0] is not None:
                         dept_distinct = int(res[0])
+
+            if r == "tottus" and q_prefix:
+                matching_tots = [
+                    tot
+                    for q_name, tot in max_total_available.items()
+                    if q_name.startswith(q_prefix) and tot is not None
+                ]
+                dept_total = max(matching_tots) if matching_tots else chk.get("total")
+            else:
+                dept_total = chk.get("total")
+
             dept_checks.append(
                 {
                     "query": q_prefix,
                     "label": chk.get("label", ""),
-                    "total": chk.get("total"),
+                    "total": dept_total,
+                    "total_all": chk.get("total_all"),
                     "distinct_products": dept_distinct,
                 }
             )
+
+        declared_oos_sum = 0
+        has_declared_oos = False
+        for chk in dept_checks:
+            t_all = chk.get("total_all")
+            t_priced = chk.get("total")
+            if t_all is not None and t_priced is not None:
+                declared_oos_sum += max(0, t_all - t_priced)
+                has_declared_oos = True
+        declared_out_of_stock = declared_oos_sum if has_declared_oos else None
 
         queries_summary: dict[str, Any] = {}
         expected = 0
@@ -359,6 +424,7 @@ def summarize_day(
             "price_null_rate": price_null_rate,
             "out_of_stock_rate": out_of_stock_rate,
             "department_checks": dept_checks,
+            "declared_out_of_stock": declared_out_of_stock,
         }
 
     return summary
@@ -478,20 +544,23 @@ def evaluate_daily(
         ):
             violations.append(f"D2_INCOMPLETE:{r}")
 
-        expected = r_sum.get("expected", 0)
-        collected = r_sum.get("collected", 0)
+        dept_checks_with_total = [
+            chk
+            for chk in r_sum.get("department_checks", [])
+            if chk.get("total") is not None and chk.get("total", 0) > 0
+        ]
         is_low = False
-        if expected > 0 and (collected / expected) < COVERAGE_MIN:
-            is_low = True
-
-        for chk in r_sum.get("department_checks", []):
-            chk_tot = chk.get("total")
-            chk_dp = chk.get("distinct_products", 0)
-            if (
-                chk_tot is not None
-                and chk_tot > 0
-                and (chk_dp / chk_tot) < COVERAGE_MIN
-            ):
+        if dept_checks_with_total:
+            for chk in dept_checks_with_total:
+                chk_tot = chk["total"]
+                chk_dp = chk.get("distinct_products", 0)
+                if (chk_dp / chk_tot) < COVERAGE_MIN:
+                    is_low = True
+                    break
+        else:
+            expected = r_sum.get("expected", 0)
+            collected = r_sum.get("collected", 0)
+            if expected > 0 and (collected / expected) < COVERAGE_MIN:
                 is_low = True
 
         if is_low:
@@ -564,8 +633,8 @@ def write_report(
             "",
             "## Resumen por Retailer",
             "",
-            "| Retailer | Productos Distintos | Filas Totales | Esperado | Recolectado | Precios Nulos (%) | Agotados (%) |",
-            "| :--- | :--- | :--- | :--- | :--- | :--- | :--- |",
+            "| Retailer | Productos Distintos | Filas Totales | Esperado | Recolectado | Precios Nulos (%) | Agotados (%) | Agotados declarados |",
+            "| :--- | :--- | :--- | :--- | :--- | :--- | :--- | :--- |",
         ]
     )
     for r in RETAILERS:
@@ -573,8 +642,10 @@ def write_report(
             s = summary[r]
             p_null = f"{s['price_null_rate'] * 100:.2f}%"
             oos = f"{s.get('out_of_stock_rate', 0.0) * 100:.2f}%"
+            decl_oos = s.get("declared_out_of_stock")
+            decl_oos_str = f"{decl_oos:,}" if decl_oos is not None else "—"
             md_lines.append(
-                f"| {r} | {s['distinct_products']:,} | {s['total_rows']:,} | {s['expected']:,} | {s['collected']:,} | {p_null} | {oos} |"
+                f"| {r} | {s['distinct_products']:,} | {s['total_rows']:,} | {s['expected']:,} | {s['collected']:,} | {p_null} | {oos} | {decl_oos_str} |"
             )
 
     md_lines.extend(["", "## Para subir a Drive", ""])
