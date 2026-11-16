@@ -126,13 +126,18 @@ El alcance está formalizado en `config/catalog/scope.json` y `config/catalog/to
 - `/tottus-pe/category/cat40498/Belleza-higiene-y-salud`: 1,718
 - `/tottus-pe/category/cat8050466/Mascotas`: 269
 
-### Estimación Previa para la Corrida Diaria de Supermercado
-- **Total productos en alcance:** **117,221 productos** (85% menos que el catálogo total sin filtrar). Plaza Vea Cuidado Personal y Salud aporta 49,265 por sí solo.
+### Estimación Previa y Medición Real de Almacenamiento (15-nov-2026)
+
+- **Total productos en alcance:** **117,221 productos declarados** (85% menos que el catálogo total sin filtrar). Plaza Vea Cuidado Personal y Salud aporta 49,265 por sí solo.
 - **Volumen de requests diario estimado:** **~3,700 requests** (productos/50 + una página parcial por hoja; 1,246 hojas VTEX) (incluyendo descubrimiento con scope y paginación a 50 ítems/página en VTEX y 48 en Tottus).
 - **Duración estimada:** **~30–40 minutos** a 2 req/s.
-- **Almacenamiento estimado:** **~420 MB/día de Parquet** (bytes por fila del piloto: PV 2,197, Metro 8,132, Wong 6,886, Tottus 643), ~12.6 GB/mes. Local: ~13 GB con retención de 30 días; Drive: todo el histórico.
-- **Hojas con más de 2,500 productos:** no medidas. Si alguno de los departamentos nuevos las tiene, parará por `query_cap` y el día quedará marcado `D2_INCOMPLETE`.
-*(Todas las cifras de esta sección constituyen una estimación previa sujeta a verificación empírica tras la primera corrida).*
+- **Almacenamiento Crudo Medido (15-nov-2026):** **162 MB/día de Parquet Bronze** (88% del peso concentrado en la columna `raw_payload`, principalmente planes de cuotas bancarias en Metro y colecciones internas).
+- **Nuevo Esquema de Guardado Liviano (Fase E1.7.3):**
+  - **Tabla diaria `precios`:** ~0.65 MB/día (~240 MB/año).
+  - **Tabla catálogo `productos`:** ~4 MB por bimestre (~24 MB/año).
+  - **Retención de crudo:** 7 días de almacenamiento Bronze local (~1.1 GB de espacio acotado en disco).
+  - **Paquetes bimestrales:** ~50 MB por bimestre (~300 MB/año) subidos manualmente a Google Drive por el propietario sin herramientas externas ni credenciales permanentes.
+- **Hojas con más de 2,500 productos:** Se corrigen mediante particionamiento por rangos de precio `fq=P:[min TO max]` validado en la prueba de cobertura.
 
 ---
 

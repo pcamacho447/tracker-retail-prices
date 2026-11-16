@@ -18,8 +18,8 @@ La recolección se ejecuta una vez al día a las **06:00 America/Lima (UTC-5)** 
      - Paso `collect`: Ejecuta el plan versionado de supermercado `config/catalog/tottus.json` con `--page-size 48 --max-pages 200 --resume`.
 4. **Reintentos Automáticos:** Un paso `collect` que falle se reintenta exactamente una vez tras 10 minutos (`RETRY_DELAY_SECS = 600`).
 5. **Auditoría y Gate In-Process:** Ejecuta `inspect_bronze.py` sobre la partición del día evaluando el contrato Bronze v2 (se descarta `G5_RUN_STATUS` porque el estado de la corrida lo gestionan `D1` y `D2`).
-6. **Reporte y Métricas:** Genera `data/reports/daily-<YYYY-MM-DD>.json` y `data/reports/daily-<YYYY-MM-DD>.md`.
-7. **Sincronización a Google Drive y Retención:** Si está configurado `RETAIL_INTEL_ARCHIVE_REMOTE`, copia y verifica los días pendientes (`rclone copy` + `rclone check`), respalda `data/reports/` y purga localmente particiones verificadas de más de 30 días.
+6. **Reporte y Métricas:** Genera `data/reports/daily-<YYYY-MM-DD>.json` y `data/reports/daily-<YYYY-MM-DD>.md` informando porcentaje de agotados y paquetes pendientes para subir.
+7. **Tablas Livianas, Empaquetado y Poda:** Construye `data/tablas/precios/dt=<YYYY-MM-DD>.parquet` y actualiza el catálogo `data/tablas/productos/<periodo>.parquet`. Si un bimestre anterior cerró, empaqueta `data/para_drive/retail-intel-<periodo>/` y notifica al usuario. Poda particiones crudas de Bronze, catálogo y logs con más de 7 días de antigüedad que cuenten con tablas o marca de subida.
 8. **Limpieza de Caché:** Purga los índices de deduplicación diarios `data/bronze/blobs/seen_hashes/dt=*.json` con más de 7 días de antigüedad.
 
 ---
@@ -78,9 +78,9 @@ tail -f data/logs/dt=$(date +%Y-%m-%d)/tottus-collect.log
 
 ---
 
-## 4. Códigos de Diagnóstico y Reglas de Calidad (`D0`–`D8`)
+## 4. Códigos de Diagnóstico y Reglas de Calidad (`D0`–`D7`, `D9`)
 
-El reporte diario evalúa 9 reglas operativas y de negocio:
+El reporte diario evalúa las siguientes reglas operativas y de negocio:
 
 | Código | Significado | Criterio de Activación | Acción Recomendada |
 | :--- | :--- | :--- | :--- |
@@ -89,78 +89,47 @@ El reporte diario evalúa 9 reglas operativas y de negocio:
 | `D2_INCOMPLETE:<r>` | Consulta incompleta | Alguna consulta terminó con `max_pages`, `query_cap` o `error`. | Si es `query_cap` (2,500 productos en VTEX), dividir la categoría en subcategorías. Si es `max_pages`, evaluar aumentar límite. |
 | `D3_LOW_COVERAGE:<r>` | Cobertura baja | `collected / expected < 0.98` o chequeo de departamento `< 0.98`. | Verificar si el retailer ocultó categorías o si la API limitó resultados. |
 | `D4_DROP:<r>` | Caída abrupta | La cantidad de productos distintos cayó más de 15% frente al día previo. | Confirmar si hubo un evento masivo de despublicación o bloqueo parcial. |
-| `D5_PRICE_NULLS:<r>` | Precios nulos excesivos | Tasa de filas sin `selling_price` superior al 5%. | Auditar payload crudo en `scripts/inspect_bronze.py` por cambios en esquema de precios. |
+| `D5_PRICE_NULLS:<r>` | Precios nulos excesivos | Tasa de filas sin `selling_price` entre productos disponibles (`availability_status != 'out_of_stock'`) superior al 5%. | Auditar payload crudo en `scripts/inspect_bronze.py` por cambios en esquema de precios. (Los agotados se informan aparte). |
 | `D6_GATE` | Fallo de Contrato Bronze v2 | Se violaron reglas del contrato Bronze (G1-G4, G6). | Revisar salida de `make gate` y `data/reports/daily-<fecha>.md`. |
 | `D7_PLAN_FALLBACK:<r>` | Plan de respaldo usado | El paso `discover` falló y se recurrió al plan del día anterior. | Inspeccionar log de `discover` para identificar fallos en el árbol de categorías VTEX. |
-| `D8_ARCHIVE_FAILED` | Fallo de archivo Drive | No se pudo copiar o verificar algún día pendiente en Google Drive. | Revisar conectividad a internet, cuota de Google Drive o credenciales de `rclone`. |
+| `D9_TABLES_FAILED` | Fallo de tablas livianas | Falló la construcción de tablas diarias (`precios` o `productos`). | Revisar errores en `scripts/daily_run.py` o archivos Parquet corruptos en Bronze. |
 
 ---
 
-## 5. Archivo en Google Drive y Retención Local
+## 5. Tablas Livianas, Ciclo Bimestral y Subida a Drive
 
-Para garantizar durabilidad histórica sin agotar el almacenamiento local del host, el orquestador implementa sincronización verificada hacia Google Drive vía `rclone` y poda local con 30 días de retención.
+A partir de la fase E1.7.3, el sistema ya no utiliza `rclone` ni almacena el JSON crudo a largo plazo. En su lugar, utiliza tablas livianas en Parquet ZSTD y un paquete bimestral que el propietario sube manualmente a su Drive.
 
-### 5.1. Configuración por el Propietario (Paso a Paso)
+> [!NOTE]
+> La variable `RETAIL_INTEL_ARCHIVE_REMOTE` ya no es utilizada por el orquestador y puede eliminarse con seguridad de `~/.config/retail-intel-pe/env`. No se requiere instalar ni configurar `rclone`.
 
-1. **Instalación de `rclone` en el sistema anfitrión:**
+### 5.1. Retención Local del Crudo (7 Días)
+- Las particiones crudas `data/bronze/dt=D`, `data/catalog/dt=D` y `data/logs/dt=D` se conservan localmente por **7 días**.
+- El orquestador purga automáticamente las carpetas con `D < today - 7` **únicamente** si ese día ya cuenta con su tabla `precios` generada o si el bimestre correspondiente ya fue marcado como subido.
+- La carpeta `data/archive/` y los reportes en `data/reports/` permanecen intactos y nunca son podados.
+
+### 5.2. Ciclo de Paquetes Bimestrales
+1. **Generación Diaria:** Cada día se actualiza `data/tablas/precios/dt=YYYY-MM-DD.parquet` y `data/tablas/productos/<periodo>.parquet`.
+2. **Empaquetado Automático:** En la primera corrida tras cerrar un bimestre (e.g. el 1 de enero para `2026-11_2026-12`), el orquestador arma la carpeta:
+   `data/para_drive/retail-intel-<periodo>/`
+   con:
+   - `precios_<periodo>.parquet` (unión consolidada de precios).
+   - `productos_<periodo>.parquet` (catálogo bimestral).
+   - `reportes/` (reportes diarios del período).
+   - `LEEME.txt` (resumen y guía de subida).
+   - `SHA256SUMS` (hashes de verificación).
+   El reporte diario y `notify-send` avisan que hay un paquete listo.
+3. **Subida Manual:** El propietario sube la carpeta `retail-intel-<periodo>` a su Google Drive personal.
+4. **Confirmación de Subida:** El propietario ejecuta:
    ```bash
-   sudo apt install rclone
+   make subido PERIODO=2026-11_2026-12
    ```
-
-2. **Configuración del remoto de Google Drive:**
+   Esto verifica los checksums, crea la marca `data/tablas/subidos/<periodo>.json` y borra de forma segura la carpeta del paquete y las tablas diarias locales del período.
+5. **Consulta Histórica:** Para consultar datos antiguos descargados desde Drive, el propietario los copia a `data/historial/` y corre:
    ```bash
-   rclone config
+   make historial
    ```
-   - Crear un nuevo remoto (e.g. `gdrive`).
-   - Seleccionar tipo `drive` (Google Drive).
-   - Dejar `client_id` y `client_secret` en blanco (o usar credenciales GCP propias del propietario).
-   - En scope, seleccionar acceso completo (`drive`).
-   - La autorización interactiva se abrirá en el navegador web local.
-   - **Privacidad y seguridad:** Las credenciales y tokens OAuth quedan almacenados en `~/.config/rclone/rclone.conf`. El código del repositorio **nunca** lee, imprime ni commitea este archivo.
-
-3. **Verificación de conexión con Drive:**
-   ```bash
-   rclone lsd gdrive:
-   ```
-
-4. **Variables de Entorno (`~/.config/retail-intel-pe/env`):**
-   Crear el archivo de entorno en el home del usuario:
-   ```bash
-   mkdir -p ~/.config/retail-intel-pe
-   cat << 'EOF' > ~/.config/retail-intel-pe/env
-   RETAIL_INTEL_ARCHIVE_REMOTE=gdrive:retail-intel-pe
-   # Opcional: User-Agent descriptivo acordado por el propietario
-   # INGESTOR_USER_AGENT=retail-intel-pe/1.3.0 (+https://github.com/balonzifer/tracker_retail_prices)
-   EOF
-   chmod 600 ~/.config/retail-intel-pe/env
-   ```
-   Tanto el servicio systemd (`EnvironmentFile=-%h/.config/retail-intel-pe/env`) como los targets del Makefile (`daily`, `daily-dry-run`) leen automáticamente este archivo si existe.
-
-### 5.2. Ciclo de Vida del Archivo y Retención Local (30 días)
-
-- **Copia y Verificación Estricta:**
-  Para cada día completado, se archivan tres directorios: `data/bronze/dt=<d>`, `data/catalog/dt=<d>` y `data/logs/dt=<d>`.
-  El orquestador ejecuta:
-  ```bash
-  rclone copy <local> <remoto>/<destino> --checksum
-  rclone check <local> <remoto>/<destino> --one-way
-  ```
-  Solo si todos los destinos del día retornan código 0, se genera la marca de verificación local en `data/archive_state/dt=<d>.json`.
-  Los comandos destructivos (`sync`, `delete`, `purge`, `move`, `deletefile`) están **terminantemente prohibidos** en el código.
-
-- **Reintentos Transparentes:**
-  Si un día falla en archivarse (e.g. por pérdida temporal de conexión), queda registrado en `pending_archive_days()` y la corrida del día siguiente lo reintentará automáticamente.
-
-- **Poda Local Segura:**
-  Al finalizar la corrida, se evalúan particiones locales de más de 30 días de antigüedad (`d < today - 30`).
-  Se purgan **únicamente** si cuentan con marca `archive_state` **y** una reverificación en caliente `rclone check ... --one-way` retorna 0.
-  **Nunca se borran:** `data/reports/`, `data/bronze/checkpoints/`, `data/bronze/blobs/`, `data/archive/` ni las marcas en `data/archive_state/`. Los reportes consolidados permanecen siempre disponibles en local.
-
-- **Recuperación de un Día Archivado:**
-  Para restaurar una fecha antigua desde Google Drive al almacenamiento local:
-  ```bash
-  rclone copy gdrive:retail-intel-pe/bronze/dt=YYYY-MM-DD data/bronze/dt=YYYY-MM-DD
-  ```
+   lo que genera `data/historial.duckdb` exponiendo las vistas `precios` y `productos`. Detalle completo de consultas en [tablas.md](file:///home/balonzifer/projects/tracker_retail_prices/docs/tablas.md).
 
 ---
 
