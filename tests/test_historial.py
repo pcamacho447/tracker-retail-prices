@@ -1,0 +1,194 @@
+import json
+import sys
+from datetime import date
+from pathlib import Path
+import pytest
+
+ROOT_DIR = Path(__file__).resolve().parent.parent
+if str(ROOT_DIR) not in sys.path:
+    sys.path.insert(0, str(ROOT_DIR))
+
+from scripts.historial import verify_package, open_history
+from scripts.tables import (
+    package_period,
+    precios_path,
+    productos_path,
+    PRECIOS_SCHEMA,
+    PRODUCTOS_SCHEMA,
+)
+
+
+def _write_test_precios(repo: Path, dt: date, rows: list[dict]):
+    import pyarrow as pa
+    import pyarrow.parquet as pq
+
+    p_file = precios_path(repo, dt)
+    p_file.parent.mkdir(parents=True, exist_ok=True)
+    n = len(rows)
+    t = pa.Table.from_arrays(
+        [
+            pa.array([dt] * n, type=pa.date32()),
+            pa.array([r.get("retailer", "metro") for r in rows], type=pa.string()),
+            pa.array([r["sku_id"] for r in rows], type=pa.string()),
+            pa.array([r.get("seller_name", "metro") for r in rows], type=pa.string()),
+            pa.array([r.get("category_path", "Cat") for r in rows], type=pa.string()),
+            pa.array([r.get("list_price", 10.0) for r in rows], type=pa.float64()),
+            pa.array([r.get("selling_price", 9.0) for r in rows], type=pa.float64()),
+            pa.array([r.get("card_price") for r in rows], type=pa.float64()),
+            pa.array([r.get("card_program") for r in rows], type=pa.string()),
+            pa.array([r.get("promociones", []) for r in rows], type=pa.list_(pa.string())),
+        ],
+        schema=PRECIOS_SCHEMA,
+    )
+    pq.write_table(t, p_file, compression="zstd")
+
+
+def _write_test_productos(repo: Path, period: str, rows: list[dict]):
+    import pyarrow as pa
+    import pyarrow.parquet as pq
+
+    prod_file = productos_path(repo, period)
+    prod_file.parent.mkdir(parents=True, exist_ok=True)
+    n = len(rows)
+    d = date(2026, 11, 15)
+    t = pa.Table.from_arrays(
+        [
+            pa.array([r.get("retailer", "metro") for r in rows], type=pa.string()),
+            pa.array([r["sku_id"] for r in rows], type=pa.string()),
+            pa.array([r.get("product_id", r["sku_id"]) for r in rows], type=pa.string()),
+            pa.array([r.get("ean", "7750000000001") for r in rows], type=pa.string()),
+            pa.array([r.get("raw_name", f"Prod {r['sku_id']}") for r in rows], type=pa.string()),
+            pa.array([r.get("brand", "Gloria") for r in rows], type=pa.string()),
+            pa.array([r.get("category_path", "Cat") for r in rows], type=pa.string()),
+            pa.array([r.get("measurement_unit", "un") for r in rows], type=pa.string()),
+            pa.array([r.get("unit_multiplier", 1.0) for r in rows], type=pa.float64()),
+            pa.array([r.get("product_url", "http://x") for r in rows], type=pa.string()),
+            pa.array([r.get("first_seen", d) for r in rows], type=pa.date32()),
+            pa.array([r.get("last_seen", d) for r in rows], type=pa.date32()),
+        ],
+        schema=PRODUCTOS_SCHEMA,
+    )
+    pq.write_table(t, prod_file, compression="zstd")
+
+
+def test_verify_package_detects_checksum_mismatch(tmp_path):
+    repo = tmp_path
+    period = "2026-11_2026-12"
+    _write_test_precios(repo, date(2026, 11, 15), [{"sku_id": "1"}])
+    _write_test_productos(repo, period, [{"sku_id": "1"}])
+    pkg = package_period(repo, period)
+
+    # Valid package
+    assert verify_package(pkg) == []
+
+    # Corrupt a file
+    p_file = pkg / f"precios_{period}.parquet"
+    content = bytearray(p_file.read_bytes())
+    content[0] ^= 0xFF
+    p_file.write_bytes(bytes(content))
+
+    problems = verify_package(pkg)
+    assert len(problems) == 1
+    assert f"precios_{period}.parquet" in problems[0]
+
+
+def test_open_history_combines_downloaded_and_local(tmp_path):
+    import shutil
+    import duckdb
+
+    repo = tmp_path
+    period = "2026-11_2026-12"
+
+    # Create 5 rows for package
+    _write_test_precios(repo, date(2026, 11, 15), [{"sku_id": "1"}, {"sku_id": "2"}])
+    _write_test_precios(repo, date(2026, 11, 20), [{"sku_id": "3"}, {"sku_id": "4"}])
+    _write_test_precios(repo, date(2026, 12, 3), [{"sku_id": "5"}])
+    _write_test_productos(repo, period, [
+        {"sku_id": "1", "raw_name": "Old name 1"},
+        {"sku_id": "2"},
+        {"sku_id": "3"},
+        {"sku_id": "4"},
+        {"sku_id": "5"},
+    ])
+    pkg = package_period(repo, period)
+
+    # Move package into data/historial/
+    hist_pkg_dir = repo / "data" / "historial" / pkg.name
+    hist_pkg_dir.parent.mkdir(parents=True, exist_ok=True)
+    shutil.move(pkg, hist_pkg_dir)
+
+    # Clean local tables of that period
+    precios_path(repo, date(2026, 11, 15)).unlink()
+    precios_path(repo, date(2026, 11, 20)).unlink()
+    precios_path(repo, date(2026, 12, 3)).unlink()
+    productos_path(repo, period).unlink()
+
+    # Create local 2 rows for January
+    jan_period = "2027-01_2027-02"
+    _write_test_precios(repo, date(2027, 1, 5), [{"sku_id": "1"}, {"sku_id": "6"}])
+    _write_test_productos(repo, jan_period, [
+        {"sku_id": "1", "raw_name": "New name 1", "last_seen": date(2027, 1, 5)},
+        {"sku_id": "6", "last_seen": date(2027, 1, 5)},
+    ])
+
+    db_path, rejected = open_history(repo)
+    assert rejected == []
+    assert db_path is not None
+    assert db_path.exists()
+
+    con = duckdb.connect(str(db_path), read_only=True)
+    precios_count = con.sql("SELECT count(*) FROM precios").fetchall()[0][0]
+    assert precios_count == 7
+
+    dups = con.sql(
+        "SELECT retailer, sku_id, count(*) FROM productos GROUP BY retailer, sku_id HAVING count(*) > 1"
+    ).fetchall()
+    assert dups == []
+
+    # Verify latest name for sku 1 was kept
+    sku1_name = con.sql("SELECT raw_name FROM productos WHERE sku_id = '1'").fetchall()[0][0]
+    assert sku1_name == "New name 1"
+
+
+def test_open_history_skips_corrupt_package(tmp_path):
+    import shutil
+    import duckdb
+
+    repo = tmp_path
+    period1 = "2026-09_2026-10"
+    period2 = "2026-11_2026-12"
+
+    _write_test_precios(repo, date(2026, 9, 15), [{"sku_id": "1"}])
+    _write_test_productos(repo, period1, [{"sku_id": "1"}])
+    pkg1 = package_period(repo, period1)
+
+    hist_dir = repo / "data" / "historial"
+    hist_dir.mkdir(parents=True, exist_ok=True)
+    shutil.move(pkg1, hist_dir / pkg1.name)
+
+    _write_test_precios(repo, date(2026, 11, 15), [{"sku_id": "2"}])
+    _write_test_productos(repo, period2, [{"sku_id": "2"}])
+    pkg2 = package_period(repo, period2)
+    shutil.move(pkg2, hist_dir / pkg2.name)
+
+    # Clean local tables
+    precios_path(repo, date(2026, 9, 15)).unlink()
+    precios_path(repo, date(2026, 11, 15)).unlink()
+    productos_path(repo, period1).unlink()
+    productos_path(repo, period2).unlink()
+
+    # Corrupt pkg2
+    corrupt_file = hist_dir / pkg2.name / f"precios_{period2}.parquet"
+    content = bytearray(corrupt_file.read_bytes())
+    content[0] ^= 0xFF
+    corrupt_file.write_bytes(bytes(content))
+
+    db_path, rejected = open_history(repo)
+    assert len(rejected) == 1
+    assert pkg2.name in rejected[0]
+    assert db_path is not None
+
+    con = duckdb.connect(str(db_path), read_only=True)
+    precios_count = con.sql("SELECT count(*) FROM precios").fetchall()[0][0]
+    # Only pkg1's 1 row is counted
+    assert precios_count == 1

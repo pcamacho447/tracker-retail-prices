@@ -1,4 +1,4 @@
-.PHONY: verify verify-rust verify-py gate release daily daily-dry-run install-timer tablas subido
+.PHONY: verify verify-rust verify-py gate release daily daily-dry-run install-timer tablas subido historial
 
 verify: verify-rust verify-py
 
@@ -30,5 +30,9 @@ tablas:
 
 subido:
 	.venv/bin/python scripts/tables.py subido $(PERIODO)
+
+historial:
+	.venv/bin/python scripts/historial.py
+
 
 
