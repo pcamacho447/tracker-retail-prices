@@ -474,10 +474,14 @@ def pending_packages(repo: Path, today: date) -> list[str]:
 
 
 def package_period(repo: Path, period: str) -> Path:
-    """Creates bimonthly package in data/para_drive/retail-intel-<period>."""
+    """Creates bimonthly package in data/para_drive/retail-intel-<period> atomically via .tmp- dir."""
     repo = Path(repo)
-    pkg_dir = package_dir(repo, period)
-    pkg_dir.mkdir(parents=True, exist_ok=True)
+    target_pkg_dir = package_dir(repo, period)
+    tmp_pkg_dir = Path(repo) / "data" / "para_drive" / f".tmp-retail-intel-{period}"
+    if tmp_pkg_dir.exists():
+        shutil.rmtree(tmp_pkg_dir)
+    tmp_pkg_dir.mkdir(parents=True, exist_ok=True)
+    pkg_dir = tmp_pkg_dir
 
     start_d, end_d = period_bounds(period)
 
@@ -603,7 +607,12 @@ Instrucciones de subida:
     sha_lines.sort()
     (pkg_dir / "SHA256SUMS").write_text("".join(sha_lines), encoding="utf-8")
 
-    return pkg_dir
+    target_pkg_dir.parent.mkdir(parents=True, exist_ok=True)
+    if target_pkg_dir.exists():
+        shutil.rmtree(target_pkg_dir)
+    os.replace(tmp_pkg_dir, target_pkg_dir)
+
+    return target_pkg_dir
 
 
 def mark_uploaded(repo: Path, period: str, today: date) -> list[Path]:
@@ -639,6 +648,21 @@ def mark_uploaded(repo: Path, period: str, today: date) -> list[Path]:
             raise RuntimeError(f"Checksum mismatch for {rel_path}: expected {expected_hash}, got {actual_hash}")
         files_dict[rel_path] = expected_hash
 
+    # Record days of period precios before deleting
+    packaged_days: list[str] = []
+    precios_dir = repo / "data" / "tablas" / "precios"
+    if precios_dir.exists():
+        for p in sorted(precios_dir.glob("dt=*.parquet")):
+            name = p.stem
+            if name.startswith("dt="):
+                try:
+                    d = date.fromisoformat(name[3:])
+                    if start_d <= d <= end_d:
+                        packaged_days.append(d.isoformat())
+                except ValueError:
+                    pass
+    packaged_days.sort()
+
     # Write marker FIRST
     marker_dir = repo / "data" / "tablas" / "subidos"
     marker_dir.mkdir(parents=True, exist_ok=True)
@@ -646,6 +670,7 @@ def mark_uploaded(repo: Path, period: str, today: date) -> list[Path]:
     marker_data = {
         "period": period,
         "marked_at": datetime.now(timezone.utc).isoformat(),
+        "days": packaged_days,
         "files": files_dict,
     }
     marker_file.write_text(json.dumps(marker_data, indent=2), encoding="utf-8")
@@ -702,9 +727,17 @@ def prune_raw(repo: Path, today: date, retention_days: int = RAW_RETENTION_DAYS)
             period = period_of(d)
             marker_file = repo / "data" / "tablas" / "subidos" / f"{period}.json"
             has_precios = precios_path(repo, d).exists()
-            has_marker = marker_file.exists()
+            marker_authorizes = False
+            if marker_file.exists():
+                try:
+                    m_data = json.loads(marker_file.read_text(encoding="utf-8"))
+                    days_list = m_data.get("days")
+                    if isinstance(days_list, list) and d.isoformat() in days_list:
+                        marker_authorizes = True
+                except Exception:
+                    marker_authorizes = False
 
-            if has_precios or has_marker:
+            if has_precios or marker_authorizes:
                 shutil.rmtree(d_dir)
                 cat_dir = repo / "data" / "catalog" / f"dt={d}"
                 if cat_dir.exists():

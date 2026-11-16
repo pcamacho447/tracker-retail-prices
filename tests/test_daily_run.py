@@ -794,3 +794,48 @@ def test_write_report_shows_declared_out_of_stock(tmp_path: Path) -> None:
     assert "Agotados declarados" in content
     assert "5,477" in content
 
+
+def test_finalize_day_reports_package_and_prune_errors(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    repo = tmp_path
+    today = date(2026, 11, 16)
+
+    from scripts import tables
+
+    monkeypatch.setattr(
+        tables,
+        "build_day_tables",
+        lambda r, d: {
+            "status": "ok",
+            "precios_rows": 10,
+            "productos_rows": 5,
+            "packages": [],
+            "pruned": [],
+        },
+    )
+
+    def failing_prune(r, d):
+        raise RuntimeError("simulated prune failure")
+
+    monkeypatch.setattr(tables, "prune_raw", failing_prune)
+
+    res = finalize_day(repo, today)
+    assert res["status"] == "ok"
+    assert "simulated prune failure" in str(res.get("prune_error"))
+
+
+def test_evaluate_daily_flags_package_and_prune_failures() -> None:
+    tables_data = {
+        "status": "ok",
+        "precios_rows": 10,
+        "productos_rows": 5,
+        "package_error": "package creation failed",
+        "prune_error": "prune disk read error",
+    }
+    violations = evaluate_daily(
+        {}, None, {}, missing_days=[], gate_violations=[], tables=tables_data
+    )
+    assert "D10_PACKAGE_FAILED" in violations
+    assert "D11_PRUNE_FAILED" in violations
+

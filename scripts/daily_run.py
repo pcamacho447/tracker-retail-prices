@@ -482,23 +482,27 @@ def finalize_day(repo: Path, today: date) -> dict[str, Any]:
             "productos_rows": 0,
             "packages": [],
             "pruned": [],
+            "package_error": None,
+            "prune_error": None,
             "error": str(e),
         }
 
     packages: list[str] = []
+    package_error: str | None = None
     try:
         for period in pending_packages(repo, today):
             pkg_path = package_period(repo, period)
             packages.append(str(pkg_path))
-    except Exception:
-        pass
+    except Exception as e:
+        package_error = str(e)
 
     pruned_dates: list[str] = []
+    prune_error: str | None = None
     try:
         pruned = prune_raw(repo, today)
         pruned_dates = [d.isoformat() for d in pruned]
-    except Exception:
-        pass
+    except Exception as e:
+        prune_error = str(e)
 
     return {
         "status": "ok",
@@ -506,6 +510,8 @@ def finalize_day(repo: Path, today: date) -> dict[str, Any]:
         "productos_rows": productos_rows,
         "packages": packages,
         "pruned": pruned_dates,
+        "package_error": package_error,
+        "prune_error": prune_error,
         "error": None,
     }
 
@@ -578,8 +584,13 @@ def evaluate_daily(
     if gate_violations:
         violations.append("D6_GATE")
 
-    if tables and tables.get("status") == "failed":
-        violations.append("D9_TABLES_FAILED")
+    if tables:
+        if tables.get("status") == "failed":
+            violations.append("D9_TABLES_FAILED")
+        if tables.get("package_error") is not None:
+            violations.append("D10_PACKAGE_FAILED")
+        if tables.get("prune_error") is not None:
+            violations.append("D11_PRUNE_FAILED")
 
     return violations
 
@@ -619,9 +630,22 @@ def write_report(
         "",
         f"**Estado General:** {'CON OBSERVACIONES' if violations else 'LIMPIO'}",
         f"**Tablas:** `{tables_status}` · precios {p_rows:,} filas · productos {prod_rows:,} filas",
-        "",
-        "## Violaciones Detectadas",
     ]
+    maint_errors: list[str] = []
+    if tables:
+        if tables.get("package_error"):
+            maint_errors.append(f"paquete falló ({tables['package_error']})")
+        if tables.get("prune_error"):
+            maint_errors.append(f"limpieza falló ({tables['prune_error']})")
+    if maint_errors:
+        md_lines.append(f"**Mantenimiento:** {'; '.join(maint_errors)}")
+
+    md_lines.extend(
+        [
+            "",
+            "## Violaciones Detectadas",
+        ]
+    )
     if violations:
         for v in violations:
             md_lines.append(f"- `{v}`")

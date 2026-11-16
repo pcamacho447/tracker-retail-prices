@@ -1,4 +1,5 @@
 import json
+import shutil
 import sys
 from datetime import date
 from pathlib import Path
@@ -466,12 +467,18 @@ def test_prune_raw_requires_tables_and_age(tmp_path):
     (repo / "data" / "bronze" / f"dt={d16}").mkdir(parents=True)
     _write_test_precios(repo, d16, [{"sku_id": "2"}])
 
-    # 10-sep: older than 7 days, NO precios, but has upload marker
+    # 10-sep: older than 7 days, NO precios, but has upload marker with days
     d10 = date(2026, 9, 10)
     (repo / "data" / "bronze" / f"dt={d10}").mkdir(parents=True)
     marker_dir = repo / "data" / "tablas" / "subidos"
     marker_dir.mkdir(parents=True, exist_ok=True)
-    (marker_dir / "2026-09_2026-10.json").write_text("{}", encoding="utf-8")
+    (marker_dir / "2026-09_2026-10.json").write_text(
+        json.dumps({"period": "2026-09_2026-10", "days": ["2026-09-10"]}), encoding="utf-8"
+    )
+
+    # 12-sep: older than 7 days, NO precios, absent from marker days: preserved!
+    d12 = date(2026, 9, 12)
+    (repo / "data" / "bronze" / f"dt={d12}").mkdir(parents=True)
 
     # Untouchable folders
     (repo / "data" / "archive" / "x").mkdir(parents=True)
@@ -481,15 +488,66 @@ def test_prune_raw_requires_tables_and_age(tmp_path):
 
     assert d15 in pruned
     assert d10 in pruned
+    assert d12 not in pruned
     assert not (repo / "data" / "bronze" / f"dt={d15}").exists()
     assert not (repo / "data" / "catalog" / f"dt={d15}").exists()
     assert not (repo / "data" / "logs" / f"dt={d15}").exists()
     assert not (repo / "data" / "bronze" / f"dt={d10}").exists()
+    assert (repo / "data" / "bronze" / f"dt={d12}").exists()
 
     assert (repo / "data" / "bronze" / f"dt={d14}").exists()
     assert (repo / "data" / "catalog" / f"dt={d14}").exists()
     assert (repo / "data" / "bronze" / f"dt={d16}").exists()
     assert (repo / "data" / "archive" / "x").exists()
     assert (repo / "data" / "scratch" / "y").exists()
+
+
+def test_package_period_leaves_no_partial_package_on_failure(tmp_path, monkeypatch):
+    repo = tmp_path
+    period = "2026-11_2026-12"
+    _write_test_precios(repo, date(2026, 11, 15), [{"sku_id": "1"}])
+    _write_test_productos(repo, period, [{"sku_id": "1"}])
+    today = date(2027, 1, 1)
+
+    real_copy2 = shutil.copy2
+
+    def failing_copy2(src, dst, **kwargs):
+        if "productos_" in str(dst) or "productos_" in str(src):
+            raise OSError("disk full simulation")
+        return real_copy2(src, dst, **kwargs)
+
+    monkeypatch.setattr(shutil, "copy2", failing_copy2)
+
+    with pytest.raises(OSError):
+        package_period(repo, period)
+
+    pkg = package_dir(repo, period)
+    assert not pkg.exists()
+    assert period in pending_packages(repo, today)
+
+    # Second call without the monkeypatch succeeds
+    monkeypatch.undo()
+    res = package_period(repo, period)
+    assert res.exists()
+    assert (res / f"precios_{period}.parquet").exists()
+    assert (res / f"productos_{period}.parquet").exists()
+    assert period not in pending_packages(repo, today)
+
+
+def test_mark_uploaded_records_packaged_days(tmp_path):
+    repo = tmp_path
+    period = "2026-11_2026-12"
+    _write_test_precios(repo, date(2026, 11, 15), [{"sku_id": "1"}])
+    _write_test_precios(repo, date(2026, 11, 17), [{"sku_id": "2"}])
+    _write_test_productos(repo, period, [{"sku_id": "1"}])
+    package_period(repo, period)
+
+    today = date(2027, 1, 1)
+    mark_uploaded(repo, period, today)
+
+    marker = repo / "data" / "tablas" / "subidos" / f"{period}.json"
+    assert marker.exists()
+    data = json.loads(marker.read_text(encoding="utf-8"))
+    assert data["days"] == ["2026-11-15", "2026-11-17"]
 
 
