@@ -24,7 +24,10 @@ El sistema extrae diariamente datos limpios del almacenamiento Bronze crudo y lo
   - `promociones` (`list<string>`): Lista ordenada de etiquetas de promociones vigentes (e.g. `2X9.9`, `2DO A 50%`, `Tag - Metro X`).
 
 > [!NOTE]
-> **Precios Nulos:** Un `selling_price` nulo indica que el producto se encuentra **agotado** (`out_of_stock`). Los precios nulos por quiebre de stock se preservan intencionalmente en la tabla de precios para medir disponibilidad.
+> **Política de Productos Agotados (Fase E1.7.4):** Por decisión del propietario, los productos sin stock o sin oferta activa **no se recolectan** a partir de la fase E1.7.4 (se filtran en la consulta con `P:[0.01 TO 999999.99]`). Las plataformas VTEX indexan productos agotados con precio 0.00, lo cual no aporta al análisis de tendencias de precios. En consecuencia:
+> - Un SKU ausente de la tabla `precios` en una fecha determinada indica que el producto se encontraba **agotado** o **retirado** del catálogo de la tienda ese día.
+> - Si un producto recolectado llegase a presentar `selling_price` nulo por inconsistencias de catálogo, se preserva en la tabla para trazabilidad.
+> - El volumen de productos agotados declarados por cada departamento se contabiliza durante el descubrimiento diario y se informa en el reporte como **Agotados declarados**.
 
 ### 1.2. Tabla Bimestral de Productos (`productos`)
 - **Ubicación:** `data/tablas/productos/<periodo>.parquet` (e.g. `2026-11_2026-12.parquet`)

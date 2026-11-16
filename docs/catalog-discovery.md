@@ -137,11 +137,54 @@ El alcance está formalizado en `config/catalog/scope.json` y `config/catalog/to
   - **Tabla catálogo `productos`:** ~4 MB por bimestre (~24 MB/año).
   - **Retención de crudo:** 7 días de almacenamiento Bronze local (~1.1 GB de espacio acotado en disco).
   - **Paquetes bimestrales:** ~50 MB por bimestre (~300 MB/año) subidos manualmente a Google Drive por el propietario sin herramientas externas ni credenciales permanentes.
-- **Hojas con más de 2,500 productos:** Se corrigen mediante particionamiento por rangos de precio `fq=P:[min TO max]` validado en la prueba de cobertura.
+- **Hojas con más de 2,500 productos:** Se corrigen mediante particionamiento por rangos de precio `fq=P:[min TO max]` a nivel de departamento, validado en la prueba de cobertura y formalizado en la fase E1.7.4.
 
 ---
 
-## 6. Detección Proactiva de Nuevas Categorías en Tottus
+## 6. Tramos de Precio por Departamento (Fase E1.7.4)
+
+Para mitigar definitivamente el tope de 2,500 productos de VTEX y recuperar productos colgados de categorías intermedias (sin requerir recorrer miles de hojas individuales), la fase E1.7.4 introduce el **descubrimiento por tramos de precio a nivel departamental**:
+
+### 6.1. Mecanismo de Bisección (`split_by_price`)
+1. **Conteo inicial del departamento:** Para cada departamento en alcance, se ejecutan dos consultas `resources`:
+   - Total declarado: `fq=C:<dep_id>` (almacenado como `total_all`).
+   - Total con precio: `fq=C:<dep_id>&fq=P:[0.01 TO 999999.99]` (almacenado como `total`).
+   - Los productos con precio 0.00 corresponden a artículos agotados y quedan excluidos de la recolección.
+2. **Bisección recursiva:** Si el total con precio supera `SLICE_TARGET = 2400`, el rango se subdivide recursivamente.
+   - **Punto de corte (`split_point`):** Se calcula la media geométrica entera `round(sqrt(lo * hi))`, acotada entre S/ 1.00 (`100` céntimos) y S/ 10,000.00 (`1_000_000` céntimos) para concentrar cortes en rangos de consumo masivo. Si cae fuera o coincide con un extremo, se recurre al punto medio aritmético.
+   - **Sondeo unilateral:** Se consulta únicamente el sub-rango izquierdo `[lo, mid]`; el conteo del sub-rango derecho se obtiene de forma exacta por diferencia aritmética (`total - left_count`), ahorrando el 50% de las peticiones de sondeo.
+3. **Fusión de tramos contiguos (`merge_adjacent`):** Una vez concluida la bisección, los tramos adyacentes cuya suma de productos sea menor o igual a 2,400 se fusionan en un único tramo continuo.
+4. **Cobertura exhaustiva y disjunta:** Los tramos generados cubren de forma continua y sin solapamiento desde S/ 0.01 hasta S/ 999,999.99 (`[lo, mid]`, `[mid + 0.01, hi]`).
+
+### 6.2. Formato de Consulta y Codificación de URLs
+- **En el plan JSON (`data/catalog/dt=YYYY-MM-DD/<retailer>.json`):**
+  ```json
+  "C:/431/ P:[0.01 TO 25.40]"
+  ```
+- **En la petición HTTP enviada a VTEX:**
+  El adaptador codifica los parámetros como pares `fq` separados con codificación URL de corchetes y espacios:
+  ```http
+  /api/catalog_system/pub/products/search?fq=C:/431/&fq=P:%5B0.01%20TO%2025.40%5D&_from=0&_to=49
+  ```
+
+### 6.3. Constantes de Particionamiento
+- `PRICE_FLOOR_CENTS = 1` (S/ 0.01)
+- `PRICE_CEIL_CENTS = 99_999_999` (S/ 999,999.99)
+- `SLICE_TARGET = 2400` (objetivo por tramo, dejando 100 productos de margen frente al tope 2,500)
+- `MAX_COUNT_PROBES_PER_RETAILER = 200` (límite estricto de seguridad para sondeos de conteo por cadena)
+
+### 6.4. Respaldo y Manejo de Fallos
+Si cualquier consulta de conteo falla o no retorna la cabecera `resources`, el proceso de descubrimiento falla inmediatamente sin emitir un plan parcial o corrupto. En tal circunstancia, el orquestador diario (`daily_run.py`) activa automáticamente el plan del día anterior (`D7_PLAN_FALLBACK`), garantizando la continuidad de la recolección.
+
+### 6.5. Evidencia Experimental
+Este diseño fue contrastado y validado empíricamente en `docs/coverage-probe.md`, confirmando que:
+- La sintaxis `fq=P:[lo TO hi]` opera de forma consistente en Plaza Vea, Metro y Wong.
+- Los límites son inclusivos y no generan duplicados ni huecos en las fronteras de corte.
+- Recupera más de 20,000 productos omitidos previamente en subcategorías que excedían el tope de 2,500 en Plaza Vea y productos vinculados a niveles intermedios de la taxonomía.
+
+---
+
+## 7. Detección Proactiva de Nuevas Categorías en Tottus
 
 Dado que Tottus opera sobre Next.js y no dispone de árbol VTEX:
 1. Las facetas de categoría se encuentran en `props.pageProps.facets` bajo la clave `L0_category_paths`.
@@ -149,7 +192,7 @@ Dado que Tottus opera sobre Next.js y no dispone de árbol VTEX:
 
 ---
 
-## 7. Registro de Requests Utilizadas en la Tarea 10
+## 8. Registro de Requests Utilizadas en la Tarea 10
 
 | Paso | Operación | Requests |
 |---|---|---|

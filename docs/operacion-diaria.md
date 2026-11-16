@@ -12,10 +12,11 @@ La recolección se ejecuta una vez al día a las **06:00 America/Lima (UTC-5)** 
 2. **Chequeos Previos:** Verifica espacio libre en disco (mínimo 5 GiB) y existencia del binario compilado en modo release (`rust-ingestor/target/release/ingestor`).
 3. **Descubrimiento y Recolección:**
    - **Plaza Vea, Metro, Wong (VTEX):**
-     1. Paso `discover`: Extrae el árbol de categorías VTEX (`/api/catalog_system/pub/category/tree/3`) aplicando el alcance de supermercado (`--scope-file config/catalog/scope.json`) y genera el plan `data/catalog/dt=<YYYY-MM-DD>/<retailer>.json`. Si falla, recurre automáticamente al plan del día anterior.
-     2. Paso `collect`: Recolecta las consultas hoja con `--page-size 50 --max-pages 50 --resume`.
+     1. Paso `discover`: Extrae el árbol de categorías VTEX (`/api/catalog_system/pub/category/tree/3`) aplicando el alcance de supermercado (`--scope-file config/catalog/scope.json`) y particiona los departamentos en tramos de precio disjuntos (`P:[lo TO hi]`). Si el plan de hoy ya existe, tiene tramos y fue generado hoy en hora Lima (`plan_is_fresh`), el orquestador salta el descubrimiento para no repetir sondas. Si el descubrimiento falla, recurre automáticamente al plan del día anterior (`D7_PLAN_FALLBACK`).
+     2. Paso `collect`: Recolecta las consultas con `--page-size 50 --max-pages 50 --resume`.
    - **Tottus (Falabella):**
-     - Paso `collect`: Ejecuta el plan versionado de supermercado `config/catalog/tottus.json` con `--page-size 48 --max-pages 200 --resume`.
+     - Paso `collect`: Ejecuta el plan versionado `config/catalog/tottus.json`, recorriendo cada categoría en **dos pasadas** (orden de precio ascendente `sortBy=derived.price.search,asc` y descendente `sortBy=derived.price.search,desc`) para garantizar cobertura exhaustiva ante la inestabilidad de paginación de Next.js, con `--page-size 48 --max-pages 200 --resume`.
+   - **Presupuesto de Peticiones:** La corrida completa consume aproximadamente **~2,000–2,400 requests diarias** (~150 de descubrimiento y sondeos de precio + ~1,000 Plaza Vea + ~250 Metro + ~330 Wong + ~260 Tottus), completándose en ~20–30 minutos a 2 req/s.
 4. **Reintentos Automáticos:** Un paso `collect` que falle se reintenta exactamente una vez tras 10 minutos (`RETRY_DELAY_SECS = 600`).
 5. **Auditoría y Gate In-Process:** Ejecuta `inspect_bronze.py` sobre la partición del día evaluando el contrato Bronze v2 (se descarta `G5_RUN_STATUS` porque el estado de la corrida lo gestionan `D1` y `D2`).
 6. **Reporte y Métricas:** Genera `data/reports/daily-<YYYY-MM-DD>.json` y `data/reports/daily-<YYYY-MM-DD>.md` informando porcentaje de agotados y paquetes pendientes para subir.
@@ -78,7 +79,7 @@ tail -f data/logs/dt=$(date +%Y-%m-%d)/tottus-collect.log
 
 ---
 
-## 4. Códigos de Diagnóstico y Reglas de Calidad (`D0`–`D7`, `D9`)
+## 4. Códigos de Diagnóstico y Reglas de Calidad (`D0`–`D7`, `D9`–`D11`)
 
 El reporte diario evalúa las siguientes reglas operativas y de negocio:
 
@@ -86,13 +87,15 @@ El reporte diario evalúa las siguientes reglas operativas y de negocio:
 | :--- | :--- | :--- | :--- |
 | `D0_MISSING_DAYS` | Días sin reporte | Existen fechas entre el último reporte y hoy sin archivo `daily-<fecha>.json`. | Verificar si el equipo estuvo apagado o el servicio inactivo. |
 | `D1_RETAILER_FAILED:<r>` | Fallo de retailer | El paso `collect` de `<r>` terminó con código de error tras el reintento. | Revisar `data/logs/dt=<fecha>/<r>-collect.log` para WAF/403/429 o cambios en API. |
-| `D2_INCOMPLETE:<r>` | Consulta incompleta | Alguna consulta terminó con `max_pages`, `query_cap` o `error`. | Si es `query_cap` (2,500 productos en VTEX), dividir la categoría en subcategorías. Si es `max_pages`, evaluar aumentar límite. |
-| `D3_LOW_COVERAGE:<r>` | Cobertura baja | `collected / expected < 0.98` o chequeo de departamento `< 0.98`. | Verificar si el retailer ocultó categorías o si la API limitó resultados. |
-| `D4_DROP:<r>` | Caída abrupta | La cantidad de productos distintos cayó más de 15% frente al día previo. | Confirmar si hubo un evento masivo de despublicación o bloqueo parcial. |
+| `D2_INCOMPLETE:<r>` | Consulta incompleta | Alguna consulta terminó con `max_pages`, `query_cap` o `error`. | Si es `query_cap` (2,500 productos en VTEX), verificar división en tramos de precio. Si es `max_pages`, evaluar aumentar límite. |
+| `D3_LOW_COVERAGE:<r>` | Cobertura baja | `collected / total con precio < 0.98` a nivel departamento (evaluado contra `department_checks` si están presentes con `total > 0`; en su defecto, `collected / expected < 0.98` a nivel de consultas). | Verificar si el retailer ocultó categorías o si la API limitó resultados. |
+| `D4_DROP:<r>` | Caída abrupta | La cantidad de productos distintos cayó más de 15% frente al día previo. | Confirmar si hubo un evento masivo de despublicación o bloqueo parcial. (Nota: en la transición E1.7.4 puede activarse legítimamente al excluir agotados). |
 | `D5_PRICE_NULLS:<r>` | Precios nulos excesivos | Tasa de filas sin `selling_price` entre productos disponibles (`availability_status != 'out_of_stock'`) superior al 5%. | Auditar payload crudo en `scripts/inspect_bronze.py` por cambios en esquema de precios. (Los agotados se informan aparte). |
 | `D6_GATE` | Fallo de Contrato Bronze v2 | Se violaron reglas del contrato Bronze (G1-G4, G6). | Revisar salida de `make gate` y `data/reports/daily-<fecha>.md`. |
-| `D7_PLAN_FALLBACK:<r>` | Plan de respaldo usado | El paso `discover` falló y se recurrió al plan del día anterior. | Inspeccionar log de `discover` para identificar fallos en el árbol de categorías VTEX. |
+| `D7_PLAN_FALLBACK:<r>` | Plan de respaldo usado | El paso `discover` falló y se recurrió al plan del día anterior. | Inspeccionar log de `discover` para identificar fallos en el árbol de categorías VTEX o sondeos de precio. |
 | `D9_TABLES_FAILED` | Fallo de tablas livianas | Falló la construcción de tablas diarias (`precios` o `productos`). | Revisar errores en `scripts/daily_run.py` o archivos Parquet corruptos en Bronze. |
+| `D10_PACKAGE_FAILED` | Fallo de empaquetado bimestral | Excepción al consolidar el paquete para Drive (`package_period`). | Verificar espacio en disco o permisos en `data/para_drive/`. |
+| `D11_PRUNE_FAILED` | Fallo de poda de crudo | Excepción durante la eliminación de particiones crudas viejas (`prune_raw`). | Verificar permisos de archivo en `data/bronze/` o procesos concurrentes. |
 
 ---
 
