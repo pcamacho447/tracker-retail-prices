@@ -191,6 +191,15 @@ pub fn exit_code_for_error(err: &anyhow::Error, default: u8) -> u8 {
     }
 }
 
+#[must_use]
+pub fn exit_code_for_ingest_error(err: &anyhow::Error) -> u8 {
+    if ingestor::runner::is_retailer_blocked(err) {
+        3
+    } else {
+        2
+    }
+}
+
 async fn run_cli() -> anyhow::Result<u8> {
     let cli = Cli::parse();
     let config = cli_to_config(&cli)?;
@@ -241,7 +250,7 @@ async fn run_cli() -> anyhow::Result<u8> {
         }
         Err(err) => {
             eprintln!("{err:#}");
-            Ok(exit_code_for_error(&err, 2))
+            Ok(exit_code_for_ingest_error(&err))
         }
     }
 }
@@ -515,6 +524,26 @@ mod tests {
         let err_generic = anyhow::anyhow!("some generic error");
         assert_eq!(exit_code_for_error(&err_generic, 1), 1);
         assert_eq!(exit_code_for_error(&err_generic, 2), 2);
+    }
+
+    #[test]
+    fn exit_code_for_ingest_error_is_3_only_when_retailer_blocked() {
+        use ingestor::http::HttpStatusError;
+        use ingestor::runner::RetailerBlocked;
+
+        let status_err = anyhow::Error::new(HttpStatusError {
+            url: "https://example.com".to_string(),
+            status: 403,
+            retries: None,
+            body_snippet: "forbidden".to_string(),
+        });
+        assert_eq!(exit_code_for_ingest_error(&status_err), 2);
+
+        let blocked_err = status_err.context(RetailerBlocked { consecutive: 2 });
+        assert_eq!(exit_code_for_ingest_error(&blocked_err), 3);
+
+        let generic_err = anyhow::anyhow!("x");
+        assert_eq!(exit_code_for_ingest_error(&generic_err), 2);
     }
 
     #[test]

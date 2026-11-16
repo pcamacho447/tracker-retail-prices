@@ -17,6 +17,35 @@ const LIMA_UTC_OFFSET_SECS: i32 = 5 * 3600;
 
 pub const BLOCK_LIMIT: usize = 2;
 
+#[derive(Debug)]
+pub struct RetailerBlocked {
+    pub consecutive: usize,
+}
+
+impl std::fmt::Display for RetailerBlocked {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(
+            f,
+            "retailer stopped for the day after {} consecutive 403/429 pages",
+            self.consecutive
+        )
+    }
+}
+
+impl std::error::Error for RetailerBlocked {}
+
+pub fn is_retailer_blocked(err: &anyhow::Error) -> bool {
+    if err.downcast_ref::<RetailerBlocked>().is_some() {
+        return true;
+    }
+    for cause in err.chain() {
+        if cause.downcast_ref::<RetailerBlocked>().is_some() {
+            return true;
+        }
+    }
+    false
+}
+
 /// Returns the Peru business date (`UTC-5` fixed, no DST) for the given UTC instant.
 pub fn business_date_lima(now: DateTime<Utc>) -> NaiveDate {
     match FixedOffset::west_opt(LIMA_UTC_OFFSET_SECS) {
@@ -327,6 +356,13 @@ pub async fn run_ingest(
     if pages_fetched == 0 {
         if let Some(err) = last_error {
             writer.abort();
+            let err = if hit_block_limit {
+                err.context(RetailerBlocked {
+                    consecutive: BLOCK_LIMIT,
+                })
+            } else {
+                err
+            };
             return Err(err);
         }
     }
@@ -413,6 +449,13 @@ pub async fn run_ingest(
     );
 
     if let Some(err) = last_error {
+        let err = if hit_block_limit {
+            err.context(RetailerBlocked {
+                consecutive: BLOCK_LIMIT,
+            })
+        } else {
+            err
+        };
         return Err(err);
     }
 
@@ -1613,6 +1656,7 @@ mod tests {
 
         let err = run_ingest(&adapter, &http, &cfg).await.unwrap_err();
         assert_eq!(crate::http::blocking_status(&err), Some(403));
+        assert!(is_retailer_blocked(&err));
         assert_eq!(
             calls.load(Ordering::SeqCst),
             3,
@@ -1658,6 +1702,7 @@ mod tests {
 
         let err = run_ingest(&adapter, &http, &cfg).await.unwrap_err();
         assert_eq!(crate::http::blocking_status(&err), Some(403));
+        assert!(!is_retailer_blocked(&err));
         assert_eq!(calls.load(Ordering::SeqCst), 2);
 
         let metrics = load_persisted_metrics(&dir, "plazavea");
@@ -1696,5 +1741,54 @@ mod tests {
         let err = run_ingest(&adapter, &http, &cfg).await.unwrap_err();
         assert_eq!(calls.load(Ordering::SeqCst), 2);
         assert_eq!(crate::http::blocking_status(&err), Some(403));
+        assert!(is_retailer_blocked(&err));
+    }
+
+    #[tokio::test]
+    async fn run_ingest_alternating_blocks_do_not_stop_retailer() {
+        let dir = TempDir::new().unwrap();
+        let prod_json = r#"[{"productId":"102","productName":"P2","items":[{"itemId":"2","sellers":[{"sellerId":"1","commertialOffer":{"Price":15.0,"AvailableQuantity":2}}]}]}]"#;
+
+        let (base_url, calls, _) = spawn_vtex_sequence_with_requests(vec![
+            (403, "forbidden".to_string()),
+            (200, prod_json.to_string()),
+            (403, "forbidden".to_string()),
+            (200, prod_json.to_string()),
+        ])
+        .await;
+
+        let http = fast_http();
+        let adapter = VtexAdapter::with_base_url(VtexRetailer::PlazaVea, &base_url, http.clone());
+        let cfg = IngestConfig {
+            retailer: "plazavea".to_string(),
+            categories: vec![
+                "cat1".to_string(),
+                "cat2".to_string(),
+                "cat3".to_string(),
+                "cat4".to_string(),
+            ],
+            page_size: 20,
+            max_pages: 1,
+            output_dir: dir.path().to_path_buf(),
+            resume: false,
+            market_id: "PE".to_string(),
+            postal_code: None,
+        };
+
+        let err = run_ingest(&adapter, &http, &cfg).await.unwrap_err();
+        assert_eq!(calls.load(Ordering::SeqCst), 4);
+        assert!(!is_retailer_blocked(&err));
+
+        let metrics = load_persisted_metrics(&dir, "plazavea");
+        assert_eq!(metrics.status, "partial_error");
+        let stop_reasons: Vec<&str> = metrics
+            .categories_detail
+            .iter()
+            .map(|c| c.stop_reason.as_str())
+            .collect();
+        assert_eq!(
+            stop_reasons,
+            vec!["blocked", "exhausted", "blocked", "exhausted"]
+        );
     }
 }
