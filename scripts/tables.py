@@ -1,9 +1,12 @@
 from __future__ import annotations
 
+import hashlib
 import json
 import os
 import re
-from datetime import date, timedelta
+import shutil
+import sys
+from datetime import date, datetime, timedelta, timezone
 from pathlib import Path
 from typing import Any
 
@@ -423,4 +426,332 @@ def build_day_tables(repo: Path, dt: date) -> dict[str, int]:
 
     con.close()
     return {"precios_rows": total_precios_rows, "productos_rows": total_productos_rows}
+
+
+def package_dir(repo: Path, period: str) -> Path:
+    """Returns the package path: data/para_drive/retail-intel-<period>."""
+    return Path(repo) / "data" / "para_drive" / f"retail-intel-{period}"
+
+
+def pending_packages(repo: Path, today: date) -> list[str]:
+    """Returns sorted list of closed periods with precios, without marker and without package dir."""
+    repo = Path(repo)
+    precios_dir = repo / "data" / "tablas" / "precios"
+    if not precios_dir.exists():
+        return []
+
+    periods_with_precios: set[str] = set()
+    for p in precios_dir.glob("dt=*.parquet"):
+        name = p.stem
+        if name.startswith("dt="):
+            try:
+                d = date.fromisoformat(name[3:])
+                periods_with_precios.add(period_of(d))
+            except ValueError:
+                continue
+
+    pending: list[str] = []
+    for period in sorted(periods_with_precios):
+        try:
+            start_d, end_d = period_bounds(period)
+        except ValueError:
+            continue
+
+        if end_d >= today:
+            continue
+
+        marker_file = repo / "data" / "tablas" / "subidos" / f"{period}.json"
+        if marker_file.exists():
+            continue
+
+        pkg_dir = package_dir(repo, period)
+        if pkg_dir.exists():
+            continue
+
+        pending.append(period)
+
+    return sorted(pending)
+
+
+def package_period(repo: Path, period: str) -> Path:
+    """Creates bimonthly package in data/para_drive/retail-intel-<period>."""
+    repo = Path(repo)
+    pkg_dir = package_dir(repo, period)
+    pkg_dir.mkdir(parents=True, exist_ok=True)
+
+    start_d, end_d = period_bounds(period)
+
+    precios_dir = repo / "data" / "tablas" / "precios"
+    precios_files: list[tuple[date, Path]] = []
+    if precios_dir.exists():
+        for p in precios_dir.glob("dt=*.parquet"):
+            name = p.stem
+            if name.startswith("dt="):
+                try:
+                    d = date.fromisoformat(name[3:])
+                    if start_d <= d <= end_d:
+                        precios_files.append((d, p))
+                except ValueError:
+                    continue
+
+    precios_files.sort(key=lambda x: x[0])
+    file_paths = [str(p) for _, p in precios_files]
+
+    precios_pkg_file = pkg_dir / f"precios_{period}.parquet"
+    num_precios_rows = 0
+    if file_paths:
+        con = duckdb.connect()
+        paths_str = ", ".join(f"'{p}'" for p in file_paths)
+        tbl = con.sql(
+            f"SELECT * FROM read_parquet([{paths_str}], hive_partitioning=false, union_by_name=true) ORDER BY dt, retailer, sku_id"
+        ).arrow().read_all().cast(PRECIOS_SCHEMA)
+        pq.write_table(tbl, precios_pkg_file, compression="zstd")
+        num_precios_rows = len(tbl)
+        con.close()
+    else:
+        empty_precios = pa.Table.from_arrays(
+            [
+                pa.array([], type=pa.date32()),
+                pa.array([], type=pa.string()),
+                pa.array([], type=pa.string()),
+                pa.array([], type=pa.string()),
+                pa.array([], type=pa.string()),
+                pa.array([], type=pa.float64()),
+                pa.array([], type=pa.float64()),
+                pa.array([], type=pa.float64()),
+                pa.array([], type=pa.string()),
+                pa.array([], type=pa.list_(pa.string())),
+            ],
+            schema=PRECIOS_SCHEMA,
+        )
+        pq.write_table(empty_precios, precios_pkg_file, compression="zstd")
+
+    src_prod = productos_path(repo, period)
+    dst_prod = pkg_dir / f"productos_{period}.parquet"
+    num_prod_rows = 0
+    if src_prod.exists():
+        shutil.copy2(src_prod, dst_prod)
+        prod_table = pq.read_table(dst_prod)
+        num_prod_rows = len(prod_table)
+    else:
+        empty_prod = pa.Table.from_arrays(
+            [
+                pa.array([], type=pa.string()),
+                pa.array([], type=pa.string()),
+                pa.array([], type=pa.string()),
+                pa.array([], type=pa.string()),
+                pa.array([], type=pa.string()),
+                pa.array([], type=pa.string()),
+                pa.array([], type=pa.string()),
+                pa.array([], type=pa.string()),
+                pa.array([], type=pa.float64()),
+                pa.array([], type=pa.string()),
+                pa.array([], type=pa.date32()),
+                pa.array([], type=pa.date32()),
+            ],
+            schema=PRODUCTOS_SCHEMA,
+        )
+        pq.write_table(empty_prod, dst_prod, compression="zstd")
+
+    reports_pkg_dir = pkg_dir / "reportes"
+    reports_pkg_dir.mkdir(parents=True, exist_ok=True)
+    src_rep_dir = repo / "data" / "reports"
+    if src_rep_dir.exists():
+        for rfile in src_rep_dir.glob("daily-*.*"):
+            stem = rfile.stem
+            if stem.startswith("daily-"):
+                try:
+                    rd = date.fromisoformat(stem[6:])
+                    if start_d <= rd <= end_d:
+                        shutil.copy2(rfile, reports_pkg_dir / rfile.name)
+                except ValueError:
+                    continue
+
+    dates_with_data = [d for d, _ in precios_files]
+    first_day_str = str(dates_with_data[0]) if dates_with_data else "N/A"
+    last_day_str = str(dates_with_data[-1]) if dates_with_data else "N/A"
+    days_with_data_count = len(dates_with_data)
+    if dates_with_data:
+        total_calendar_span = (dates_with_data[-1] - dates_with_data[0]).days + 1
+        missing_days = total_calendar_span - days_with_data_count
+    else:
+        missing_days = 0
+
+    leeme_content = f"""Paquete Bimestral Retail Intel PE
+===================================
+Período: {period}
+Primer día con datos: {first_day_str}
+Último día con datos: {last_day_str}
+Días con datos: {days_with_data_count}
+Días faltantes entre el primero y el último: {missing_days}
+Filas tabla precios: {num_precios_rows}
+Filas tabla productos: {num_prod_rows}
+
+Instrucciones de subida:
+1. Sube esta carpeta completa a tu Drive y luego corre `make subido PERIODO={period}`.
+2. Para consultar el historial en el futuro, bájala a `data/historial/` y corre `make historial`.
+"""
+    (pkg_dir / "LEEME.txt").write_text(leeme_content, encoding="utf-8")
+
+    sha_lines: list[str] = []
+    for item in sorted(pkg_dir.rglob("*")):
+        if item.is_file() and item.name != "SHA256SUMS":
+            rel_path = item.relative_to(pkg_dir).as_posix()
+            h = hashlib.sha256(item.read_bytes()).hexdigest()
+            sha_lines.append(f"{h}  {rel_path}\n")
+
+    sha_lines.sort()
+    (pkg_dir / "SHA256SUMS").write_text("".join(sha_lines), encoding="utf-8")
+
+    return pkg_dir
+
+
+def mark_uploaded(repo: Path, period: str, today: date) -> list[Path]:
+    """Validates package checksums, records upload marker, and removes local period files."""
+    repo = Path(repo)
+    start_d, end_d = period_bounds(period)
+    if end_d >= today:
+        raise ValueError(f"Period {period} is not closed yet (ends on {end_d}, today is {today})")
+
+    pkg_dir = package_dir(repo, period)
+    if not pkg_dir.exists():
+        raise FileNotFoundError(f"Package directory not found: {pkg_dir}")
+
+    sums_file = pkg_dir / "SHA256SUMS"
+    if not sums_file.exists():
+        raise RuntimeError(f"SHA256SUMS missing in {pkg_dir}")
+
+    lines = sums_file.read_text(encoding="utf-8").strip().splitlines()
+    if not lines:
+        raise RuntimeError(f"SHA256SUMS is empty in {pkg_dir}")
+
+    files_dict: dict[str, str] = {}
+    for line in lines:
+        parts = line.split("  ", 1)
+        if len(parts) != 2:
+            raise RuntimeError(f"Invalid line format in SHA256SUMS: {line}")
+        expected_hash, rel_path = parts
+        target_file = pkg_dir / rel_path
+        if not target_file.exists():
+            raise RuntimeError(f"File missing from package: {rel_path}")
+        actual_hash = hashlib.sha256(target_file.read_bytes()).hexdigest()
+        if actual_hash != expected_hash:
+            raise RuntimeError(f"Checksum mismatch for {rel_path}: expected {expected_hash}, got {actual_hash}")
+        files_dict[rel_path] = expected_hash
+
+    # Write marker FIRST
+    marker_dir = repo / "data" / "tablas" / "subidos"
+    marker_dir.mkdir(parents=True, exist_ok=True)
+    marker_file = marker_dir / f"{period}.json"
+    marker_data = {
+        "period": period,
+        "marked_at": datetime.now(timezone.utc).isoformat(),
+        "files": files_dict,
+    }
+    marker_file.write_text(json.dumps(marker_data, indent=2), encoding="utf-8")
+
+    deleted: list[Path] = []
+
+    # Delete package folder
+    if pkg_dir.exists():
+        shutil.rmtree(pkg_dir)
+        deleted.append(pkg_dir)
+
+    # Delete daily precios for this period
+    precios_dir = repo / "data" / "tablas" / "precios"
+    if precios_dir.exists():
+        for p in list(precios_dir.glob("dt=*.parquet")):
+            name = p.stem
+            if name.startswith("dt="):
+                try:
+                    d = date.fromisoformat(name[3:])
+                    if start_d <= d <= end_d:
+                        p.unlink()
+                        deleted.append(p)
+                except ValueError:
+                    pass
+
+    # Delete bimonthly productos table
+    prod_file = productos_path(repo, period)
+    if prod_file.exists():
+        prod_file.unlink()
+        deleted.append(prod_file)
+
+    return deleted
+
+
+def prune_raw(repo: Path, today: date, retention_days: int = RAW_RETENTION_DAYS) -> list[date]:
+    """Prunes raw bronze, catalog and logs for days older than retention_days with existing tables or marker."""
+    repo = Path(repo)
+    bronze_dir = repo / "data" / "bronze"
+    if not bronze_dir.exists():
+        return []
+
+    cutoff = today - timedelta(days=retention_days)
+    pruned: list[date] = []
+
+    for d_dir in sorted(bronze_dir.glob("dt=*")):
+        if not d_dir.is_dir():
+            continue
+        try:
+            d = date.fromisoformat(d_dir.name[3:])
+        except ValueError:
+            continue
+
+        if d < cutoff:
+            period = period_of(d)
+            marker_file = repo / "data" / "tablas" / "subidos" / f"{period}.json"
+            has_precios = precios_path(repo, d).exists()
+            has_marker = marker_file.exists()
+
+            if has_precios or has_marker:
+                shutil.rmtree(d_dir)
+                cat_dir = repo / "data" / "catalog" / f"dt={d}"
+                if cat_dir.exists():
+                    shutil.rmtree(cat_dir)
+                logs_dir = repo / "data" / "logs" / f"dt={d}"
+                if logs_dir.exists():
+                    shutil.rmtree(logs_dir)
+                pruned.append(d)
+
+    return sorted(pruned)
+
+
+def main(argv: list[str] | None = None) -> int:
+    import argparse
+
+    parser = argparse.ArgumentParser(description="Gestión de tablas livianas y paquetes bimestrales")
+    subparsers = parser.add_subparsers(dest="subcommand", required=True)
+
+    build_p = subparsers.add_parser("build", help="Construir tablas de un día")
+    build_p.add_argument("--dt", required=True, help="Fecha en formato YYYY-MM-DD")
+    build_p.add_argument("--repo", default=".", help="Ruta al repositorio")
+
+    subido_p = subparsers.add_parser("subido", help="Marcar paquete bimestral como subido a Drive")
+    subido_p.add_argument("periodo", help="Período bimestral YYYY-MM_YYYY-MM")
+    subido_p.add_argument("--repo", default=".", help="Ruta al repositorio")
+
+    try:
+        args = parser.parse_args(argv)
+        repo = Path(args.repo).resolve()
+        if args.subcommand == "build":
+            target_dt = date.fromisoformat(args.dt)
+            res = build_day_tables(repo, target_dt)
+            print(f"Tablas construidas para {target_dt}: precios={res['precios_rows']} filas, productos={res['productos_rows']} filas")
+            return 0
+        elif args.subcommand == "subido":
+            today = date.today()
+            deleted = mark_uploaded(repo, args.periodo, today)
+            print(f"Paquete {args.periodo} marcado como subido. Elementos eliminados: {len(deleted)}")
+            return 0
+    except Exception as e:
+        print(f"Error: {e}", file=sys.stderr)
+        return 1
+
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())
+
 

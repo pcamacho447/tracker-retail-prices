@@ -1,4 +1,4 @@
-.PHONY: verify verify-rust verify-py gate release daily daily-dry-run install-timer
+.PHONY: verify verify-rust verify-py gate release daily daily-dry-run install-timer tablas subido
 
 verify: verify-rust verify-py
 
@@ -24,4 +24,11 @@ install-timer:
 	install -D -m644 ops/systemd/retail-intel-daily.service $(HOME)/.config/systemd/user/retail-intel-daily.service
 	install -D -m644 ops/systemd/retail-intel-daily.timer $(HOME)/.config/systemd/user/retail-intel-daily.timer
 	systemctl --user daemon-reload
+
+tablas:
+	.venv/bin/python scripts/tables.py build --dt $(DT)
+
+subido:
+	.venv/bin/python scripts/tables.py subido $(PERIODO)
+
 

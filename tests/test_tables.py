@@ -19,6 +19,11 @@ from scripts.tables import (
     precios_path,
     productos_path,
     build_day_tables,
+    package_dir,
+    pending_packages,
+    package_period,
+    mark_uploaded,
+    prune_raw,
 )
 
 
@@ -265,4 +270,226 @@ def test_build_day_tables_is_idempotent(tmp_path):
 def test_build_day_tables_without_bronze_raises(tmp_path):
     with pytest.raises(FileNotFoundError):
         build_day_tables(tmp_path, date(2026, 11, 15))
+
+
+def _write_test_precios(repo: Path, dt: date, rows: list[dict]):
+    import pyarrow as pa
+    import pyarrow.parquet as pq
+
+    p_file = precios_path(repo, dt)
+    p_file.parent.mkdir(parents=True, exist_ok=True)
+    n = len(rows)
+    t = pa.Table.from_arrays(
+        [
+            pa.array([dt] * n, type=pa.date32()),
+            pa.array([r.get("retailer", "metro") for r in rows], type=pa.string()),
+            pa.array([r["sku_id"] for r in rows], type=pa.string()),
+            pa.array([r.get("seller_name", "metro") for r in rows], type=pa.string()),
+            pa.array([r.get("category_path", "Cat") for r in rows], type=pa.string()),
+            pa.array([r.get("list_price", 10.0) for r in rows], type=pa.float64()),
+            pa.array([r.get("selling_price", 9.0) for r in rows], type=pa.float64()),
+            pa.array([r.get("card_price") for r in rows], type=pa.float64()),
+            pa.array([r.get("card_program") for r in rows], type=pa.string()),
+            pa.array([r.get("promociones", []) for r in rows], type=pa.list_(pa.string())),
+        ],
+        schema=PRECIOS_SCHEMA,
+    )
+    pq.write_table(t, p_file, compression="zstd")
+
+
+def _write_test_productos(repo: Path, period: str, rows: list[dict]):
+    import pyarrow as pa
+    import pyarrow.parquet as pq
+
+    prod_file = productos_path(repo, period)
+    prod_file.parent.mkdir(parents=True, exist_ok=True)
+    n = len(rows)
+    d = date(2026, 11, 15)
+    t = pa.Table.from_arrays(
+        [
+            pa.array([r.get("retailer", "metro") for r in rows], type=pa.string()),
+            pa.array([r["sku_id"] for r in rows], type=pa.string()),
+            pa.array([r.get("product_id", r["sku_id"]) for r in rows], type=pa.string()),
+            pa.array([r.get("ean", "7750000000001") for r in rows], type=pa.string()),
+            pa.array([r.get("raw_name", f"Prod {r['sku_id']}") for r in rows], type=pa.string()),
+            pa.array([r.get("brand", "Gloria") for r in rows], type=pa.string()),
+            pa.array([r.get("category_path", "Cat") for r in rows], type=pa.string()),
+            pa.array([r.get("measurement_unit", "un") for r in rows], type=pa.string()),
+            pa.array([r.get("unit_multiplier", 1.0) for r in rows], type=pa.float64()),
+            pa.array([r.get("product_url", "http://x") for r in rows], type=pa.string()),
+            pa.array([r.get("first_seen", d) for r in rows], type=pa.date32()),
+            pa.array([r.get("last_seen", d) for r in rows], type=pa.date32()),
+        ],
+        schema=PRODUCTOS_SCHEMA,
+    )
+    pq.write_table(t, prod_file, compression="zstd")
+
+
+def test_package_period_writes_files_and_checksums(tmp_path):
+    import hashlib
+    import duckdb
+
+    repo = tmp_path
+    period = "2026-11_2026-12"
+
+    _write_test_precios(repo, date(2026, 11, 15), [{"sku_id": "1"}, {"sku_id": "2"}])
+    _write_test_precios(repo, date(2026, 11, 20), [{"sku_id": "3"}, {"sku_id": "4"}])
+    _write_test_precios(repo, date(2026, 12, 3), [{"sku_id": "5"}])
+    _write_test_productos(repo, period, [{"sku_id": "1"}, {"sku_id": "2"}, {"sku_id": "3"}])
+
+    rep_dir = repo / "data" / "reports"
+    rep_dir.mkdir(parents=True, exist_ok=True)
+    (rep_dir / "daily-2026-11-15.md").write_text("# Report 15 nov\n", encoding="utf-8")
+
+    pkg = package_period(repo, period)
+    assert pkg == package_dir(repo, period)
+    assert pkg.exists()
+
+    precios_pkg = pkg / f"precios_{period}.parquet"
+    assert precios_pkg.exists()
+    con = duckdb.connect()
+    count = con.sql(f"SELECT count(*) FROM read_parquet('{precios_pkg}')").fetchall()[0][0]
+    assert count == 5
+
+    prod_pkg = pkg / f"productos_{period}.parquet"
+    assert prod_pkg.exists()
+
+    rep_pkg = pkg / "reportes" / "daily-2026-11-15.md"
+    assert rep_pkg.exists()
+
+    leeme = (pkg / "LEEME.txt").read_text(encoding="utf-8")
+    assert "2026-11-15" in leeme
+    assert f"make subido PERIODO={period}" in leeme
+
+    sums_file = pkg / "SHA256SUMS"
+    assert sums_file.exists()
+    lines = sums_file.read_text(encoding="utf-8").strip().splitlines()
+    for line in lines:
+        expected_hash, rel_path = line.split("  ", 1)
+        actual_hash = hashlib.sha256((pkg / rel_path).read_bytes()).hexdigest()
+        assert actual_hash == expected_hash
+
+
+def test_pending_packages_only_closed_periods(tmp_path):
+    repo = tmp_path
+    period = "2026-11_2026-12"
+    _write_test_precios(repo, date(2026, 11, 15), [{"sku_id": "1"}])
+
+    assert pending_packages(repo, date(2026, 12, 31)) == []
+    assert pending_packages(repo, date(2027, 1, 1)) == [period]
+
+    # With package dir already created
+    package_dir(repo, period).mkdir(parents=True, exist_ok=True)
+    assert pending_packages(repo, date(2027, 1, 1)) == []
+
+    package_dir(repo, period).rmdir()
+
+    # With upload marker
+    marker_dir = repo / "data" / "tablas" / "subidos"
+    marker_dir.mkdir(parents=True, exist_ok=True)
+    (marker_dir / f"{period}.json").write_text("{}", encoding="utf-8")
+    assert pending_packages(repo, date(2027, 1, 1)) == []
+
+
+def test_mark_uploaded_deletes_period_and_writes_marker(tmp_path):
+    repo = tmp_path
+    period = "2026-11_2026-12"
+    _write_test_precios(repo, date(2026, 11, 15), [{"sku_id": "1"}])
+    _write_test_precios(repo, date(2027, 1, 5), [{"sku_id": "99"}])
+    _write_test_productos(repo, period, [{"sku_id": "1"}])
+    package_period(repo, period)
+
+    today = date(2027, 1, 1)
+    deleted = mark_uploaded(repo, period, today)
+
+    assert not package_dir(repo, period).exists()
+    assert not precios_path(repo, date(2026, 11, 15)).exists()
+    assert not productos_path(repo, period).exists()
+    assert precios_path(repo, date(2027, 1, 5)).exists()
+
+    marker = repo / "data" / "tablas" / "subidos" / f"{period}.json"
+    assert marker.exists()
+    data = json.loads(marker.read_text(encoding="utf-8"))
+    assert data["period"] == period
+    assert "marked_at" in data
+    assert f"precios_{period}.parquet" in data["files"]
+
+
+def test_mark_uploaded_refuses_open_missing_or_corrupt_package(tmp_path):
+    repo = tmp_path
+    period = "2026-11_2026-12"
+    _write_test_precios(repo, date(2026, 11, 15), [{"sku_id": "1"}])
+    _write_test_productos(repo, period, [{"sku_id": "1"}])
+
+    # Period open
+    with pytest.raises(ValueError):
+        mark_uploaded(repo, period, date(2026, 12, 15))
+
+    # Missing package
+    with pytest.raises(FileNotFoundError):
+        mark_uploaded(repo, period, date(2027, 1, 1))
+
+    # Corrupt package
+    package_period(repo, period)
+    p_file = package_dir(repo, period) / f"precios_{period}.parquet"
+    content = bytearray(p_file.read_bytes())
+    content[0] ^= 0xFF
+    p_file.write_bytes(bytes(content))
+
+    with pytest.raises(RuntimeError):
+        mark_uploaded(repo, period, date(2027, 1, 1))
+
+    # All files still exist
+    assert package_dir(repo, period).exists()
+    assert precios_path(repo, date(2026, 11, 15)).exists()
+    assert productos_path(repo, period).exists()
+
+
+def test_prune_raw_requires_tables_and_age(tmp_path):
+    repo = tmp_path
+    today = date(2026, 11, 23)
+
+    # 15-nov: older than 7 days, has precios
+    d15 = date(2026, 11, 15)
+    (repo / "data" / "bronze" / f"dt={d15}").mkdir(parents=True)
+    (repo / "data" / "catalog" / f"dt={d15}").mkdir(parents=True)
+    (repo / "data" / "logs" / f"dt={d15}").mkdir(parents=True)
+    _write_test_precios(repo, d15, [{"sku_id": "1"}])
+
+    # 14-nov: older than 7 days, NO precios, NO marker
+    d14 = date(2026, 11, 14)
+    (repo / "data" / "bronze" / f"dt={d14}").mkdir(parents=True)
+    (repo / "data" / "catalog" / f"dt={d14}").mkdir(parents=True)
+
+    # 16-nov: NOT older than 7 days (today - 7d is 16-nov), has precios
+    d16 = date(2026, 11, 16)
+    (repo / "data" / "bronze" / f"dt={d16}").mkdir(parents=True)
+    _write_test_precios(repo, d16, [{"sku_id": "2"}])
+
+    # 10-sep: older than 7 days, NO precios, but has upload marker
+    d10 = date(2026, 9, 10)
+    (repo / "data" / "bronze" / f"dt={d10}").mkdir(parents=True)
+    marker_dir = repo / "data" / "tablas" / "subidos"
+    marker_dir.mkdir(parents=True, exist_ok=True)
+    (marker_dir / "2026-09_2026-10.json").write_text("{}", encoding="utf-8")
+
+    # Untouchable folders
+    (repo / "data" / "archive" / "x").mkdir(parents=True)
+    (repo / "data" / "scratch" / "y").mkdir(parents=True)
+
+    pruned = prune_raw(repo, today)
+
+    assert d15 in pruned
+    assert d10 in pruned
+    assert not (repo / "data" / "bronze" / f"dt={d15}").exists()
+    assert not (repo / "data" / "catalog" / f"dt={d15}").exists()
+    assert not (repo / "data" / "logs" / f"dt={d15}").exists()
+    assert not (repo / "data" / "bronze" / f"dt={d10}").exists()
+
+    assert (repo / "data" / "bronze" / f"dt={d14}").exists()
+    assert (repo / "data" / "catalog" / f"dt={d14}").exists()
+    assert (repo / "data" / "bronze" / f"dt={d16}").exists()
+    assert (repo / "data" / "archive" / "x").exists()
+    assert (repo / "data" / "scratch" / "y").exists()
+
 
