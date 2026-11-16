@@ -15,6 +15,7 @@ if str(ROOT_DIR) not in sys.path:
     sys.path.insert(0, str(ROOT_DIR))
 
 from scripts.daily_run import (
+    BLOCKED_EXIT,
     COVERAGE_MIN,
     DROP_MAX,
     PRICE_NULL_MAX,
@@ -838,4 +839,153 @@ def test_evaluate_daily_flags_package_and_prune_failures() -> None:
     )
     assert "D10_PACKAGE_FAILED" in violations
     assert "D11_PRUNE_FAILED" in violations
+
+
+def test_run_steps_blocked_discover_skips_fallback_and_collect(tmp_path: Path) -> None:
+    repo = tmp_path
+    log_dir = tmp_path / "logs"
+    dt = date(2026, 11, 16)
+    dt_prev = date(2026, 11, 15)
+
+    prev_plan_dir = repo / "data" / "catalog" / f"dt={dt_prev}"
+    prev_plan_dir.mkdir(parents=True)
+    prev_plan_file = prev_plan_dir / "metro.json"
+    prev_plan_file.write_text('{"retailer":"metro","queries":[],"checks":[]}', encoding="utf-8")
+
+    steps = [
+        Step(
+            retailer="metro",
+            kind="discover",
+            argv=["dummy", "--retailer", "metro", "--discover-categories", f"data/catalog/dt={dt}/metro.json"],
+        ),
+        Step(
+            retailer="metro",
+            kind="collect",
+            argv=["dummy", "--retailer", "metro", "--categories-file", f"data/catalog/dt={dt}/metro.json"],
+        ),
+    ]
+
+    calls: list[list[str]] = []
+
+    def mock_runner(argv, cwd, stdout, stderr):
+        calls.append(argv)
+        if "--discover-categories" in argv:
+            return subprocess.CompletedProcess(argv, BLOCKED_EXIT)
+        return subprocess.CompletedProcess(argv, 0)
+
+    results = run_steps(steps, repo=repo, log_dir=log_dir, runner=mock_runner)
+    target_plan = repo / "data" / "catalog" / f"dt={dt}" / "metro.json"
+    assert not target_plan.exists()
+    assert len(calls) == 1
+    disc_res = results[("metro", "discover")]
+    assert disc_res.blocked is True
+    assert disc_res.fallback_plan is False
+    assert disc_res.returncode == BLOCKED_EXIT
+    coll_res = results[("metro", "collect")]
+    assert coll_res.attempts == 0
+    assert coll_res.returncode != 0
+
+
+def test_run_steps_does_not_retry_blocked_collect(tmp_path: Path) -> None:
+    repo = tmp_path
+    log_dir = tmp_path / "logs"
+    steps = [
+        Step(retailer="metro", kind="collect", argv=["echo", "test"]),
+    ]
+
+    calls: list[list[str]] = []
+    sleeps: list[float] = []
+
+    def mock_runner(argv, cwd, stdout, stderr):
+        calls.append(argv)
+        return subprocess.CompletedProcess(argv, BLOCKED_EXIT)
+
+    def mock_sleep(secs: float) -> None:
+        sleeps.append(secs)
+
+    results = run_steps(steps, repo=repo, log_dir=log_dir, runner=mock_runner, sleep=mock_sleep)
+    assert len(calls) == 1
+    assert sleeps == []
+    res = results[("metro", "collect")]
+    assert res.returncode == BLOCKED_EXIT
+    assert res.attempts == 1
+    assert res.blocked is True
+
+
+def test_evaluate_daily_flags_blocked_retailer() -> None:
+    summary = {
+        "metro": {
+            "queries": {},
+            "expected": 0,
+            "collected": 0,
+            "distinct_products": 0,
+            "price_null_rate": 0.0,
+            "department_checks": [],
+        }
+    }
+    step_results = {
+        ("metro", "collect"): StepResult(
+            returncode=BLOCKED_EXIT, attempts=1, log_path=Path("log"), blocked=True
+        ),
+    }
+    violations = evaluate_daily(
+        summary=summary,
+        previous=None,
+        step_results=step_results,
+        missing_days=[],
+        gate_violations=[],
+    )
+    assert "D12_BLOCKED:metro" in violations
+    assert "D1_RETAILER_FAILED:metro" in violations
+
+
+def test_evaluate_daily_flags_incomplete_on_blocked_query() -> None:
+    summary = {
+        "metro": {
+            "queries": {
+                "C:/1/": {
+                    "stop_reason": "blocked",
+                    "total_available": 100,
+                    "collected": 50,
+                }
+            },
+            "expected": 100,
+            "collected": 50,
+            "distinct_products": 50,
+            "price_null_rate": 0.0,
+            "department_checks": [],
+        }
+    }
+    step_results = {
+        ("metro", "collect"): StepResult(
+            returncode=BLOCKED_EXIT, attempts=1, log_path=Path("log"), blocked=True
+        ),
+    }
+    violations = evaluate_daily(
+        summary=summary,
+        previous=None,
+        step_results=step_results,
+        missing_days=[],
+        gate_violations=[],
+    )
+    assert "D2_INCOMPLETE:metro" in violations
+
+
+def test_main_notifies_blocked_retailers(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    binary = tmp_path / "rust-ingestor" / "target" / "release" / "ingestor"
+    binary.parent.mkdir(parents=True, exist_ok=True)
+    binary.touch()
+
+    notifications: list[str] = []
+    monkeypatch.setattr("scripts.daily_run.notify", lambda msg: notifications.append(msg))
+
+    def mock_runner(argv, cwd, stdout, stderr):
+        if "--retailer" in argv and "wong" in argv and "--categories-file" in argv:
+            return subprocess.CompletedProcess(argv, BLOCKED_EXIT)
+        return subprocess.CompletedProcess(argv, 0)
+
+    rc = main(["--repo", str(tmp_path)], runner=mock_runner)
+    assert rc != 0
+    assert any("wong" in n and "403/429" in n for n in notifications)
+
 

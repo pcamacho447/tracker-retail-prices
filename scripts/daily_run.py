@@ -25,6 +25,7 @@ DROP_MAX: float = 0.15
 PRICE_NULL_MAX: float = 0.05
 MIN_FREE_GIB: int = 5
 RETRY_DELAY_SECS: int = 600
+BLOCKED_EXIT: int = 3
 LIMA: timezone = timezone(timedelta(hours=-5))
 
 
@@ -41,6 +42,7 @@ class StepResult:
     attempts: int
     log_path: Path
     fallback_plan: bool = False
+    blocked: bool = False
 
 
 def lima_today(now: datetime | None = None) -> date:
@@ -183,62 +185,82 @@ def run_steps(
 
             if res.returncode != 0:
                 if step.kind == "discover":
-                    # Parse target plan path from discover arguments
-                    target_path = _discover_target_path(step.argv, repo)
-                    try:
-                        if target_path is not None:
-                            dt_str = target_path.parent.name.split("=")[1]
-                            dt = date.fromisoformat(dt_str)
-                            prev_dt = dt - timedelta(days=1)
-                            prev_plan = (
-                                repo
-                                / "data"
-                                / "catalog"
-                                / f"dt={prev_dt}"
-                                / f"{step.retailer}.json"
-                            )
-                        else:
-                            prev_plan = Path("missing")
-                    except (ValueError, IndexError):
-                        prev_plan = Path("missing")
-
-                    if target_path is not None and prev_plan.exists():
-                        target_path.parent.mkdir(parents=True, exist_ok=True)
-                        shutil.copy2(prev_plan, target_path)
-                        log_file.write(
-                            f"Discover failed; copied previous plan from {prev_plan} to {target_path}\n"
-                        )
-                        log_file.flush()
-                        results[key] = StepResult(
-                            returncode=res.returncode,
-                            attempts=attempts,
-                            log_path=log_path,
-                            fallback_plan=True,
-                        )
-                    else:
+                    if res.returncode == BLOCKED_EXIT:
                         failed_discover.add(step.retailer)
                         results[key] = StepResult(
                             returncode=res.returncode,
                             attempts=attempts,
                             log_path=log_path,
                             fallback_plan=False,
+                            blocked=True,
                         )
+                    else:
+                        # Parse target plan path from discover arguments
+                        target_path = _discover_target_path(step.argv, repo)
+                        try:
+                            if target_path is not None:
+                                dt_str = target_path.parent.name.split("=")[1]
+                                dt = date.fromisoformat(dt_str)
+                                prev_dt = dt - timedelta(days=1)
+                                prev_plan = (
+                                    repo
+                                    / "data"
+                                    / "catalog"
+                                    / f"dt={prev_dt}"
+                                    / f"{step.retailer}.json"
+                                )
+                            else:
+                                prev_plan = Path("missing")
+                        except (ValueError, IndexError):
+                            prev_plan = Path("missing")
+
+                        if target_path is not None and prev_plan.exists():
+                            target_path.parent.mkdir(parents=True, exist_ok=True)
+                            shutil.copy2(prev_plan, target_path)
+                            log_file.write(
+                                f"Discover failed; copied previous plan from {prev_plan} to {target_path}\n"
+                            )
+                            log_file.flush()
+                            results[key] = StepResult(
+                                returncode=res.returncode,
+                                attempts=attempts,
+                                log_path=log_path,
+                                fallback_plan=True,
+                            )
+                        else:
+                            failed_discover.add(step.retailer)
+                            results[key] = StepResult(
+                                returncode=res.returncode,
+                                attempts=attempts,
+                                log_path=log_path,
+                                fallback_plan=False,
+                            )
                 elif step.kind == "collect":
-                    sleep(RETRY_DELAY_SECS)
-                    res_retry = runner(
-                        step.argv, cwd=repo, stdout=log_file, stderr=subprocess.STDOUT
-                    )
-                    attempts = 2
-                    results[key] = StepResult(
-                        returncode=res_retry.returncode,
-                        attempts=attempts,
-                        log_path=log_path,
-                    )
+                    if res.returncode == BLOCKED_EXIT:
+                        results[key] = StepResult(
+                            returncode=res.returncode,
+                            attempts=attempts,
+                            log_path=log_path,
+                            blocked=True,
+                        )
+                    else:
+                        sleep(RETRY_DELAY_SECS)
+                        res_retry = runner(
+                            step.argv, cwd=repo, stdout=log_file, stderr=subprocess.STDOUT
+                        )
+                        attempts = 2
+                        results[key] = StepResult(
+                            returncode=res_retry.returncode,
+                            attempts=attempts,
+                            log_path=log_path,
+                            blocked=(res_retry.returncode == BLOCKED_EXIT),
+                        )
                 else:
                     results[key] = StepResult(
                         returncode=res.returncode,
                         attempts=attempts,
                         log_path=log_path,
+                        blocked=(res.returncode == BLOCKED_EXIT),
                     )
             else:
                 results[key] = StepResult(
@@ -531,8 +553,15 @@ def evaluate_daily(
         violations.append("D0_MISSING_DAYS")
 
     for r in RETAILERS:
-        if r not in summary and (r, "collect") not in step_results:
+        if r not in summary and not any(k[0] == r for k in step_results):
             continue
+
+        if any(
+            res.blocked
+            for (step_r, _), res in step_results.items()
+            if step_r == r
+        ):
+            violations.append(f"D12_BLOCKED:{r}")
 
         discover_res = step_results.get((r, "discover"))
         if discover_res is not None and discover_res.fallback_plan:
@@ -545,7 +574,7 @@ def evaluate_daily(
         r_sum = summary.get(r, {})
         queries = r_sum.get("queries", {})
         if any(
-            q_info.get("stop_reason") in ("max_pages", "query_cap", "error")
+            q_info.get("stop_reason") in ("max_pages", "query_cap", "error", "blocked")
             for q_info in queries.values()
         ):
             violations.append(f"D2_INCOMPLETE:{r}")
@@ -751,6 +780,10 @@ def main(
 
     log_dir = data_dir / "logs" / f"dt={today}"
     step_results = run_steps(steps, repo=repo, log_dir=log_dir, runner=runner, sleep=sleep)
+
+    blocked_retailers = sorted({k[0] for k, res in step_results.items() if res.blocked})
+    for r in blocked_retailers:
+        notify(f"{r}: la tienda respondió 403/429; se dejó por hoy")
 
     # 4. In-process gate evaluation
     if str(repo) not in sys.path:
