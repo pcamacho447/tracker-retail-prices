@@ -15,25 +15,21 @@ if str(ROOT_DIR) not in sys.path:
     sys.path.insert(0, str(ROOT_DIR))
 
 from scripts.daily_run import (
-    ARCHIVE_REMOTE_ENV,
     COVERAGE_MIN,
     DROP_MAX,
-    LOCAL_RETENTION_DAYS,
     PRICE_NULL_MAX,
     RETRY_DELAY_SECS,
     Step,
     StepResult,
-    archive_day,
-    archive_targets,
     build_steps,
     evaluate_daily,
+    finalize_day,
     find_missing_days,
     lima_today,
     main,
-    pending_archive_days,
-    prune_local,
     run_steps,
     summarize_day,
+    write_report,
 )
 
 
@@ -301,6 +297,7 @@ def test_summarize_day_counts_distinct_products_and_department_coverage(tmp_path
         {
             "product_id": ["p1", "p2", "p1"],
             "selling_price": [10.0, None, 10.0],
+            "availability_status": ["in_stock", "in_stock", "in_stock"],
             "query_term": ["C:/1/10/", "C:/1/10/", "C:/1/10/"],
         }
     )
@@ -355,6 +352,7 @@ def test_summarize_day_uses_latest_manifest_after_resume(tmp_path: Path) -> None
         {
             "product_id": ["p1", "p2"],
             "selling_price": [10.0, 12.0],
+            "availability_status": ["in_stock", "in_stock"],
             "query_term": ["C:/1/10/", "C:/1/10/"],
         }
     )
@@ -482,183 +480,94 @@ def test_main_dry_run_reads_user_agent_from_env(
     assert captured.out.count("--user-agent ua/env") == 7
 
 
-def test_archive_day_copies_then_checks_each_target(tmp_path: Path) -> None:
+def test_summarize_day_ignores_out_of_stock_nulls(tmp_path: Path) -> None:
     dt = date(2026, 11, 16)
-    bronze_dir = tmp_path / "data" / "bronze" / f"dt={dt}"
-    catalog_dir = tmp_path / "data" / "catalog" / f"dt={dt}"
-    logs_dir = tmp_path / "data" / "logs" / f"dt={dt}"
-    bronze_dir.mkdir(parents=True)
-    catalog_dir.mkdir(parents=True)
-    logs_dir.mkdir(parents=True)
+    bronze_dir = tmp_path / "data" / "bronze"
+    catalog_dir = tmp_path / "data" / "catalog"
+    retailer_dir = bronze_dir / f"dt={dt}" / "retailer=metro"
+    retailer_dir.mkdir(parents=True)
 
-    calls: list[list[str]] = []
+    tbl = pa.Table.from_pydict({
+        "product_id": ["p1", "p2", "p3"],
+        "selling_price": [10.0, 12.0, None],
+        "availability_status": ["in_stock", "in_stock", "out_of_stock"],
+        "query_term": ["C:/1/", "C:/1/", "C:/1/"],
+    })
+    pq.write_table(tbl, retailer_dir / "part-0.parquet")
 
-    def mock_runner(argv, **kwargs):
-        calls.append(argv)
-        return subprocess.CompletedProcess(argv, 0)
-
-    ok = archive_day(tmp_path, dt, "gdrive:bucket", runner=mock_runner)
-    assert ok is True
-    assert len(calls) == 6
-
-    expected_calls = [
-        ["rclone", "copy", str(bronze_dir), f"gdrive:bucket/bronze/dt={dt}", "--checksum"],
-        ["rclone", "check", str(bronze_dir), f"gdrive:bucket/bronze/dt={dt}", "--one-way"],
-        ["rclone", "copy", str(catalog_dir), f"gdrive:bucket/catalog/dt={dt}", "--checksum"],
-        ["rclone", "check", str(catalog_dir), f"gdrive:bucket/catalog/dt={dt}", "--one-way"],
-        ["rclone", "copy", str(logs_dir), f"gdrive:bucket/logs/dt={dt}", "--checksum"],
-        ["rclone", "check", str(logs_dir), f"gdrive:bucket/logs/dt={dt}", "--one-way"],
-    ]
-    assert calls == expected_calls
-
-    marker_file = tmp_path / "data" / "archive_state" / f"dt={dt}.json"
-    assert marker_file.exists()
-    marker_data = json.loads(marker_file.read_text(encoding="utf-8"))
-    assert marker_data["remote"] == "gdrive:bucket"
-    assert "verified_at" in marker_data
+    res = summarize_day(bronze_dir, catalog_dir, dt, tottus_plan=tmp_path / "tottus.json")
+    s = res["metro"]
+    assert s["price_null_rate"] == 0.0
+    assert abs(s["out_of_stock_rate"] - 1 / 3) < 1e-6
 
 
-def test_archive_day_without_marker_when_check_fails(tmp_path: Path) -> None:
-    dt = date(2026, 11, 16)
-    bronze_dir = tmp_path / "data" / "bronze" / f"dt={dt}"
-    bronze_dir.mkdir(parents=True)
-
-    def mock_runner(argv, **kwargs):
-        if argv[1] == "check":
-            return subprocess.CompletedProcess(argv, 1)
-        return subprocess.CompletedProcess(argv, 0)
-
-    ok = archive_day(tmp_path, dt, "gdrive:bucket", runner=mock_runner)
-    assert ok is False
-    marker_file = tmp_path / "data" / "archive_state" / f"dt={dt}.json"
-    assert not marker_file.exists()
+def test_evaluate_daily_flags_tables_failure() -> None:
+    violations = evaluate_daily(
+        {}, None, {}, missing_days=[], gate_violations=[], tables={"status": "failed"}
+    )
+    assert "D9_TABLES_FAILED" in violations
 
 
-def test_pending_archive_days_lists_days_without_marker(tmp_path: Path) -> None:
-    today = date(2026, 11, 16)
-    bronze = tmp_path / "data" / "bronze"
-    (bronze / "dt=2026-11-14").mkdir(parents=True)
-    (bronze / "dt=2026-11-15").mkdir(parents=True)
-    (bronze / "dt=2026-11-16").mkdir(parents=True)
-    (bronze / "dt=2026-11-17").mkdir(parents=True)  # future
-
-    archive_state = tmp_path / "data" / "archive_state"
-    archive_state.mkdir(parents=True)
-    (archive_state / "dt=2026-11-14.json").write_text("{}", encoding="utf-8")
-
-    pending = pending_archive_days(tmp_path, today)
-    assert pending == [date(2026, 11, 15), date(2026, 11, 16)]
-
-
-def test_prune_local_requires_marker_and_age(tmp_path: Path) -> None:
-    today = date(2026, 11, 16)
-    bronze = tmp_path / "data" / "bronze"
-    reports = tmp_path / "data" / "reports"
-    archive_state = tmp_path / "data" / "archive_state"
-    reports.mkdir(parents=True)
-    archive_state.mkdir(parents=True)
-    (reports / "daily-2026-10-16.json").write_text("{}", encoding="utf-8")
-
-    # Day 1: 31 days ago (2026-10-16), has marker
-    d1 = today - timedelta(days=31)
-    (bronze / f"dt={d1}").mkdir(parents=True)
-    (archive_state / f"dt={d1}.json").write_text("{}", encoding="utf-8")
-
-    # Day 2: 29 days ago (2026-10-18), has marker
-    d2 = today - timedelta(days=29)
-    (bronze / f"dt={d2}").mkdir(parents=True)
-    (archive_state / f"dt={d2}.json").write_text("{}", encoding="utf-8")
-
-    # Day 3: 31 days ago, NO marker
-    d3 = d1 - timedelta(days=1)
-    (bronze / f"dt={d3}").mkdir(parents=True)
-
-    def mock_runner(argv, **kwargs):
-        return subprocess.CompletedProcess(argv, 0)
-
-    pruned = prune_local(tmp_path, today, "gdrive:bucket", runner=mock_runner)
-    assert pruned == [d1]
-    assert not (bronze / f"dt={d1}").exists()
-    assert (bronze / f"dt={d2}").exists()
-    assert (bronze / f"dt={d3}").exists()
-    assert (reports / "daily-2026-10-16.json").exists()
-
-
-def test_prune_local_keeps_day_when_recheck_fails(tmp_path: Path) -> None:
-    today = date(2026, 11, 16)
-    bronze = tmp_path / "data" / "bronze"
-    archive_state = tmp_path / "data" / "archive_state"
-    archive_state.mkdir(parents=True)
-
-    d1 = today - timedelta(days=31)
-    (bronze / f"dt={d1}").mkdir(parents=True)
-    (archive_state / f"dt={d1}.json").write_text("{}", encoding="utf-8")
-
-    def mock_runner(argv, **kwargs):
-        return subprocess.CompletedProcess(argv, 1)
-
-    pruned = prune_local(tmp_path, today, "gdrive:bucket", runner=mock_runner)
-    assert pruned == []
-    assert (bronze / f"dt={d1}").exists()
-
-
-def test_runner_never_invoked_with_destructive_rclone_commands(tmp_path: Path) -> None:
-    today = date(2026, 11, 16)
-    d = today - timedelta(days=35)
-    (tmp_path / "data" / "bronze" / f"dt={d}").mkdir(parents=True)
-    (tmp_path / "data" / "archive_state").mkdir(parents=True, exist_ok=True)
-    (tmp_path / "data" / "archive_state" / f"dt={d}.json").write_text("{}", encoding="utf-8")
-
-    all_commands: list[list[str]] = []
-
-    def mock_runner(argv, **kwargs):
-        all_commands.append(argv)
-        return subprocess.CompletedProcess(argv, 0)
-
-    archive_day(tmp_path, d, "gdrive:bucket", runner=mock_runner)
-    prune_local(tmp_path, today, "gdrive:bucket", runner=mock_runner)
-
-    for argv in all_commands:
-        for forbidden in ["sync", "delete", "purge", "move", "deletefile"]:
-            assert forbidden not in argv, f"Forbidden command '{forbidden}' in {argv}"
-
-
-def test_main_skips_archive_when_not_configured(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    monkeypatch.delenv(ARCHIVE_REMOTE_ENV, raising=False)
-    # Simulate dry run or mock run
-    rc = main(["--repo", str(tmp_path), "--dry-run"])
-    assert rc == 0
-
-
-def test_main_flags_archive_failure(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    today = lima_today()
-    monkeypatch.setenv(ARCHIVE_REMOTE_ENV, "gdrive:bucket")
-    monkeypatch.setattr("shutil.which", lambda cmd: "/usr/bin/rclone" if cmd == "rclone" else None)
-
-    # Set up binary and lock and bronze dir
+def test_finalize_day_builds_tables_packages_and_prunes(tmp_path: Path) -> None:
     repo = tmp_path
-    binary = repo / "rust-ingestor" / "target" / "release" / "ingestor"
-    binary.parent.mkdir(parents=True)
-    binary.write_text("#!/bin/sh\nexit 0\n")
-    binary.chmod(0o755)
+    d15 = date(2026, 11, 15)
+    from tests.test_tables import _write_test_bronze
 
-    (repo / "data" / "bronze" / f"dt={today}").mkdir(parents=True)
+    _write_test_bronze(repo, d15, "metro", [{"sku_id": "1", "selling_price": 10.0}])
+    (repo / "data" / "catalog" / f"dt={d15}").mkdir(parents=True)
+    (repo / "data" / "logs" / f"dt={d15}").mkdir(parents=True)
 
-    calls: list[list[str]] = []
+    res1 = finalize_day(repo, d15)
+    assert res1["status"] == "ok"
+    assert res1["precios_rows"] > 0
+    assert res1["packages"] == []
+    assert res1["pruned"] == []
 
-    def mock_runner(argv, **kwargs):
-        calls.append(argv)
-        if len(argv) > 1 and argv[1] == "check":
-            return subprocess.CompletedProcess(argv, 1)  # fail check
-        return subprocess.CompletedProcess(argv, 0)
+    # On 2027-01-01 with new day:
+    d_jan = date(2027, 1, 1)
+    _write_test_bronze(repo, d_jan, "metro", [{"sku_id": "2", "selling_price": 20.0}])
+    res2 = finalize_day(repo, d_jan)
+    assert res2["status"] == "ok"
+    assert any("retail-intel-2026-11_2026-12" in p for p in res2["packages"])
+    assert "2026-11-15" in res2["pruned"]
 
-    rc = main(["--repo", str(repo)], runner=mock_runner)
-    assert rc == 1
-    report_file = repo / "data" / "reports" / f"daily-{today}.json"
-    assert report_file.exists()
-    report_data = json.loads(report_file.read_text(encoding="utf-8"))
-    assert "D8_ARCHIVE_FAILED" in report_data["violations"]
+
+def test_finalize_day_does_not_prune_when_tables_fail(tmp_path: Path) -> None:
+    repo = tmp_path
+    d_old = date(2026, 11, 15)
+    from tests.test_tables import _write_test_bronze
+    _write_test_bronze(repo, d_old, "metro", [{"sku_id": "1"}])
+    from scripts.tables import build_day_tables
+    build_day_tables(repo, d_old)
+
+    # Run finalize_day for today (2026-11-25) without Bronze for today:
+    today = date(2026, 11, 25)
+    res = finalize_day(repo, today)
+    assert res["status"] == "failed"
+    assert res["pruned"] == []
+    assert (repo / "data" / "bronze" / f"dt={d_old}").exists()
+
+
+def test_write_report_lists_packages(tmp_path: Path) -> None:
+    rep_dir = tmp_path / "reports"
+    pkg_dir = tmp_path / "data" / "para_drive" / "retail-intel-2026-11_2026-12"
+    pkg_dir.mkdir(parents=True)
+    (pkg_dir / "sample.txt").write_text("hello", encoding="utf-8")
+
+    tables = {
+        "status": "ok",
+        "precios_rows": 100,
+        "productos_rows": 50,
+        "packages": [str(pkg_dir)],
+        "pruned": [],
+    }
+    j_p, m_p = write_report(rep_dir, date(2026, 11, 16), {}, [], {}, tables=tables)
+    content = m_p.read_text(encoding="utf-8")
+    assert "Para subir a Drive" in content
+    assert "retail-intel-2026-11_2026-12" in content
+
+
+def test_daily_run_has_no_rclone() -> None:
+    content = Path("scripts/daily_run.py").read_text(encoding="utf-8")
+    assert "rclone" not in content
+

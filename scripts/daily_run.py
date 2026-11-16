@@ -26,8 +26,6 @@ PRICE_NULL_MAX: float = 0.05
 MIN_FREE_GIB: int = 5
 RETRY_DELAY_SECS: int = 600
 LIMA: timezone = timezone(timedelta(hours=-5))
-ARCHIVE_REMOTE_ENV: str = "RETAIL_INTEL_ARCHIVE_REMOTE"
-LOCAL_RETENTION_DAYS: int = 30
 
 
 @dataclass(frozen=True)
@@ -254,6 +252,8 @@ def summarize_day(
         distinct_by_query: dict[str, int] = {}
         distinct_products = 0
         total_rows = 0
+        oos_count = 0
+        instock_count = 0
         null_prices = 0
 
         if parquet_files:
@@ -264,7 +264,9 @@ def summarize_day(
                     SELECT 
                         COUNT(DISTINCT product_id) as dist_p,
                         COUNT(*) as cnt,
-                        COUNT(CASE WHEN selling_price IS NULL THEN 1 END) as null_p
+                        COUNT(CASE WHEN availability_status = 'out_of_stock' THEN 1 END) as oos_cnt,
+                        COUNT(CASE WHEN availability_status IS DISTINCT FROM 'out_of_stock' THEN 1 END) as instock_cnt,
+                        COUNT(CASE WHEN availability_status IS DISTINCT FROM 'out_of_stock' AND selling_price IS NULL THEN 1 END) as null_p
                     FROM read_parquet(?, hive_partitioning=false, union_by_name=true)
                     """,
                     [file_args],
@@ -272,7 +274,9 @@ def summarize_day(
                 if overall:
                     distinct_products = int(overall[0])
                     total_rows = int(overall[1])
-                    null_prices = int(overall[2])
+                    oos_count = int(overall[2])
+                    instock_count = int(overall[3])
+                    null_prices = int(overall[4])
 
                 q_rows = con.execute(
                     """
@@ -343,7 +347,8 @@ def summarize_day(
                 "collected": coll,
             }
 
-        price_null_rate = (null_prices / total_rows) if total_rows > 0 else 0.0
+        price_null_rate = (null_prices / instock_count) if instock_count > 0 else 0.0
+        out_of_stock_rate = (oos_count / total_rows) if total_rows > 0 else 0.0
 
         summary[r] = {
             "queries": queries_summary,
@@ -352,6 +357,7 @@ def summarize_day(
             "distinct_products": distinct_products,
             "total_rows": total_rows,
             "price_null_rate": price_null_rate,
+            "out_of_stock_rate": out_of_stock_rate,
             "department_checks": dept_checks,
         }
 
@@ -387,126 +393,55 @@ def find_missing_days(report_dir: Path, today: date) -> list[str]:
     return missing
 
 
-def archive_targets(repo: Path, dt: date) -> list[tuple[Path, str]]:
-    """Returns pairs of (existing local path, relative destination path) for a day."""
-    candidates = [
-        (repo / "data" / "bronze" / f"dt={dt}", f"bronze/dt={dt}"),
-        (repo / "data" / "catalog" / f"dt={dt}", f"catalog/dt={dt}"),
-        (repo / "data" / "logs" / f"dt={dt}", f"logs/dt={dt}"),
-    ]
-    return [(path, rel) for path, rel in candidates if path.exists()]
+def finalize_day(repo: Path, today: date) -> dict[str, Any]:
+    """Builds day tables, packages any closed periods, and prunes expired raw data."""
+    repo = Path(repo)
+    if str(repo) not in sys.path:
+        sys.path.insert(0, str(repo))
+    from scripts.tables import (
+        build_day_tables,
+        pending_packages,
+        package_period,
+        prune_raw,
+    )
 
+    try:
+        res = build_day_tables(repo, today)
+        precios_rows = res["precios_rows"]
+        productos_rows = res["productos_rows"]
+    except Exception as e:
+        return {
+            "status": "failed",
+            "precios_rows": 0,
+            "productos_rows": 0,
+            "packages": [],
+            "pruned": [],
+            "error": str(e),
+        }
 
-def archive_day(
-    repo: Path,
-    dt: date,
-    remote: str,
-    *,
-    runner: Callable[..., Any] = subprocess.run,
-) -> bool:
-    """Copies and verifies all targets for a day to remote using rclone."""
-    targets = archive_targets(repo, dt)
-    if not targets:
-        return False
+    packages: list[str] = []
+    try:
+        for period in pending_packages(repo, today):
+            pkg_path = package_period(repo, period)
+            packages.append(str(pkg_path))
+    except Exception:
+        pass
 
-    for local, rel in targets:
-        res_copy = runner(["rclone", "copy", str(local), f"{remote}/{rel}", "--checksum"])
-        if res_copy.returncode != 0:
-            return False
-        res_check = runner(["rclone", "check", str(local), f"{remote}/{rel}", "--one-way"])
-        if res_check.returncode != 0:
-            return False
+    pruned_dates: list[str] = []
+    try:
+        pruned = prune_raw(repo, today)
+        pruned_dates = [d.isoformat() for d in pruned]
+    except Exception:
+        pass
 
-    marker_dir = repo / "data" / "archive_state"
-    marker_dir.mkdir(parents=True, exist_ok=True)
-    marker_file = marker_dir / f"dt={dt}.json"
-    marker_data = {
-        "remote": remote,
-        "verified_at": datetime.now(timezone.utc).isoformat(),
+    return {
+        "status": "ok",
+        "precios_rows": precios_rows,
+        "productos_rows": productos_rows,
+        "packages": packages,
+        "pruned": pruned_dates,
+        "error": None,
     }
-    marker_file.write_text(json.dumps(marker_data, indent=2), encoding="utf-8")
-    return True
-
-
-def pending_archive_days(repo: Path, today: date) -> list[date]:
-    """Finds unarchived days (<= today) with local bronze data."""
-    bronze_dir = repo / "data" / "bronze"
-    if not bronze_dir.exists():
-        return []
-
-    archive_state_dir = repo / "data" / "archive_state"
-    pending: list[date] = []
-
-    for p in bronze_dir.glob("dt=*"):
-        if not p.is_dir():
-            continue
-        stem = p.name[len("dt=") :]
-        try:
-            d = date.fromisoformat(stem)
-        except ValueError:
-            continue
-
-        if d <= today:
-            marker = archive_state_dir / f"dt={d}.json"
-            if not marker.exists():
-                pending.append(d)
-
-    return sorted(pending)
-
-
-def prune_local(
-    repo: Path,
-    today: date,
-    remote: str,
-    *,
-    retention_days: int = LOCAL_RETENTION_DAYS,
-    runner: Callable[..., Any] = subprocess.run,
-) -> list[date]:
-    """Prunes local bronze, catalog and logs older than retention_days if verified in Drive."""
-    bronze_dir = repo / "data" / "bronze"
-    if not bronze_dir.exists():
-        return []
-
-    cutoff = today - timedelta(days=retention_days)
-    archive_state_dir = repo / "data" / "archive_state"
-    pruned: list[date] = []
-
-    for p in sorted(bronze_dir.glob("dt=*")):
-        if not p.is_dir():
-            continue
-        stem = p.name[len("dt=") :]
-        try:
-            d = date.fromisoformat(stem)
-        except ValueError:
-            continue
-
-        if d < cutoff:
-            marker = archive_state_dir / f"dt={d}.json"
-            if not marker.exists():
-                continue
-
-            targets = archive_targets(repo, d)
-            if not targets:
-                continue
-
-            all_ok = True
-            for local, rel in targets:
-                res_check = runner(
-                    ["rclone", "check", str(local), f"{remote}/{rel}", "--one-way"]
-                )
-                if res_check.returncode != 0:
-                    all_ok = False
-                    break
-
-            if all_ok:
-                for local, _ in targets:
-                    if local.is_dir():
-                        shutil.rmtree(local)
-                    elif local.is_file():
-                        local.unlink()
-                pruned.append(d)
-
-    return sorted(pruned)
 
 
 def evaluate_daily(
@@ -515,9 +450,9 @@ def evaluate_daily(
     step_results: dict[tuple[str, str], StepResult],
     missing_days: list[str],
     gate_violations: list[str],
-    archive: dict[str, Any] | None = None,
+    tables: dict[str, Any] | None = None,
 ) -> list[str]:
-    """Evaluates business and operational rules D0-D6."""
+    """Evaluates business and operational rules D0-D6, D7, D9."""
     violations: list[str] = []
 
     if missing_days:
@@ -574,8 +509,8 @@ def evaluate_daily(
     if gate_violations:
         violations.append("D6_GATE")
 
-    if archive and archive.get("status") == "failed":
-        violations.append("D8_ARCHIVE_FAILED")
+    if tables and tables.get("status") == "failed":
+        violations.append("D9_TABLES_FAILED")
 
     return violations
 
@@ -586,7 +521,7 @@ def write_report(
     summary: dict[str, Any],
     violations: list[str],
     step_results: dict[tuple[str, str], StepResult],
-    archive: dict[str, Any] | None = None,
+    tables: dict[str, Any] | None = None,
 ) -> tuple[Path, Path]:
     """Writes JSON and Markdown daily run reports."""
     report_dir.mkdir(parents=True, exist_ok=True)
@@ -603,16 +538,18 @@ def write_report(
         "violations": violations,
         "summary": summary,
         "step_results": serialized_steps,
-        "archive": archive or {"status": "not_configured"},
+        "tables": tables or {"status": "not_run"},
     }
     json_path.write_text(json.dumps(report_data, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
 
-    archive_status = archive.get("status", "not_configured") if archive else "not_configured"
+    tables_status = tables.get("status", "not_run") if tables else "not_run"
+    p_rows = tables.get("precios_rows", 0) if tables else 0
+    prod_rows = tables.get("productos_rows", 0) if tables else 0
     md_lines = [
         f"# Reporte Diario de Ingestión Bronze ({dt})",
         "",
         f"**Estado General:** {'CON OBSERVACIONES' if violations else 'LIMPIO'}",
-        f"**Archivo Google Drive:** `{archive_status}`",
+        f"**Tablas:** `{tables_status}` · precios {p_rows:,} filas · productos {prod_rows:,} filas",
         "",
         "## Violaciones Detectadas",
     ]
@@ -627,17 +564,32 @@ def write_report(
             "",
             "## Resumen por Retailer",
             "",
-            "| Retailer | Productos Distintos | Filas Totales | Esperado | Recolectado | Precios Nulos (%) |",
-            "| :--- | :--- | :--- | :--- | :--- | :--- |",
+            "| Retailer | Productos Distintos | Filas Totales | Esperado | Recolectado | Precios Nulos (%) | Agotados (%) |",
+            "| :--- | :--- | :--- | :--- | :--- | :--- | :--- |",
         ]
     )
     for r in RETAILERS:
         if r in summary:
             s = summary[r]
             p_null = f"{s['price_null_rate'] * 100:.2f}%"
+            oos = f"{s.get('out_of_stock_rate', 0.0) * 100:.2f}%"
             md_lines.append(
-                f"| {r} | {s['distinct_products']:,} | {s['total_rows']:,} | {s['expected']:,} | {s['collected']:,} | {p_null} |"
+                f"| {r} | {s['distinct_products']:,} | {s['total_rows']:,} | {s['expected']:,} | {s['collected']:,} | {p_null} | {oos} |"
             )
+
+    md_lines.extend(["", "## Para subir a Drive", ""])
+    packages = tables.get("packages", []) if tables else []
+    if packages:
+        for pkg_str in packages:
+            pkg_p = Path(pkg_str)
+            if pkg_p.exists():
+                sz_bytes = sum(f.stat().st_size for f in pkg_p.rglob("*") if f.is_file())
+            else:
+                sz_bytes = 0
+            sz_mb = sz_bytes / (1024 * 1024)
+            md_lines.append(f"- `{pkg_p.name}` ({sz_mb:.2f} MB)")
+    else:
+        md_lines.append("Nada pendiente.")
 
     md_path.write_text("\n".join(md_lines) + "\n", encoding="utf-8")
     return json_path, md_path
@@ -725,30 +677,10 @@ def main(
         tottus_plan=repo / "config" / "catalog" / "tottus.json",
     )
 
-    # Archive handling
-    archive_remote = os.environ.get(ARCHIVE_REMOTE_ENV)
-    rclone_bin = shutil.which("rclone")
-    archive_info: dict[str, Any]
-
-    if not archive_remote or not rclone_bin:
-        archive_info = {"status": "not_configured"}
-    else:
-        pending = pending_archive_days(repo, today)
-        archived_days: list[str] = []
-        failed_days: list[str] = []
-        for d in pending:
-            ok = archive_day(repo, d, archive_remote, runner=runner)
-            if ok:
-                archived_days.append(d.isoformat())
-            else:
-                failed_days.append(d.isoformat())
-
-        archive_status = "failed" if failed_days else "ok"
-        archive_info = {
-            "status": archive_status,
-            "days": archived_days,
-            "failed": failed_days,
-        }
+    # 5. Build tables, packages and prune raw data
+    tables = finalize_day(repo, today)
+    for pkg in tables.get("packages", []):
+        notify(f"Paquete {Path(pkg).name} listo para subir a Drive")
 
     # Find previous report
     prev_dates: list[date] = []
@@ -779,27 +711,13 @@ def main(
         step_results,
         missing_days,
         gate_violations,
-        archive=archive_info,
+        tables=tables,
     )
     write_report(
-        report_dir, today, summary, violations, step_results, archive=archive_info
+        report_dir, today, summary, violations, step_results, tables=tables
     )
 
-    if archive_remote and rclone_bin:
-        rep_copy = runner(
-            ["rclone", "copy", str(report_dir), f"{archive_remote}/reports", "--checksum"]
-        )
-        if rep_copy.returncode != 0:
-            msg = f"Failed to sync reports to {archive_remote}/reports"
-            notify(msg)
-            print(msg, file=sys.stderr)
-            return 1
-        pruned = prune_local(repo, today, archive_remote, runner=runner)
-        if pruned:
-            pruned_str = ", ".join(d.isoformat() for d in pruned)
-            print(f"Pruned local days: {pruned_str}")
-
-    # 5. Clean old seen_hashes older than 7 days
+    # 6. Clean old seen_hashes older than 7 days
     cutoff = today - timedelta(days=7)
     seen_hashes_dir = bronze_dir / "blobs" / "seen_hashes"
     if seen_hashes_dir.exists():
@@ -811,7 +729,7 @@ def main(
             except Exception:
                 pass
 
-    # 6. Exit code
+    # 7. Exit code
     if violations:
         notify(f"Daily run finished with {len(violations)} violations: {', '.join(violations)}")
         return 1
