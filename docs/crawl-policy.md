@@ -48,6 +48,8 @@ Todos los controles HTTP están centralizados en `RateLimitedHttpClient` (`rust-
 - Si dos páginas consecutivas responden con código HTTP `403` o `429`, el recolector aborta inmediatamente esa tienda por el día.
 - Marca el estado de la corrida y las consultas restantes como `"blocked"` y sale con código de salida `3`.
 - El orquestador diario (`scripts/daily_run.py`) no reintenta la tienda ni aplica plan de respaldo ante un código `3`: la deja por el día, registra la violación `D12_BLOCKED:<r>` en el reporte diario y envía una notificación de escritorio (`notify-send`).
+- Un 403/429 aislado seguido de páginas buenas no detiene la tienda. La corrida queda `partial_error` (código 2), el orquestador la reintenta una vez a los 10 minutos y el reporte marca `D2_INCOMPLETE`.
+- Un 403/429 durante el descubrimiento deja la tienda por el día (código 3), sin plan de respaldo.
 
 ---
 
@@ -58,7 +60,9 @@ En la corrida completa con alcance de supermercado y partición por tramos de pr
 - **Total peticiones ejecutadas:** **2,141 requests** más **13 reintentos**.
 - **Tiempo total de ejecución:** **~38 minutos** (incluyendo 10 minutos de espera del reintento de orquestación).
 - **Incidencias de bloqueo:** **0 respuestas 403/429**.
-- Distribución aproximada: ~150 requests de descubrimiento y sondeos VTEX, ~1,100 Plaza Vea, ~300 Metro, ~350 Wong, ~250 Tottus.
+- **Distribución medida (requests exitosas):**
+  - Descubrimiento: 132 (Plaza Vea 63, Metro 31, Wong 38).
+  - Recolección: Plaza Vea 1,069, Metro 287, Wong 393, Tottus 260.
 
 ### Referencia Histórica: Piloto E1.6 (`<= 65` requests)
 *(Histórico)* El piloto inicial de verificación del contrato Bronze v2 utilizó parámetros mínimos:
@@ -89,5 +93,5 @@ En la corrida completa con alcance de supermercado y partición por tramos de pr
 
 4. **Alcance de catálogo y prudencia de tráfico:**
    - **DECIDIDO (Fase E1.7.1 y E1.7.2):** Restringido al rubro supermercado (alimentos, bebidas, limpieza, higiene/cuidado personal y mascotas; sin bebé) a través de `config/catalog/scope.json` y `config/catalog/tottus.json`.
-   - **Tráfico medido:** La corrida completa representa **2,141 requests/día** (+13 reintentos) en ~38 minutos, dentro del rango seguro sin impacto sobre los servidores destino.
+   - **Tráfico medido:** La corrida completa representa **2,141 requests/día** (+13 reintentos) en ~38 minutos, sin respuestas 403/429 en esa corrida.
    - **Desactivación permanente de PDPs en Tottus:** Por decisión expresa del propietario, `--enrich-tottus-pdp` **nunca se utiliza en la corrida diaria**.

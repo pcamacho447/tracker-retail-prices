@@ -95,7 +95,7 @@ El reporte diario evalúa las siguientes reglas operativas y de negocio:
 | Código | Significado | Criterio de Activación | Acción Recomendada |
 | :--- | :--- | :--- | :--- |
 | `D0_MISSING_DAYS` | Días sin reporte | Existen fechas entre el último reporte y hoy sin archivo `daily-<fecha>.json`. | Verificar si el equipo estuvo apagado o el servicio inactivo. |
-| `D1_RETAILER_FAILED:<r>` | Fallo de retailer | El paso `collect` de `<r>` terminó con código de error tras el reintento. | Revisar `data/logs/dt=<fecha>/<r>-collect.log` para WAF/403/429 o cambios en API. |
+| `D1_RETAILER_FAILED:<r>` | Fallo de retailer | El paso `collect` de `<r>` terminó con código de error, tras el reintento o, si fue un bloqueo (`D12`), sin reintento. | Revisar `data/logs/dt=<fecha>/<r>-collect.log` para WAF/403/429 o cambios en API. |
 | `D2_INCOMPLETE:<r>` | Consulta incompleta | Alguna consulta terminó con `max_pages`, `query_cap`, `error` o `blocked`. | Si es `query_cap` (2,500 productos en VTEX), verificar división en tramos de precio. Si es `max_pages`, evaluar aumentar límite. |
 | `D3_LOW_COVERAGE:<r>` | Cobertura baja | `collected / total con precio < 0.98` a nivel departamento (evaluado contra `department_checks` si están presentes con `total > 0`; en su defecto, `collected / expected < 0.98` a nivel de consultas). | Verificar si el retailer ocultó categorías o si la API limitó resultados. |
 | `D4_DROP:<r>` | Caída abrupta | La cantidad de productos distintos cayó más de 15% frente al día previo. | Confirmar si hubo un evento masivo de despublicación o bloqueo parcial. (Nota: en la transición E1.7.4 puede activarse legítimamente al excluir agotados). |
