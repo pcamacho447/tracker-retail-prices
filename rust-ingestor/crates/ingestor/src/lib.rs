@@ -20,6 +20,7 @@ pub mod dedup;
 pub mod domain;
 pub mod http;
 pub mod metrics;
+pub mod price_slices;
 pub mod runner;
 pub mod storage;
 
