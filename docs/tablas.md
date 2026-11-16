@@ -15,19 +15,19 @@ El sistema extrae diariamente datos limpios del almacenamiento Bronze crudo y lo
   - `dt` (`date32`): Fecha de negocio en hora Lima (UTC-5).
   - `retailer` (`string`): Identificador de la tienda (`plazavea`, `metro`, `wong`, `tottus`).
   - `sku_id` (`string`): Código SKU único del producto en el retailer.
-  - `seller_name` (`string`): Nombre del vendedor o tienda.
+  - `seller_name` (`string`): Nombre del vendedor o tienda. En Tottus, si es nulo y pertenece a venta directa (`TOTTUS_PERU`), se normaliza a `"Tottus"`.
   - `category_path` (`string`): Ruta taxonómica observada.
-  - `list_price` (`float64`): Precio de lista regular o tachado.
+  - `list_price` (`float64`): Precio de lista regular o tachado. Igual a `selling_price` cuando no hay descuento activo en la tienda.
   - `selling_price` (`float64`): Precio de venta u oferta general.
-  - `card_price` (`float64`): Precio especial con tarjeta de fidelización (Oh!, Cencosud, CMR), si aplica.
-  - `card_program` (`string`): Nombre del programa de tarjeta (`oh`, `cencosud`, `cmr`).
+  - `card_price` (`float64`): Precio especial con tarjeta de fidelización (Oh!, Cencosud, Wong Prime, CMR), si aplica.
+  - `card_program` (`string`): Programa de tarjeta de crédito del retailer (`Oh!`, `Cencosud`, `Wong Prime`, `CMR`). Metro y Wong no publican el precio con tarjeta en las páginas de listado del catálogo, por lo que `card_price` casi siempre es nulo allí.
   - `promociones` (`list<string>`): Lista ordenada de etiquetas de promociones vigentes (e.g. `2X9.9`, `2DO A 50%`, `Tag - Metro X`).
+  - `seller_id` (`string`): Identificador del vendedor en el retailer (`1` para tienda propia en VTEX, `TOTTUS_PERU` en Tottus, o código de merchant en marketplace).
+  - `es_marketplace` (`bool`): Indicador de si el vendedor es un seller externo (`seller_id != OWN_SELLERS[retailer]`). `false` para venta directa de la tienda, `true` para sellers de marketplace, o `null` si no se dispone del identificador.
+  - `departamento` (`string`): Nombre normalizado del departamento comercial del producto (primer segmento de categoría en VTEX, o nombre mapeado en Tottus).
 
 > [!NOTE]
-> **Política de Productos Agotados (Fase E1.7.4):** Por decisión del propietario, los productos sin stock o sin oferta activa **no se recolectan** a partir de la fase E1.7.4 (se filtran en la consulta con `P:[0.01 TO 999999.99]`). Las plataformas VTEX indexan productos agotados con precio 0.00, lo cual no aporta al análisis de tendencias de precios. En consecuencia:
-> - Un SKU ausente de la tabla `precios` en una fecha determinada indica que el producto se encontraba **agotado** o **retirado** del catálogo de la tienda ese día.
-> - Si un producto recolectado llegase a presentar `selling_price` nulo por inconsistencias de catálogo, se preserva en la tabla para trazabilidad.
-> - El volumen de productos agotados declarados por cada departamento se contabiliza durante el descubrimiento diario y se informa en el reporte como **Agotados declarados**.
+> **Política de Productos Agotados:** Se excluyen de la tabla `precios` las filas cuya última observación del día tuvo estado `out_of_stock`. Las plataformas VTEX indexan productos agotados con precio 0.00, lo cual no aporta a la tendencia de precios reales. Un SKU ausente de la tabla `precios` en una fecha determinada indica que el producto se encontraba **agotado** o **retirado** del catálogo de la tienda ese día.
 
 ### 1.2. Tabla Bimestral de Productos (`productos`)
 - **Ubicación:** `data/tablas/productos/<periodo>.parquet` (e.g. `2026-11_2026-12.parquet`)
@@ -36,7 +36,7 @@ El sistema extrae diariamente datos limpios del almacenamiento Bronze crudo y lo
   - `retailer` (`string`): Identificador del retailer.
   - `sku_id` (`string`): Código SKU.
   - `product_id` (`string`): ID de producto padre o identificador de catálogo.
-  - `ean` (`string`): Código de barras EAN/GTIN-13 validado.
+  - `ean` (`string`): Código de barras EAN/código crudo declarado en el catálogo.
   - `raw_name` (`string`): Nombre del producto según el retailer.
   - `brand` (`string`): Marca.
   - `category_path` (`string`): Categoría del catálogo.
@@ -45,12 +45,20 @@ El sistema extrae diariamente datos limpios del almacenamiento Bronze crudo y lo
   - `product_url` (`string`): Enlace canonical a la página del producto.
   - `first_seen` (`date32`): Primera fecha del bimestre en la que se observó el producto.
   - `last_seen` (`date32`): Última fecha del bimestre en la que se observó el producto.
+  - `gtin` (`string`): Código GTIN normalizado a 14 dígitos con verificación de dígito verificador GS1 Módulo 10 (`null` si no tiene formato válido o falla la comprobación). Códigos internos de 3 a 7 dígitos quedan en `null`.
+  - `gtin_interno` (`bool`): `true` si el GTIN corresponde a rangos GS1 20–29 de uso interno de la cadena (`gtin[1] == '2'`), `false` para GTINs globales estándar, o `null` si `gtin` es nulo.
 
-### 1.3. Clave de Unión
-Ambas tablas se relacionan de forma unívoca a través de la clave compuesta:
-```sql
-ON precios.retailer = productos.retailer AND precios.sku_id = productos.sku_id
-```
+### 1.3. Claves de Unión, Series de Precio y Comparación entre Tiendas
+- **Dentro de la misma tienda (Precios con Productos):**
+  ```sql
+  ON precios.retailer = productos.retailer AND precios.sku_id = productos.sku_id
+  ```
+- **Series de tiempo de precio:** Se construyen identificando de manera única por `(retailer, sku_id, seller_id)`. Para estudiar únicamente la oferta de la tienda propia, filtrar `es_marketplace = false`.
+- **Comparación de productos entre tiendas:**
+  Se realiza uniendo a través de `productos.gtin` cuando no es nulo.
+  - Códigos con `gtin_interno = false` son identificadores globales estándar (GS1) comparables entre todas las tiendas que los publiquen.
+  - Códigos con `gtin_interno = true` representan prefijos de uso interno de la cadena (GS1 20–29) y únicamente son comparables entre tiendas del mismo grupo empresarial (Metro y Wong, pertenecientes a Cencosud).
+  - Tottus no publica códigos de barras en su catálogo público (`gtin` nulo).
 
 ---
 
@@ -151,23 +159,32 @@ GROUP BY 1, 2, 3
 ORDER BY semana DESC, retailer, category_path;
 ```
 
-### 4.3. Consulta Combinada con Catálogo de Productos
+### 4.3. Comparación de Precios entre Tiendas por GTIN (Barras GS1)
 ```sql
+-- Comparar precio del mismo producto entre Metro y Plaza Vea (venta directa)
+WITH prod_gtin AS (
+    SELECT retailer, sku_id, gtin, brand, raw_name
+    FROM productos
+    WHERE gtin IS NOT NULL AND gtin_interno = false
+)
 SELECT 
-    p.dt,
-    p.retailer,
-    pr.brand,
-    pr.raw_name,
-    pr.ean,
-    p.category_path,
-    p.selling_price,
-    p.card_price,
-    p.promociones
-FROM precios p
-JOIN productos pr
-    ON p.retailer = pr.retailer AND p.sku_id = pr.sku_id
-WHERE p.dt = '2026-11-15'
-  AND p.selling_price IS NOT NULL
-ORDER BY p.selling_price DESC
+    pr1.gtin,
+    pr1.brand,
+    pr1.raw_name AS nombre_metro,
+    p1.selling_price AS precio_metro,
+    p2.selling_price AS precio_plazavea,
+    ROUND(p1.selling_price - p2.selling_price, 2) AS diff_precio
+FROM precios p1
+JOIN prod_gtin pr1
+    ON p1.retailer = pr1.retailer AND p1.sku_id = pr1.sku_id
+JOIN prod_gtin pr2
+    ON pr1.gtin = pr2.gtin AND pr2.retailer = 'plazavea'
+JOIN precios p2
+    ON p2.retailer = pr2.retailer AND p2.sku_id = pr2.sku_id AND p1.dt = p2.dt
+WHERE p1.dt = '2026-11-15'
+  AND p1.retailer = 'metro'
+  AND p1.es_marketplace = false
+  AND p2.es_marketplace = false
+ORDER BY diff_precio DESC
 LIMIT 10;
 ```
