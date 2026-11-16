@@ -15,6 +15,8 @@ use crate::storage::parquet_writer::BronzeWriter;
 
 const LIMA_UTC_OFFSET_SECS: i32 = 5 * 3600;
 
+pub const BLOCK_LIMIT: usize = 2;
+
 /// Returns the Peru business date (`UTC-5` fixed, no DST) for the given UTC instant.
 pub fn business_date_lima(now: DateTime<Utc>) -> NaiveDate {
     match FixedOffset::west_opt(LIMA_UTC_OFFSET_SECS) {
@@ -80,8 +82,10 @@ pub async fn run_ingest(
     let mut total_bytes: usize = 0;
     let mut latencies_ms: Vec<f64> = Vec::new();
     let mut last_error: Option<anyhow::Error> = None;
+    let mut consecutive_blocked = 0usize;
+    let mut hit_block_limit = false;
 
-    for category in &config.categories {
+    for (cat_idx, category) in config.categories.iter().enumerate() {
         let mut offset = 0usize;
         let mut pages_completed_total = 0usize;
         let mut effective_page_size = config.page_size;
@@ -161,6 +165,7 @@ pub async fn run_ingest(
                 .await
             {
                 Ok(batch) => {
+                    consecutive_blocked = 0;
                     pages_fetched += 1;
                     pages_completed_total += 1;
                     pages_this_run += 1;
@@ -265,8 +270,14 @@ pub async fn run_ingest(
                         error = %format!("{err:#}"),
                         "Failed fetching page"
                     );
+                    if crate::http::blocking_status(&err).is_some() {
+                        consecutive_blocked += 1;
+                        cat_stop_reason = Some("blocked");
+                    } else {
+                        consecutive_blocked = 0;
+                        cat_stop_reason = Some("error");
+                    }
                     last_error = Some(err);
-                    cat_stop_reason = Some("error");
                     break;
                 }
             }
@@ -288,6 +299,29 @@ pub async fn run_ingest(
             stop_reason: stop_reason.to_string(),
             total_available: cat_total_available,
         });
+
+        if consecutive_blocked >= BLOCK_LIMIT {
+            hit_block_limit = true;
+            tracing::error!(
+                retailer = slug,
+                consecutive_blocked,
+                "Stopping retailer for the day after consecutive blocked pages"
+            );
+            for remaining_cat in &config.categories[cat_idx + 1..] {
+                categories_detail.push(CategoryOutcome {
+                    category: remaining_cat.clone(),
+                    pages_fetched: 0,
+                    products: 0,
+                    skus: 0,
+                    products_rejected: 0,
+                    products_without_skus: 0,
+                    next_offset: 0,
+                    stop_reason: "blocked".to_string(),
+                    total_available: None,
+                });
+            }
+            break;
+        }
     }
 
     if pages_fetched == 0 {
@@ -306,17 +340,22 @@ pub async fn run_ingest(
 
     let http_stats = http.stats();
     let error_msg = last_error.as_ref().map(|err| format!("{err:#}"));
-    let status =
-        if categories_detail.iter().any(|c| c.stop_reason == "error") || error_msg.is_some() {
-            "partial_error"
-        } else if categories_detail
-            .iter()
-            .any(|c| c.stop_reason == "max_pages" || c.stop_reason == "query_cap")
-        {
-            "truncated"
-        } else {
-            "success"
-        };
+    let status = if hit_block_limit {
+        "blocked"
+    } else if categories_detail
+        .iter()
+        .any(|c| c.stop_reason == "error" || c.stop_reason == "blocked")
+        || error_msg.is_some()
+    {
+        "partial_error"
+    } else if categories_detail
+        .iter()
+        .any(|c| c.stop_reason == "max_pages" || c.stop_reason == "query_cap")
+    {
+        "truncated"
+    } else {
+        "success"
+    };
 
     let metrics = RunMetrics {
         extraction_run_id,
@@ -1524,5 +1563,138 @@ mod tests {
         let metrics = run_ingest(&adapter, &http, &cfg).await.unwrap();
         assert_eq!(calls.load(Ordering::SeqCst), 1);
         assert_eq!(metrics.categories_detail[0].stop_reason, "exhausted");
+    }
+
+    fn load_persisted_metrics(dir: &TempDir, retailer: &str) -> RunMetrics {
+        let run_date = business_date_lima(Utc::now());
+        let retailer_dir = dir
+            .path()
+            .join(format!("dt={run_date}"))
+            .join(format!("retailer={retailer}"));
+        let entry = std::fs::read_dir(retailer_dir)
+            .unwrap()
+            .filter_map(Result::ok)
+            .find(|e| e.file_name().to_string_lossy().starts_with("metrics-"))
+            .expect("metrics file must exist");
+        let file = File::open(entry.path()).unwrap();
+        serde_json::from_reader(file).unwrap()
+    }
+
+    #[tokio::test]
+    async fn run_ingest_stops_retailer_after_two_consecutive_blocked_pages() {
+        let dir = TempDir::new().unwrap();
+        let prod_json = r#"[{"productId":"101","productName":"P1","items":[{"itemId":"1","sellers":[{"sellerId":"1","commertialOffer":{"Price":10.0,"AvailableQuantity":1}}]}]}]"#;
+
+        let (base_url, calls, _) = spawn_vtex_sequence_with_requests(vec![
+            (200, prod_json.to_string()),
+            (403, "forbidden".to_string()),
+            (403, "forbidden".to_string()),
+            (200, prod_json.to_string()), // Should never be requested
+        ])
+        .await;
+
+        let http = fast_http();
+        let adapter = VtexAdapter::with_base_url(VtexRetailer::PlazaVea, &base_url, http.clone());
+        let cfg = IngestConfig {
+            retailer: "plazavea".to_string(),
+            categories: vec![
+                "cat1".to_string(),
+                "cat2".to_string(),
+                "cat3".to_string(),
+                "cat4".to_string(),
+            ],
+            page_size: 20,
+            max_pages: 1,
+            output_dir: dir.path().to_path_buf(),
+            resume: false,
+            market_id: "PE".to_string(),
+            postal_code: None,
+        };
+
+        let err = run_ingest(&adapter, &http, &cfg).await.unwrap_err();
+        assert_eq!(crate::http::blocking_status(&err), Some(403));
+        assert_eq!(
+            calls.load(Ordering::SeqCst),
+            3,
+            "expected exactly 3 requests (cat4 skipped)"
+        );
+
+        let metrics = load_persisted_metrics(&dir, "plazavea");
+        assert_eq!(metrics.status, "blocked");
+        let stop_reasons: Vec<&str> = metrics
+            .categories_detail
+            .iter()
+            .map(|c| c.stop_reason.as_str())
+            .collect();
+        assert_eq!(
+            stop_reasons,
+            vec!["exhausted", "blocked", "blocked", "blocked"]
+        );
+    }
+
+    #[tokio::test]
+    async fn run_ingest_single_block_then_success_is_partial_error() {
+        let dir = TempDir::new().unwrap();
+        let prod_json = r#"[{"productId":"102","productName":"P2","items":[{"itemId":"2","sellers":[{"sellerId":"1","commertialOffer":{"Price":15.0,"AvailableQuantity":2}}]}]}]"#;
+
+        let (base_url, calls, _) = spawn_vtex_sequence_with_requests(vec![
+            (403, "forbidden".to_string()),
+            (200, prod_json.to_string()),
+        ])
+        .await;
+
+        let http = fast_http();
+        let adapter = VtexAdapter::with_base_url(VtexRetailer::PlazaVea, &base_url, http.clone());
+        let cfg = IngestConfig {
+            retailer: "plazavea".to_string(),
+            categories: vec!["cat1".to_string(), "cat2".to_string()],
+            page_size: 20,
+            max_pages: 1,
+            output_dir: dir.path().to_path_buf(),
+            resume: false,
+            market_id: "PE".to_string(),
+            postal_code: None,
+        };
+
+        let err = run_ingest(&adapter, &http, &cfg).await.unwrap_err();
+        assert_eq!(crate::http::blocking_status(&err), Some(403));
+        assert_eq!(calls.load(Ordering::SeqCst), 2);
+
+        let metrics = load_persisted_metrics(&dir, "plazavea");
+        assert_eq!(metrics.status, "partial_error");
+        let stop_reasons: Vec<&str> = metrics
+            .categories_detail
+            .iter()
+            .map(|c| c.stop_reason.as_str())
+            .collect();
+        assert_eq!(stop_reasons, vec!["blocked", "exhausted"]);
+    }
+
+    #[tokio::test]
+    async fn run_ingest_blocked_without_pages_returns_blocking_error() {
+        let dir = TempDir::new().unwrap();
+
+        let (base_url, calls, _) = spawn_vtex_sequence_with_requests(vec![
+            (403, "forbidden".to_string()),
+            (403, "forbidden".to_string()),
+        ])
+        .await;
+
+        let http = fast_http();
+        let adapter = VtexAdapter::with_base_url(VtexRetailer::PlazaVea, &base_url, http.clone());
+        let cfg = IngestConfig {
+            retailer: "plazavea".to_string(),
+            categories: vec!["cat1".to_string(), "cat2".to_string()],
+            page_size: 20,
+            max_pages: 1,
+            output_dir: dir.path().to_path_buf(),
+            resume: false,
+            market_id: "PE".to_string(),
+            postal_code: None,
+        };
+
+        let err = run_ingest(&adapter, &http, &cfg).await.unwrap_err();
+        assert_eq!(calls.load(Ordering::SeqCst), 2);
+        assert_eq!(crate::http::blocking_status(&err), Some(403));
     }
 }

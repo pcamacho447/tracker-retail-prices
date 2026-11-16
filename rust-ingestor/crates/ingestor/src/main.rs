@@ -173,10 +173,21 @@ pub fn cli_to_config(cli: &Cli) -> anyhow::Result<IngestConfig> {
 
 #[must_use]
 pub fn exit_code_for_status(status: &str) -> u8 {
-    if status == "partial_error" {
+    if status == "blocked" {
+        3
+    } else if status == "partial_error" {
         2
     } else {
         0
+    }
+}
+
+#[must_use]
+pub fn exit_code_for_error(err: &anyhow::Error, default: u8) -> u8 {
+    if ingestor::http::blocking_status(err).is_some() {
+        3
+    } else {
+        default
     }
 }
 
@@ -230,7 +241,7 @@ async fn run_cli() -> anyhow::Result<u8> {
         }
         Err(err) => {
             eprintln!("{err:#}");
-            Ok(exit_code_for_status("partial_error"))
+            Ok(exit_code_for_error(&err, 2))
         }
     }
 }
@@ -249,7 +260,7 @@ async fn main() -> std::process::ExitCode {
         Ok(code) => std::process::ExitCode::from(code),
         Err(err) => {
             eprintln!("{err:#}");
-            std::process::ExitCode::from(1)
+            std::process::ExitCode::from(exit_code_for_error(&err, 1))
         }
     }
 }
@@ -483,6 +494,27 @@ mod tests {
         assert_eq!(exit_code_for_status("partial_error"), 2);
         assert_eq!(exit_code_for_status("success"), 0);
         assert_eq!(exit_code_for_status("truncated"), 0);
+    }
+
+    #[test]
+    fn exit_code_for_status_maps_blocked_to_3() {
+        assert_eq!(exit_code_for_status("blocked"), 3);
+    }
+
+    #[test]
+    fn exit_code_for_error_uses_3_for_blocking_errors() {
+        let err_403 = anyhow::Error::new(ingestor::http::HttpStatusError {
+            url: "https://example.com".to_string(),
+            status: 403,
+            retries: None,
+            body_snippet: "forbidden".to_string(),
+        });
+        assert_eq!(exit_code_for_error(&err_403, 1), 3);
+        assert_eq!(exit_code_for_error(&err_403, 2), 3);
+
+        let err_generic = anyhow::anyhow!("some generic error");
+        assert_eq!(exit_code_for_error(&err_generic, 1), 1);
+        assert_eq!(exit_code_for_error(&err_generic, 2), 2);
     }
 
     #[test]
