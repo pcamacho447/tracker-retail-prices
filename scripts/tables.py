@@ -16,9 +16,64 @@ import pyarrow.parquet as pq
 
 RAW_RETENTION_DAYS: int = 7
 VTEX_RETAILERS: frozenset[str] = frozenset({"plazavea", "metro", "wong"})
+OWN_SELLERS: dict[str, str] = {
+    "plazavea": "1",
+    "metro": "1",
+    "wong": "1",
+    "tottus": "TOTTUS_PERU",
+}
+TOTTUS_DEPARTMENTS: dict[str, str] = {
+    "Alimentos-y-bebidas": "Alimentos y bebidas",
+    "Belleza-higiene-y-salud": "Belleza, higiene y salud",
+    "Utiles-de-aseo-y-limpieza": "Útiles de aseo y limpieza",
+    "Mascotas": "Mascotas",
+}
 
 _PERIOD_RE = re.compile(r"^(\d{4})-(\d{2})_(\d{4})-(\d{2})$")
+_TOTTUS_CAT_SLUG_RE = re.compile(r"/category/[^/]+/([^/?]+)")
 _VALID_START_MONTHS = (1, 3, 5, 7, 9, 11)
+
+
+def normalize_gtin(ean: str | None) -> str | None:
+    """Normalizes EAN/GTIN to 14 digits with GS1 mod 10 check digit verification.
+
+    Returns None if ean is empty, non-digit, >14 digits, <8 digits without leading zeros,
+    or fails GS1 Mod-10 check digit verification.
+    """
+    if ean is None:
+        return None
+    s = ean.strip()
+    if not s or not s.isdigit() or len(s) > 14:
+        return None
+    if len(s.lstrip("0")) < 8:
+        return None
+    g = s.zfill(14)
+    total = sum(int(g[i]) * (3 if i % 2 == 0 else 1) for i in range(13))
+    check = (10 - (total % 10)) % 10
+    if check != int(g[13]):
+        return None
+    return g
+
+
+def department_of(
+    retailer: str,
+    category_path: str | None,
+    query_term: str | None,
+) -> str | None:
+    """Extracts department name for VTEX or Tottus."""
+    if retailer == "tottus":
+        if not query_term:
+            return None
+        m = _TOTTUS_CAT_SLUG_RE.search(query_term)
+        if not m:
+            return None
+        slug = m.group(1)
+        return TOTTUS_DEPARTMENTS.get(slug, slug.replace("-", " "))
+    else:
+        if not category_path:
+            return None
+        parts = [p.strip() for p in category_path.split("/") if p.strip()]
+        return parts[0] if parts else None
 
 PRECIOS_SCHEMA: pa.Schema = pa.schema([
     pa.field("dt", pa.date32()),

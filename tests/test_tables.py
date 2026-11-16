@@ -13,6 +13,10 @@ from scripts.tables import (
     period_of,
     period_bounds,
     extract_promotions,
+    normalize_gtin,
+    department_of,
+    OWN_SELLERS,
+    TOTTUS_DEPARTMENTS,
     RAW_RETENTION_DAYS,
     VTEX_RETAILERS,
     PRECIOS_SCHEMA,
@@ -44,6 +48,36 @@ def test_period_of_and_bounds():
 
     with pytest.raises(ValueError):
         period_bounds("2026-11")
+
+
+def test_normalize_gtin():
+    assert normalize_gtin("7750243071970") == "07750243071970"
+    assert normalize_gtin("7750243071971") is None
+    assert normalize_gtin("75004352493") == "00075004352493"
+    assert normalize_gtin("40170725") == "00000040170725"
+    assert normalize_gtin("2001234000000") == "02001234000000"
+    assert normalize_gtin("123457") is None
+    assert normalize_gtin("") is None
+    assert normalize_gtin(None) is None
+    assert normalize_gtin("77502430719A0") is None
+    assert normalize_gtin("000007750243071970") is None
+
+
+def test_department_of():
+    assert department_of("metro", "/Abarrotes/Arroz/", "q") == "Abarrotes"
+    assert (
+        department_of(
+            "tottus",
+            "J0502050101",
+            "/tottus-pe/category/cat7040473/Alimentos-y-bebidas?sortBy=derived.price.search%2Casc",
+        )
+        == "Alimentos y bebidas"
+    )
+    assert (
+        department_of("tottus", "J01", "/tottus-pe/category/cat1/Nueva-seccion?x=1")
+        == "Nueva seccion"
+    )
+    assert department_of("wong", None, "q") is None
 
 
 def test_extract_promotions_vtex_uses_row_item_and_seller():
