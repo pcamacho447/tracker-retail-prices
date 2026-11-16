@@ -195,7 +195,7 @@ No implementes aún reglas completas de E2 ni embeddings de E3. Concéntrate en 
 
 ```
 
-## 7. Resultados de Ejecución Fase E1 (`ca80799` en `/home/balonzifer/projects/tracker_retail_prices`)
+## 7. Resultados de Ejecución Fase E1 (`ca80799` en la raíz del repo)
 
 **Estado:** COMPLETADO (`APPROVED / SHIP` por `QABenchmarkAgent`)
 
@@ -243,7 +243,7 @@ Al inspeccionar la muestra real de lácteos entre **Metro, Plaza Vea y Tottus**,
 ## 9. Prompt para Antigravity CLI (`agy`) — Fase E1.5 (Hardening Bronze & Paridad 4 Retailers)
 
 ```text
-Actúa como un Senior Data Engineer (Rust + Python/DuckDB) y orquestador técnico en `/home/balonzifer/projects/tracker_retail_prices`.
+Actúa como un Senior Data Engineer (Rust + Python/DuckDB) y orquestador técnico en la raíz del repositorio.
 Antes de avanzar a la Fase E2 (Polars/Silver), vamos a ejecutar una sesión de **Hardening de la Fase E1 (E1.5)** para cerrar brechas reales detectadas al auditar la muestra de productos entre Metro, Plaza Vea y Tottus.
 
 METODOLOGÍA, SKILLS Y AGENTES OBLIGATORIOS:
@@ -282,7 +282,7 @@ TAREAS CONCRETAS DE HARDENING (E1.5):
 ## 10. Prompt para Antigravity CLI (`agy`) — Fase E2 (Normalización Silver con Polars + DuckDB)
 
 ```
-Actúa como un Senior Data Engineer (Rust + Python/Polars/DuckDB + PostgreSQL) y orquestador técnico en `/home/balonzifer/projects/tracker_retail_prices`.
+Actúa como un Senior Data Engineer (Rust + Python/Polars/DuckDB + PostgreSQL) y orquestador técnico en la raíz del repositorio.
 Habiendo cerrado la Fase E1 (commit `ca80799`, 250 SKUs reales en `data/bronze/dt=2026-11-14/`), vamos a ejecutar la **Fase E2 (Normalización Estructural y Capa Silver)**.
 
 METODOLOGÍA, SKILLS Y AGENTES OBLIGATORIOS:

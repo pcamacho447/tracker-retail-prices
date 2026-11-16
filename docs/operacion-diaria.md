@@ -31,21 +31,30 @@ Las unidades de systemd se encuentran en `ops/systemd/`:
 - `retail-intel-daily.service`: Unidad `Type=oneshot` que invoca `scripts/daily_run.py`.
 - `retail-intel-daily.timer`: Temporizador con `OnCalendar=*-*-* 06:00:00 America/Lima` y `Persistent=true`.
 
-### Instalación
-```bash
-make install-timer
-```
-*(Copia las unidades a `~/.config/systemd/user/` y recarga systemd daemon).*
+### Pasos de Activación (a cargo del propietario)
 
-### Activación y Desactivación
+Para dejar la recolección automática programada y activa de noche:
+
 ```bash
-# Activar y programar para las 06:00 Lima:
+# 1. Instalar unidades del temporizador systemd:
+make install-timer
+
+# 2. Activar y programar para las 06:00 Lima:
 systemctl --user enable --now retail-intel-daily.timer
 
-# Verificar programación y próxima ejecución:
-systemctl --user list-timers retail-intel-daily.timer
+# 3. Habilitar permanencia de usuario para que corra sin sesión interactiva:
+loginctl enable-linger $USER
 
-# Desactivar:
+# 4. Verificar programación y próxima ejecución:
+systemctl --user list-timers retail-intel-daily.timer
+```
+
+### Comandos de Control y Desactivación
+```bash
+# Verificar estado:
+systemctl --user status retail-intel-daily.timer
+
+# Desactivar temporizador:
 systemctl --user disable --now retail-intel-daily.timer
 ```
 
@@ -79,7 +88,7 @@ tail -f data/logs/dt=$(date +%Y-%m-%d)/tottus-collect.log
 
 ---
 
-## 4. Códigos de Diagnóstico y Reglas de Calidad (`D0`–`D7`, `D9`–`D11`)
+## 4. Códigos de Diagnóstico y Reglas de Calidad (`D0`–`D7`, `D9`–`D12`)
 
 El reporte diario evalúa las siguientes reglas operativas y de negocio:
 
@@ -87,7 +96,7 @@ El reporte diario evalúa las siguientes reglas operativas y de negocio:
 | :--- | :--- | :--- | :--- |
 | `D0_MISSING_DAYS` | Días sin reporte | Existen fechas entre el último reporte y hoy sin archivo `daily-<fecha>.json`. | Verificar si el equipo estuvo apagado o el servicio inactivo. |
 | `D1_RETAILER_FAILED:<r>` | Fallo de retailer | El paso `collect` de `<r>` terminó con código de error tras el reintento. | Revisar `data/logs/dt=<fecha>/<r>-collect.log` para WAF/403/429 o cambios en API. |
-| `D2_INCOMPLETE:<r>` | Consulta incompleta | Alguna consulta terminó con `max_pages`, `query_cap` o `error`. | Si es `query_cap` (2,500 productos en VTEX), verificar división en tramos de precio. Si es `max_pages`, evaluar aumentar límite. |
+| `D2_INCOMPLETE:<r>` | Consulta incompleta | Alguna consulta terminó con `max_pages`, `query_cap`, `error` o `blocked`. | Si es `query_cap` (2,500 productos en VTEX), verificar división en tramos de precio. Si es `max_pages`, evaluar aumentar límite. |
 | `D3_LOW_COVERAGE:<r>` | Cobertura baja | `collected / total con precio < 0.98` a nivel departamento (evaluado contra `department_checks` si están presentes con `total > 0`; en su defecto, `collected / expected < 0.98` a nivel de consultas). | Verificar si el retailer ocultó categorías o si la API limitó resultados. |
 | `D4_DROP:<r>` | Caída abrupta | La cantidad de productos distintos cayó más de 15% frente al día previo. | Confirmar si hubo un evento masivo de despublicación o bloqueo parcial. (Nota: en la transición E1.7.4 puede activarse legítimamente al excluir agotados). |
 | `D5_PRICE_NULLS:<r>` | Precios nulos excesivos | Tasa de filas sin `selling_price` entre productos disponibles (`availability_status != 'out_of_stock'`) superior al 5%. | Auditar payload crudo en `scripts/inspect_bronze.py` por cambios en esquema de precios. (Los agotados se informan aparte). |
@@ -96,6 +105,7 @@ El reporte diario evalúa las siguientes reglas operativas y de negocio:
 | `D9_TABLES_FAILED` | Fallo de tablas livianas | Falló la construcción de tablas diarias (`precios` o `productos`). | Revisar errores en `scripts/daily_run.py` o archivos Parquet corruptos en Bronze. |
 | `D10_PACKAGE_FAILED` | Fallo de empaquetado bimestral | Excepción al consolidar el paquete para Drive (`package_period`). | Verificar espacio en disco o permisos en `data/para_drive/`. |
 | `D11_PRUNE_FAILED` | Fallo de poda de crudo | Excepción durante la eliminación de particiones crudas viejas (`prune_raw`). | Verificar permisos de archivo en `data/bronze/` o procesos concurrentes. |
+| `D12_BLOCKED:<r>` | Tienda bloqueada (403/429) | El recolector recibió 2 respuestas 403 o 429 consecutivas en `<r>` y abandonó la tienda por el día (código 3). | Nada que hacer el mismo día (al día siguiente se vuelve a intentar). Si el bloqueo se repite 2 días seguidos, avisar al planificador. |
 
 ---
 
@@ -132,7 +142,7 @@ A partir de la fase E1.7.3, el sistema ya no utiliza `rclone` ni almacena el JSO
    ```bash
    make historial
    ```
-   lo que genera `data/historial.duckdb` exponiendo las vistas `precios` y `productos`. Detalle completo de consultas en [tablas.md](file:///home/balonzifer/projects/tracker_retail_prices/docs/tablas.md).
+   lo que genera `data/historial.duckdb` exponiendo las vistas `precios` y `productos`. Detalle completo de consultas en [tablas.md](tablas.md).
 
 ---
 

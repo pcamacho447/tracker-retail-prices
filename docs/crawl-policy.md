@@ -1,8 +1,8 @@
 # Política de Rastreo Operativa (`docs/crawl-policy.md`)
 
-**Estado:** Vigente para piloto controlado E1.6 · **Alcance:** Ingestor Bronze (`rust-ingestor`, contrato `2.0.0`) · **Retailers cubiertos:** `plazavea`, `metro`, `wong`, `tottus`
+**Estado:** Vigente para recolección diaria E1.7 · **Alcance:** Ingestor Bronze (`rust-ingestor`, contrato `2.0.0`) · **Retailers cubiertos:** `plazavea`, `metro`, `wong`, `tottus`
 
-Este documento describe exclusivamente los controles de acceso HTTP, límites de tasa y reglas operativas verificadas en el código fuente del ingestor, junto con las decisiones de gobierno pendientes de aprobación por parte del propietario antes de habilitar corridas periódicas o de catálogo completo.
+Este documento describe exclusivamente los controles de acceso HTTP, límites de tasa y reglas operativas verificadas en el código fuente del ingestor, junto con las decisiones de gobierno aprobadas por el propietario para la recolección periódica.
 
 ---
 
@@ -12,78 +12,82 @@ El ingestor accede **únicamente a endpoints públicos de catálogo/búsqueda y 
 
 | Retailer | Adaptador | Base URL verificada | Endpoints consultados | Autenticación / Login |
 | :--- | :--- | :--- | :--- | :---: |
-| `plazavea` | `VtexAdapter` (`vtex.rs:31`) | `https://www.plazavea.com.pe` | `GET /api/catalog_system/pub/products/search/{categoria}?_from={offset}&_to={to}` (`vtex.rs:633-636`) | No |
-| `metro` | `VtexAdapter` (`vtex.rs:32`) | `https://www.metro.pe` | `GET /api/catalog_system/pub/products/search/{categoria}?_from={offset}&_to={to}` (`vtex.rs:633-636`) | No |
-| `wong` | `VtexAdapter` (`vtex.rs:33`) | `https://www.wong.pe` | `GET /api/catalog_system/pub/products/search/{categoria}?_from={offset}&_to={to}` (`vtex.rs:633-636`) | No |
-| `tottus` | `FalabellaListingAdapter` (`falabella.rs:19`) | `https://tottus.falabella.com.pe` | Listado HTML/SSR `GET /tottus-pe/search?Ntt={termino}&page={page}` (o `GET {ruta}?page={page}` si inicia con `/`, `falabella.rs:820-829`) + PDP pública `GET {product_url}` solo cuando `--enrich-tottus-pdp` está activo (`falabella.rs:864-875`) | No |
+| `plazavea` | `VtexAdapter` | `https://www.plazavea.com.pe` | Árbol: `GET /api/catalog_system/pub/category/tree/3`<br>Búsqueda: `GET /api/catalog_system/pub/products/search?fq=C:/{depto}/&fq=P:[a TO b]&_from={offset}&_to={to}` | No |
+| `metro` | `VtexAdapter` | `https://www.metro.pe` | Árbol: `GET /api/catalog_system/pub/category/tree/3`<br>Búsqueda: `GET /api/catalog_system/pub/products/search?fq=C:/{depto}/&fq=P:[a TO b]&_from={offset}&_to={to}` | No |
+| `wong` | `VtexAdapter` | `https://www.wong.pe` | Árbol: `GET /api/catalog_system/pub/category/tree/3`<br>Búsqueda: `GET /api/catalog_system/pub/products/search?fq=C:/{depto}/&fq=P:[a TO b]&_from={offset}&_to={to}` | No |
+| `tottus` | `FalabellaListingAdapter` | `https://tottus.falabella.com.pe` | Listado por categorías: `GET /tottus-pe/category/{cat}/{nombre}?sortBy=derived.price.search%2C{asc\|desc}&page={page}` (o búsqueda libre `GET /tottus-pe/search?Ntt={termino}&page={page}`) + PDP pública `GET {product_url}` solo si `--enrich-tottus-pdp` está activo | No |
 
 ### Reglas de extracción asociadas al tráfico
 
-- **Tamaño de página VTEX:** `VtexAdapter::build_page_url` y `fetch_page` acotan `page_size` con `page_size.clamp(1, 50)` (`vtex.rs:623, 650`).
-- **Enriquecimiento PDP en Tottus (`--enrich-tottus-pdp`):** Desactivado por defecto en la CLI (`main.rs:69-70`). Cuando se habilita, solo consulta la PDP de SKUs cuyo `ean` en el listado es `None` y que no poseen entrada previa en la caché (`state/tottus_ean_cache.json` por defecto, `main.rs:72-73`) con `pdp_checked == true` y `source == "tottus_pdp_ssr"` (`falabella.rs:214-224`).
-- **Contexto geográfico (`--postal-code`):** Ningún adaptador implementa aún contexto geográfico real (`RetailerAdapter::applies_geo_context()` retorna `false` en `adapter.rs:83-85`). Por diseño (`runner.rs:53-65`), `--postal-code` no modifica las peticiones HTTP enviadas a los retailers y se registra `NULL` en Bronze, trazando el valor solicitado únicamente en `metrics-*.json`.
+- **Tamaño de página VTEX:** `VtexAdapter::build_page_url` y `fetch_page` acotan `page_size` con `page_size.clamp(1, 50)`.
+- **Enriquecimiento PDP en Tottus (`--enrich-tottus-pdp`):** Desactivado por defecto en la CLI y prohibido en la corrida diaria. Cuando se habilita manualmente, solo consulta la PDP de SKUs cuyo `ean` en el listado es `None` y que no poseen entrada previa en la caché (`state/tottus_ean_cache.json`) con `pdp_checked == true` y `source == "tottus_pdp_ssr"`.
+- **Contexto geográfico (`--postal-code`):** Ningún adaptador implementa aún contexto geográfico real (`RetailerAdapter::applies_geo_context()` retorna `false`). Por diseño, `--postal-code` no modifica las peticiones HTTP enviadas a los retailers y se registra `NULL` en Bronze, trazando el valor solicitado únicamente en `metrics-*.json`.
 
 ---
 
-## 2. Límites de Tasa, Reintentos y Tiempos de Espera
+## 2. Límites de Tasa, Reintentos, User-Agent y Freno ante Bloqueos
 
 Todos los controles HTTP están centralizados en `RateLimitedHttpClient` (`rust-ingestor/crates/ingestor/src/http.rs`):
 
-| Parámetro | Valor implementado | Referencia exacta en código |
+| Parámetro | Valor implementado | Detalle |
 | :--- | :--- | :--- |
-| **Tasa máxima de peticiones** | **`2 req/s`** (`NonZeroU32::new(2)`) | `http.rs:39, 71` |
-| **Ráfaga permitida (burst)** | **`1`** (`allow_burst(NonZeroU32::new(1))`) | `http.rs:72` |
-| **Concurrencia HTTP** | Secuencial por corrida CLI (`Arc<RateLimitedHttpClient>` único compartido entre listado y PDPs, `await` por petición sobre `limiter.until_ready()`) | `main.rs:150`, `http.rs:87`, `falabella.rs:869-870` |
-| **Timeout por petición** | **`20 s`** (`Duration::from_secs(20)`) | `http.rs:42, 65` |
-| **Reintentos máximos** | **`3` reintentos** (hasta 4 intentos totales por URL) | `http.rs:40, 86` |
-| **Política de backoff** | Exponencial **`500 ms * 2^attempt`** (`500 ms`, `1000 ms`, `2000 ms`) | `http.rs:41, 178-190` |
-| **Códigos HTTP exitosos** | Cualquier `2xx` (`resp.status().is_success()`, incluyendo `200` y `206 Partial Content` de VTEX) | `http.rs:93` |
-| **Condiciones reintentables** | HTTP `429`, HTTP `5xx` (`500..=599`), errores de transporte y errores de lectura del cuerpo | `http.rs:111-145, 160-171` |
-| **Condiciones NO reintentables** | Otros códigos `4xx` (p. ej. `403`, `404`), que abortan inmediatamente sin reintento | `http.rs:146-158` |
-| **Cabeceras por defecto** | `Accept: application/json, text/html, application/xhtml+xml;q=0.9, */*;q=0.8`; `Accept-Language: es-PE,es;q=0.9,en;q=0.8` | `http.rs:53-62` |
-| **User-Agent actual** | `Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36` | `http.rs:66` |
+| **Tasa máxima de peticiones** | **`2 req/s`** | Máximo 2 peticiones por segundo hacia un mismo dominio |
+| **Ráfaga permitida (burst)** | **`1`** | Sin acumulación de ráfagas |
+| **Concurrencia HTTP** | Secuencial por corrida CLI | Instancia única compartida entre listado y PDPs, espera asíncrona sobre limitador |
+| **Timeout por petición** | **`20 s`** | Timeout de conexión y lectura |
+| **Reintentos máximos** | **`3` reintentos** | Hasta 4 intentos totales por URL en errores transitorios |
+| **Política de backoff** | Exponencial **`500 ms * 2^attempt`** | Intervalos: `500 ms`, `1000 ms`, `2000 ms` |
+| **Códigos HTTP exitosos** | Cualquier `2xx` | Incluye `200 OK` y `206 Partial Content` (VTEX) |
+| **Condiciones reintentables** | HTTP `429`, HTTP `5xx` (`500..=599`), errores de transporte y lectura | Espera y reintenta; respeta cabecera `Retry-After` si viene en 429 |
+| **Condiciones NO reintentables** | Otros códigos `4xx` (p. ej. `403`, `404`) | Abortan inmediatamente la petición sin reintento local |
+| **Cabeceras por defecto** | `Accept: application/json, text/html, application/xhtml+xml;q=0.9, */*;q=0.8`; `Accept-Language: es-PE,es;q=0.9,en;q=0.8` | Cabeceras estándar de contenido y localización |
+| **User-Agent identificado** | `retail-intel-pe/<versión> (proyecto personal no comercial; +https://github.com/pcamacho447/retail-intel-pe)` | Identifica el proyecto y su repositorio público de forma transparente |
 
-### Manejo de errores durante una corrida
+### Freno ante Bloqueos (2 consecutivas con 403/429)
 
-- Si falla `fetch_page` (catálogo/listado), el bucle de esa categoría se detiene con `stop_reason = "error"` (`runner.rs:189-200`), persiste las páginas previas válidas y finaliza el manifiesto con `status = "partial_error"` si hubo otras páginas previas exitosas (`runner.rs:237-239`), o retorna el error directamente si `pages_fetched == 0` (`runner.rs:221-226`).
-- Si falla una PDP individual de Tottus bajo `--enrich-tottus-pdp`, el adaptador registra una advertencia (`tracing::warn!`) y continúa el lote de listado (`falabella.rs:876-884`).
-- **Regla operativa ante bloqueos en piloto:** ante cualquier HTTP `403`, HTTP `429` o error HTTP repetido en pruebas manuales o piloto, la ejecución debe detenerse de inmediato sin modificar flags ni forzar reintentos adicionales.
+- Si dos páginas consecutivas responden con código HTTP `403` o `429`, el recolector aborta inmediatamente esa tienda por el día.
+- Marca el estado de la corrida y las consultas restantes como `"blocked"` y sale con código de salida `3`.
+- El orquestador diario (`scripts/daily_run.py`) no reintenta la tienda ni aplica plan de respaldo ante un código `3`: la deja por el día, registra la violación `D12_BLOCKED:<r>` en el reporte diario y envía una notificación de escritorio (`notify-send`).
 
 ---
 
-## 3. Presupuesto de Peticiones del Piloto E1.6 (`<= 65` requests)
+## 3. Presupuesto de Peticiones: Medición Diaria vs. Piloto Histórico
 
-Para validar el contrato Bronze v2 sin generar carga indebida sobre los sitios destino, el piloto E1.6 está estrictamente acotado a **un máximo total de `65` requests HTTP** distribuidos exactamente en las 4 ejecuciones siguientes:
+### Presupuesto Diario Medido (Fase E1.7, 15-nov-2026)
+En la corrida completa con alcance de supermercado y partición por tramos de precio:
+- **Total peticiones ejecutadas:** **2,141 requests** más **13 reintentos**.
+- **Tiempo total de ejecución:** **~38 minutos** (incluyendo 10 minutos de espera del reintento de orquestación).
+- **Incidencias de bloqueo:** **0 respuestas 403/429**.
+- Distribución aproximada: ~150 requests de descubrimiento y sondeos VTEX, ~1,100 Plaza Vea, ~300 Metro, ~350 Wong, ~250 Tottus.
+
+### Referencia Histórica: Piloto E1.6 (`<= 65` requests)
+*(Histórico)* El piloto inicial de verificación del contrato Bronze v2 utilizó parámetros mínimos:
 
 | Retailer | Comando piloto (parámetros) | Páginas máximas | Presupuesto máximo de requests |
 | :--- | :--- | :---: | :--- |
 | `plazavea` | `--categories lacteos,abarrotes --page-size 20 --max-pages 2` | 4 | `4` (listado VTEX) |
 | `metro` | `--categories lacteos,abarrotes,televisor --page-size 20 --max-pages 2` | 6 | `6` (listado VTEX) |
 | `wong` | `--categories lacteos,abarrotes,televisor --page-size 20 --max-pages 2` | 6 | `6` (listado VTEX) |
-| `tottus` | `--categories leche --max-pages 1 --enrich-tottus-pdp` | 1 | `1` listado + hasta `48` PDPs (solo SKUs sin EAN en listado ni entrada `tottus_pdp_ssr` previa en `state/tottus_ean_cache.json`) = hasta `49` |
-| **TOTAL PILOTO** | **4 corridas** | **17 páginas** | **`<= 65` requests HTTP totales** (`16` VTEX + `<= 49` Tottus) |
-
-*(Nota: fuera de estos parámetros acotados, los valores por defecto en `main.rs:50-54` son `--page-size 20` y `--max-pages 2`.)*
+| `tottus` | `--categories leche --max-pages 1 --enrich-tottus-pdp` | 1 | `1` listado + hasta `48` PDPs = hasta `49` |
+| **TOTAL PILOTO** | **4 corridas** | **17 páginas** | **`<= 65` requests HTTP totales** |
 
 ---
 
-## 4. Decisiones pendientes del propietario
-
-Las siguientes definiciones son de carácter legal, comercial y de gobierno operativo. **No deben ser decididas ni modificadas unilateralmente por agentes técnicos** y quedan pendientes de resolución por el propietario antes de habilitar corridas periódicas (día 2 o posteriores) o escalar la cobertura:
+## 4. Decisiones del propietario y Gobernanza
 
 1. **Identificación del `User-Agent`:**
-   - **Situación actual:** `rust-ingestor/crates/ingestor/src/http.rs:66` envía un `User-Agent` estándar de navegador Chrome (`Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36`). En esta tarea (E1.6) no se modifica dicho valor ni los límites de tasa.
-   - **Decisión requerida:** definir si se conserva el UA actual o si el ingestor debe identificarse explícitamente con un `User-Agent` propio del proyecto y canal de contacto técnico, evaluando el equilibrio entre transparencia operativa y posibles bloqueos WAF.
+   - **DECIDIDO (15-nov-2026):** Se implementó el User-Agent identificado del proyecto con enlace al repositorio público y sin correo electrónico:
+     `retail-intel-pe/<versión> (proyecto personal no comercial; +https://github.com/pcamacho447/retail-intel-pe)`.
 
 2. **Revisión de Términos de Servicio (ToS) y `robots.txt` por retailer:**
-   - **Situación actual:** no se ha realizado revisión legal de los Términos de Servicio ni análisis formal de directivas `robots.txt` para `www.plazavea.com.pe`, `www.metro.pe`, `www.wong.pe` y `tottus.falabella.com.pe`.
-   - **Decisión requerida:** revisar y aprobar el marco de cumplimiento por cada dominio antes de autorizar cualquier recolección recurrente o ampliación de categorías/páginas.
+   - `robots.txt` revisado en E1.7: ninguna de las rutas consultadas (`/api/catalog_system/...`, `/tottus-pe/category/...`) está prohibida por directivas de exclusión de robots (ver detalle en `docs/catalog-discovery.md`).
+   - **Términos y condiciones de cada tienda: pendiente de lectura por el propietario.**
+   - *Registro de lectura y conformidad del propietario:* ____________________ (Fecha y notas).
 
 3. **Ventanas horarias y cadencia de ejecución:**
-   - **Estado:** **DECIDIDO (Fase E1.7)**. Se estableció una cadencia de 1 corrida al día a las 06:00 America/Lima (`UTC-5`) coordinada por `scripts/daily_run.py` y programada con systemd user timer (`retail-intel-daily.timer`), con reintentos únicos tras 10 minutos y límite estricto de 2 req/s.
-   - **Supervisión:** documentada en `docs/operacion-diaria.md`.
+   - **DECIDIDO (Fase E1.7):** Cadencia estricta de 1 corrida al día a las 06:00 America/Lima (`UTC-5`) coordinada por `scripts/daily_run.py` y programada con systemd user timer (`retail-intel-daily.timer`), con reintentos únicos tras 10 minutos y límite estricto de 2 req/s. Supervisión en `docs/operacion-diaria.md`.
 
 4. **Alcance de catálogo y prudencia de tráfico:**
-   - **Estado:** **DECIDIDO (Fase E1.7.1)**. Como medida fundamental de prudencia y respeto a la infraestructura de los retailers, el propietario restringió la recolección al rubro supermercado (alimentos, bebidas, limpieza y, desde el 15-nov-2026, higiene/cuidado personal y mascotas; sin bebé) a través de `config/catalog/scope.json` y `config/catalog/tottus.json`.
-   - **Impacto en tráfico:** Reduce el catálogo de 781k a ~117k productos y el presupuesto de peticiones diario estimado de ~16,000 a **~3,700 requests/día** en total para los 4 retailers (~30–40 minutos a 2 req/s). Estimación; la primera corrida completa da la cifra real.
-   - **Desactivación de PDPs en Tottus:** Por decisión expresa del propietario, `--enrich-tottus-pdp` **nunca se utiliza en la corrida diaria**, eliminando decenas de miles de peticiones individuales adicionales a páginas de producto.
+   - **DECIDIDO (Fase E1.7.1 y E1.7.2):** Restringido al rubro supermercado (alimentos, bebidas, limpieza, higiene/cuidado personal y mascotas; sin bebé) a través de `config/catalog/scope.json` y `config/catalog/tottus.json`.
+   - **Tráfico medido:** La corrida completa representa **2,141 requests/día** (+13 reintentos) en ~38 minutos, dentro del rango seguro sin impacto sobre los servidores destino.
+   - **Desactivación permanente de PDPs en Tottus:** Por decisión expresa del propietario, `--enrich-tottus-pdp` **nunca se utiliza en la corrida diaria**.

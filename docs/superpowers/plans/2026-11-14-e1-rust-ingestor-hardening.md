@@ -205,7 +205,7 @@
     - `cd rust-ingestor && cargo fmt --check`
     - `cd rust-ingestor && cargo clippy --all-targets -- -W clippy::pedantic -D warnings`
     - `cd rust-ingestor && cargo test`
-    - `/home/balonzifer/projects/tracker_retail_prices/.venv/bin/pytest -v`
+    - `.venv/bin/pytest -v`
   - Expected: 0 formatting diffs, 0 clippy pedantic warnings, 100% tests passing.
 
 ---
