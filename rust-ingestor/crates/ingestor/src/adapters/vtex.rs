@@ -652,10 +652,22 @@ impl RetailerAdapter for VtexAdapter {
         let trimmed = category_or_query.trim();
         if trimmed.starts_with("C:/") {
             let to = (offset + effective_size - 1).min(VTEX_MAX_RESULTS_PER_QUERY - 1);
-            format!(
-                "{}/api/catalog_system/pub/products/search?fq={}&_from={}&_to={}",
-                self.base_url, trimmed, offset, to
-            )
+            if let Some((cat, range)) = crate::price_slices::parse_slice_query(trimmed) {
+                let p_encoded = format!(
+                    "P:%5B{}%20TO%20{}%5D",
+                    crate::price_slices::format_cents(range.lo_cents),
+                    crate::price_slices::format_cents(range.hi_cents)
+                );
+                format!(
+                    "{}/api/catalog_system/pub/products/search?fq={}&fq={}&_from={}&_to={}",
+                    self.base_url, cat, p_encoded, offset, to
+                )
+            } else {
+                format!(
+                    "{}/api/catalog_system/pub/products/search?fq={}&_from={}&_to={}",
+                    self.base_url, trimmed, offset, to
+                )
+            }
         } else {
             let to = offset + effective_size - 1;
             let trimmed_path = trimmed.trim_matches('/');
@@ -739,6 +751,23 @@ mod tests {
             url,
             "https://www.plazavea.com.pe/api/catalog_system/pub/products/search?fq=C:/1000041/1000049/&_from=0&_to=49"
         );
+    }
+
+    #[test]
+    fn vtex_builds_price_slice_url_with_encoded_range() {
+        let adapter = VtexAdapter::new(VtexRetailer::PlazaVea, test_http());
+        assert_eq!(
+            adapter.build_page_url("C:/620/ P:[0.01 TO 25.40]", 0, 50),
+            "https://www.plazavea.com.pe/api/catalog_system/pub/products/search?fq=C:/620/&fq=P:%5B0.01%20TO%2025.40%5D&_from=0&_to=49"
+        );
+    }
+
+    #[test]
+    fn vtex_price_slice_url_never_requests_past_2499() {
+        let adapter = VtexAdapter::new(VtexRetailer::Metro, test_http());
+        assert!(adapter
+            .build_page_url("C:/2200/ P:[0.01 TO 999999.99]", 2450, 50)
+            .ends_with("&_from=2450&_to=2499"));
     }
 
     #[test]

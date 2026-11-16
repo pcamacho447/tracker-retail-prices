@@ -432,6 +432,7 @@ mod tests {
                 label: "Lácteos".to_string(),
             }],
             checks: vec![],
+            discovery_requests: None,
         };
         ingestor::catalog::write_catalog_plan(&plan_path, &plan).unwrap();
 

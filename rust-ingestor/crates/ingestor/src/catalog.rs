@@ -21,6 +21,8 @@ pub struct CatalogCheck {
     pub query: String,
     pub label: String,
     pub total: Option<u64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub total_all: Option<u64>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -31,6 +33,8 @@ pub struct CatalogPlan {
     pub queries: Vec<CatalogQuery>,
     #[serde(default)]
     pub checks: Vec<CatalogCheck>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub discovery_requests: Option<u64>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -138,6 +142,17 @@ pub fn is_vtex_category_filter(s: &str) -> bool {
     true
 }
 
+#[must_use]
+pub fn is_vtex_plan_query(s: &str) -> bool {
+    if is_vtex_category_filter(s) {
+        return true;
+    }
+    if let Some((cat, _)) = crate::price_slices::parse_slice_query(s) {
+        return is_vtex_category_filter(cat);
+    }
+    false
+}
+
 pub fn vtex_leaf_queries(tree: &serde_json::Value) -> anyhow::Result<Vec<CatalogQuery>> {
     let arr = tree
         .as_array()
@@ -214,6 +229,7 @@ pub fn vtex_department_checks(tree: &serde_json::Value) -> Vec<CatalogCheck> {
                 query: format!("C:/{id}/"),
                 label: name.to_string(),
                 total: None,
+                total_all: None,
             });
         }
     }
@@ -243,9 +259,9 @@ pub fn load_catalog_plan(path: &Path, expected_retailer: &str) -> anyhow::Result
         if !seen.insert(&q.query) {
             bail!("duplicate query in catalog plan: '{}'", q.query);
         }
-        if is_vtex && !is_vtex_category_filter(&q.query) {
+        if is_vtex && !is_vtex_plan_query(&q.query) {
             bail!(
-                "query '{}' is not a valid VTEX category filter (must match C:/<digits>/.../)",
+                "query '{}' is not a valid VTEX category filter or price slice query (must match C:/<digits>/.../ or C:/<digits>/.../ P:[lo TO hi])",
                 q.query
             );
         }
@@ -304,6 +320,7 @@ pub async fn discover_vtex(
         source,
         queries,
         checks,
+        discovery_requests: None,
     })
 }
 
@@ -368,11 +385,13 @@ mod tests {
                     query: "C:/1/".to_string(),
                     label: "Lácteos".to_string(),
                     total: None,
+                    total_all: None,
                 },
                 CatalogCheck {
                     query: "C:/2/".to_string(),
                     label: "Abarrotes".to_string(),
                     total: None,
+                    total_all: None,
                 },
             ]
         );
@@ -403,6 +422,7 @@ mod tests {
                 label: "Lácteos".to_string(),
             }],
             checks: vec![],
+            discovery_requests: None,
         };
 
         // Roundtrip test
@@ -435,6 +455,52 @@ mod tests {
             label: "Lácteos".to_string(),
         }];
         write_catalog_plan(&path, &invalid_vtex).unwrap();
+        assert!(load_catalog_plan(&path, "plazavea").is_err());
+    }
+
+    #[test]
+    fn load_catalog_plan_accepts_price_slices_and_leaf_plans() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("plan.json");
+
+        let valid_plan = CatalogPlan {
+            retailer: "plazavea".to_string(),
+            generated_at: Utc::now(),
+            source: "vtex-price-slices-v1".to_string(),
+            queries: vec![
+                CatalogQuery {
+                    query: "C:/620/ P:[0.01 TO 25.40]".to_string(),
+                    label: "Abarrotes · S/ 0.01 a 25.40".to_string(),
+                },
+                CatalogQuery {
+                    query: "C:/1/10/".to_string(),
+                    label: "Lácteos".to_string(),
+                },
+            ],
+            checks: vec![],
+            discovery_requests: None,
+        };
+
+        write_catalog_plan(&path, &valid_plan).unwrap();
+        let reloaded = load_catalog_plan(&path, "plazavea").unwrap();
+        assert_eq!(valid_plan, reloaded);
+
+        // Malformed decimal fails
+        let mut malformed_decimal = valid_plan.clone();
+        malformed_decimal.queries = vec![CatalogQuery {
+            query: "C:/620/ P:[1 TO 2]".to_string(),
+            label: "Malformed".to_string(),
+        }];
+        write_catalog_plan(&path, &malformed_decimal).unwrap();
+        assert!(load_catalog_plan(&path, "plazavea").is_err());
+
+        // Non-VTEX category fails
+        let mut invalid_cat = valid_plan;
+        invalid_cat.queries = vec![CatalogQuery {
+            query: "lacteos P:[0.01 TO 1.00]".to_string(),
+            label: "Invalid Cat".to_string(),
+        }];
+        write_catalog_plan(&path, &invalid_cat).unwrap();
         assert!(load_catalog_plan(&path, "plazavea").is_err());
     }
 
@@ -547,11 +613,13 @@ mod tests {
                 query: "C:/2/".to_string(),
                 label: "C1".to_string(),
                 total: None,
+                total_all: None,
             },
             CatalogCheck {
                 query: "C:/210/".to_string(),
                 label: "C2".to_string(),
                 total: None,
+                total_all: None,
             },
         ];
         let scope = vec![ScopeDepartment {
@@ -573,6 +641,7 @@ mod tests {
             query: "C:/1/".to_string(),
             label: "Lácteos".to_string(),
             total: None,
+            total_all: None,
         }];
         let scope = vec![ScopeDepartment {
             query: "C:/9/".to_string(),
