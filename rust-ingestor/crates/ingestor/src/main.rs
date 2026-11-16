@@ -212,9 +212,11 @@ async fn run_cli() -> anyhow::Result<u8> {
         let queries_count = plan.queries.len();
         let checks_count = plan.checks.len();
         let checks_with_total = plan.checks.iter().filter(|c| c.total.is_some()).count();
-        let requests_ok = 1 + checks_with_total;
+        let requests_ok = plan
+            .discovery_requests
+            .unwrap_or(1 + checks_with_total as u64);
         println!(
-            "queries={queries_count} checks={checks_count} checks_with_total={checks_with_total} requests_ok={requests_ok}"
+            "queries={queries_count} slices={queries_count} checks={checks_count} checks_with_total={checks_with_total} requests_ok={requests_ok}"
         );
         return Ok(0);
     }

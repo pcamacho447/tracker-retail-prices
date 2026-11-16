@@ -2230,8 +2230,8 @@ mod tests {
     fn extractor_version_embeds_crate_version_and_git_state() {
         let adapter = FalabellaListingAdapter::new_tottus(test_http());
         let v = adapter.extractor_version();
-        assert_eq!(env!("CARGO_PKG_VERSION"), "1.3.0");
-        assert!(v.starts_with("falabella-listing-v1.3.0+"));
+        assert_eq!(env!("CARGO_PKG_VERSION"), "1.4.0");
+        assert!(v.starts_with("falabella-listing-v1.4.0+"));
         let sha = v.rsplit('+').next().unwrap();
         let base = sha.strip_suffix("-dirty").unwrap_or(sha);
         assert!(

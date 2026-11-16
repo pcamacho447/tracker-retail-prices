@@ -1,7 +1,7 @@
 use std::collections::HashSet;
 use std::path::Path;
 
-use anyhow::{bail, Context};
+use anyhow::{anyhow, bail, Context};
 use chrono::{DateTime, Utc};
 use serde::{Deserialize, Serialize};
 use uuid::Uuid;
@@ -9,6 +9,9 @@ use uuid::Uuid;
 use crate::adapter::{FetchContext, RetailerAdapter};
 use crate::adapters::vtex::VtexAdapter;
 use crate::http::RateLimitedHttpClient;
+use crate::price_slices::{
+    format_cents, slice_query, split_by_price, PriceRange, MAX_COUNT_PROBES_PER_RETAILER,
+};
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct CatalogQuery {
@@ -276,6 +279,13 @@ pub fn write_catalog_plan(path: &Path, plan: &CatalogPlan) -> anyhow::Result<()>
     Ok(())
 }
 
+async fn vtex_count(adapter: &VtexAdapter, query: &str, ctx: &FetchContext) -> anyhow::Result<u64> {
+    let batch = adapter.fetch_page(query, 0, 1, ctx).await?;
+    batch
+        .total_available
+        .ok_or_else(|| anyhow!("VTEX count without resources header for {query}"))
+}
+
 pub async fn discover_vtex(
     adapter: &VtexAdapter,
     http: &RateLimitedHttpClient,
@@ -287,32 +297,51 @@ pub async fn discover_vtex(
     let tree: serde_json::Value = serde_json::from_str(&resp.body)
         .with_context(|| format!("failed to parse VTEX category tree JSON from {tree_url}"))?;
 
-    let raw_queries = vtex_leaf_queries(&tree)?;
     let raw_checks = vtex_department_checks(&tree);
 
-    let (queries, mut checks, source) = match scope {
+    let (mut checks, source) = match scope {
         Some(sc) => {
-            let (q, c) = apply_scope(raw_queries, raw_checks, sc)?;
-            (q, c, format!("vtex-category-tree-v{levels}+scope"))
+            let (_, c) = apply_scope(Vec::new(), raw_checks, sc)?;
+            (c, "vtex-price-slices-v1+scope".to_string())
         }
-        None => (
-            raw_queries,
-            raw_checks,
-            format!("vtex-category-tree-v{levels}"),
-        ),
+        None => (raw_checks, "vtex-price-slices-v1".to_string()),
     };
 
     let ctx = FetchContext::for_run(Uuid::new_v4(), "PE", None);
+    let mut probes_left = MAX_COUNT_PROBES_PER_RETAILER;
+    let mut queries = Vec::new();
+
     for check in &mut checks {
-        match adapter.fetch_page(&check.query, 0, 1, &ctx).await {
-            Ok(batch) => {
-                check.total = batch.total_available;
-            }
-            Err(e) => {
-                tracing::warn!(query = %check.query, error = %e, "Failed to fetch department check total");
-            }
+        let total_all = vtex_count(adapter, &check.query, &ctx).await?;
+        let priced_query = slice_query(&check.query, PriceRange::PRICED);
+        let total = vtex_count(adapter, &priced_query, &ctx).await?;
+        check.total_all = Some(total_all);
+        check.total = Some(total);
+
+        let slices = split_by_price(
+            total,
+            |range| {
+                let q = slice_query(&check.query, range);
+                let ctx_clone = ctx.clone();
+                async move { vtex_count(adapter, &q, &ctx_clone).await }
+            },
+            &mut probes_left,
+        )
+        .await?;
+
+        for slice in slices {
+            let q = slice_query(&check.query, slice.range);
+            let lo_fmt = format_cents(slice.range.lo_cents);
+            let hi_fmt = format_cents(slice.range.hi_cents);
+            queries.push(CatalogQuery {
+                query: q,
+                label: format!("{} · S/ {} a {}", check.label, lo_fmt, hi_fmt),
+            });
         }
     }
+
+    let probes_used = (MAX_COUNT_PROBES_PER_RETAILER - probes_left) as u64;
+    let discovery_requests = Some(1 + 2 * (checks.len() as u64) + probes_used);
 
     Ok(CatalogPlan {
         retailer: adapter.retailer_slug().to_string(),
@@ -320,7 +349,7 @@ pub async fn discover_vtex(
         source,
         queries,
         checks,
-        discovery_requests: None,
+        discovery_requests,
     })
 }
 
@@ -505,26 +534,39 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn discover_vtex_writes_leaf_queries_and_department_totals() {
-        let tree_body = serde_json::to_string(&fixture_tree()).unwrap();
+    async fn discover_vtex_splits_departments_by_price_and_records_priced_totals() {
+        let tree_body = serde_json::json!([
+            {"id": 1, "name": "Lácteos", "hasChildren": false, "children": []}
+        ])
+        .to_string();
         let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
         let addr = listener.local_addr().unwrap();
 
+        let paths = Arc::new(tokio::sync::Mutex::new(Vec::new()));
+        let paths_clone = paths.clone();
+        let req_count = Arc::new(std::sync::atomic::AtomicUsize::new(0));
+        let rc_clone = req_count.clone();
+
         tokio::spawn(async move {
-            let mut req_count = 0;
             loop {
                 let Ok((mut socket, _)) = listener.accept().await else {
                     break;
                 };
-                req_count += 1;
+                let count = rc_clone.fetch_add(1, std::sync::atomic::Ordering::SeqCst) + 1;
                 let tree = tree_body.clone();
+                let p_clone = paths_clone.clone();
                 tokio::spawn(async move {
                     let mut buf = [0u8; 2048];
-                    let _ = socket.read(&mut buf).await;
-                    let (status, headers, body) = match req_count {
+                    let n = socket.read(&mut buf).await.unwrap_or(0);
+                    let req_str = String::from_utf8_lossy(&buf[..n]);
+                    let path = req_str.lines().next().unwrap_or("").to_string();
+                    p_clone.lock().await.push(path);
+
+                    let (status, headers, body) = match count {
                         1 => (200, "Content-Type: application/json\r\n", tree),
-                        2 => (206, "resources: 0-0/40\r\n", "[]".to_string()),
-                        3 => (206, "resources: 0-0/7\r\n", "[]".to_string()),
+                        2 => (206, "resources: 0-0/5000\r\n", "[]".to_string()),
+                        3 => (206, "resources: 0-0/3000\r\n", "[]".to_string()),
+                        4 => (206, "resources: 0-0/2000\r\n", "[]".to_string()),
                         _ => (404, "", "{}".to_string()),
                     };
                     let resp = format!(
@@ -543,11 +585,69 @@ mod tests {
             http.clone(),
         );
 
-        let plan = discover_vtex(&adapter, &http, 3, None).await.unwrap();
-        assert_eq!(plan.queries.len(), 3);
-        assert_eq!(plan.checks.len(), 2);
-        assert_eq!(plan.checks[0].total, Some(40));
-        assert_eq!(plan.checks[1].total, Some(7));
+        let plan = discover_vtex(&adapter, &http, 1, None).await.unwrap();
+        let query_strs: Vec<&str> = plan.queries.iter().map(|q| q.query.as_str()).collect();
+        assert_eq!(
+            query_strs,
+            vec!["C:/1/ P:[0.01 TO 100.00]", "C:/1/ P:[100.01 TO 999999.99]"]
+        );
+        assert_eq!(plan.checks.len(), 1);
+        assert_eq!(plan.checks[0].total, Some(3000));
+        assert_eq!(plan.checks[0].total_all, Some(5000));
+        assert_eq!(plan.discovery_requests, Some(4));
+
+        let recorded_paths = paths.lock().await;
+        assert_eq!(recorded_paths.len(), 4);
+        assert!(recorded_paths[2].contains("fq=P:%5B0.01%20TO%20999999.99%5D"));
+        assert!(recorded_paths[3].contains("fq=P:%5B0.01%20TO%20100.00%5D"));
+    }
+
+    #[tokio::test]
+    async fn discover_vtex_fails_without_resources_header() {
+        let tree_body = serde_json::json!([
+            {"id": 1, "name": "Lácteos", "hasChildren": false, "children": []}
+        ])
+        .to_string();
+        let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let addr = listener.local_addr().unwrap();
+
+        let req_count = Arc::new(std::sync::atomic::AtomicUsize::new(0));
+        let rc_clone = req_count.clone();
+
+        tokio::spawn(async move {
+            loop {
+                let Ok((mut socket, _)) = listener.accept().await else {
+                    break;
+                };
+                let count = rc_clone.fetch_add(1, std::sync::atomic::Ordering::SeqCst) + 1;
+                let tree = tree_body.clone();
+                tokio::spawn(async move {
+                    let mut buf = [0u8; 2048];
+                    let _ = socket.read(&mut buf).await;
+                    let (status, headers, body) = match count {
+                        1 => (200, "Content-Type: application/json\r\n", tree),
+                        2 => (206, "resources: 0-0/5000\r\n", "[]".to_string()),
+                        3 => (200, "Content-Type: application/json\r\n", "[]".to_string()),
+                        _ => (404, "", "{}".to_string()),
+                    };
+                    let resp = format!(
+                        "HTTP/1.1 {status} OK\r\n{headers}Content-Length: {}\r\nConnection: close\r\n\r\n{body}",
+                        body.len()
+                    );
+                    let _ = socket.write_all(resp.as_bytes()).await;
+                });
+            }
+        });
+
+        let http = Arc::new(RateLimitedHttpClient::new().unwrap());
+        let adapter = VtexAdapter::with_base_url(
+            crate::adapters::vtex::VtexRetailer::PlazaVea,
+            format!("http://{addr}"),
+            http.clone(),
+        );
+
+        let err = discover_vtex(&adapter, &http, 1, None).await.unwrap_err();
+        assert!(err.to_string().contains("resources"));
     }
 
     #[test]
@@ -686,7 +786,7 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn discover_vtex_with_scope_fetches_totals_only_in_scope() {
+    async fn discover_vtex_with_scope_counts_only_in_scope_departments() {
         let tree_body = serde_json::to_string(&fixture_tree()).unwrap();
         let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
         let addr = listener.local_addr().unwrap();
@@ -707,6 +807,7 @@ mod tests {
                     let (status, headers, body) = match count {
                         1 => (200, "Content-Type: application/json\r\n", tree),
                         2 => (206, "resources: 0-0/40\r\n", "[]".to_string()),
+                        3 => (206, "resources: 0-0/30\r\n", "[]".to_string()),
                         _ => (404, "", "{}".to_string()),
                     };
                     let resp = format!(
@@ -732,12 +833,10 @@ mod tests {
         let plan = discover_vtex(&adapter, &http, 3, Some(&scope))
             .await
             .unwrap();
-        assert_eq!(req_count.load(std::sync::atomic::Ordering::SeqCst), 2);
-        assert_eq!(plan.source, "vtex-category-tree-v3+scope");
-        assert_eq!(plan.queries.len(), 2);
-        assert_eq!(plan.checks.len(), 1);
-        assert_eq!(plan.checks[0].query, "C:/1/");
-        assert_eq!(plan.checks[0].total, Some(40));
+        assert_eq!(req_count.load(std::sync::atomic::Ordering::SeqCst), 3);
+        assert_eq!(plan.source, "vtex-price-slices-v1+scope");
+        let query_strs: Vec<&str> = plan.queries.iter().map(|q| q.query.as_str()).collect();
+        assert_eq!(query_strs, vec!["C:/1/ P:[0.01 TO 999999.99]"]);
     }
 
     #[test]
