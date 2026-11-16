@@ -37,6 +37,9 @@ def _write_test_precios(repo: Path, dt: date, rows: list[dict]):
             pa.array([r.get("card_price") for r in rows], type=pa.float64()),
             pa.array([r.get("card_program") for r in rows], type=pa.string()),
             pa.array([r.get("promociones", []) for r in rows], type=pa.list_(pa.string())),
+            pa.array([r.get("seller_id", "1") for r in rows], type=pa.string()),
+            pa.array([r.get("es_marketplace", False) for r in rows], type=pa.bool_()),
+            pa.array([r.get("departamento", "Lacteos") for r in rows], type=pa.string()),
         ],
         schema=PRECIOS_SCHEMA,
     )
@@ -65,6 +68,8 @@ def _write_test_productos(repo: Path, period: str, rows: list[dict]):
             pa.array([r.get("product_url", "http://x") for r in rows], type=pa.string()),
             pa.array([r.get("first_seen", d) for r in rows], type=pa.date32()),
             pa.array([r.get("last_seen", d) for r in rows], type=pa.date32()),
+            pa.array([r.get("gtin", None) for r in rows], type=pa.string()),
+            pa.array([r.get("gtin_interno", None) for r in rows], type=pa.bool_()),
         ],
         schema=PRODUCTOS_SCHEMA,
     )

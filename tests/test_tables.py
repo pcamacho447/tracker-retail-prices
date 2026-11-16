@@ -229,7 +229,7 @@ def test_build_day_tables_writes_one_price_row_per_sku(tmp_path):
     _write_test_bronze(repo, dt, "tottus", tottus_rows)
 
     counts = build_day_tables(repo, dt)
-    assert counts["precios_rows"] == 3
+    assert counts["precios_rows"] == 2
 
     p_file = precios_path(repo, dt)
     assert p_file.exists()
@@ -239,17 +239,14 @@ def test_build_day_tables_writes_one_price_row_per_sku(tmp_path):
     rows = duckdb.connect().sql(
         f"SELECT retailer, sku_id, selling_price, promociones FROM read_parquet('{p_file}') ORDER BY retailer, sku_id"
     ).fetchall()
-    assert len(rows) == 3
+    assert len(rows) == 2
     assert rows[0][0] == "metro" and rows[0][1] == "101"
     assert rows[0][2] == 9.9
     assert rows[0][3] == ["Promo 101"]
 
-    assert rows[1][0] == "metro" and rows[1][1] == "102"
-    assert rows[1][2] is None
-
-    assert rows[2][0] == "tottus" and rows[2][1] == "T1"
-    assert rows[2][2] == 5.0
-    assert rows[2][3] == ["2X9.9"]
+    assert rows[1][0] == "tottus" and rows[1][1] == "T1"
+    assert rows[1][2] == 5.0
+    assert rows[1][3] == ["2X9.9"]
 
 
 def test_build_day_tables_upserts_productos_first_and_last_seen(tmp_path):
@@ -326,6 +323,9 @@ def _write_test_precios(repo: Path, dt: date, rows: list[dict]):
             pa.array([r.get("card_price") for r in rows], type=pa.float64()),
             pa.array([r.get("card_program") for r in rows], type=pa.string()),
             pa.array([r.get("promociones", []) for r in rows], type=pa.list_(pa.string())),
+            pa.array([r.get("seller_id", "1") for r in rows], type=pa.string()),
+            pa.array([r.get("es_marketplace", False) for r in rows], type=pa.bool_()),
+            pa.array([r.get("departamento", "Lacteos") for r in rows], type=pa.string()),
         ],
         schema=PRECIOS_SCHEMA,
     )
@@ -354,6 +354,8 @@ def _write_test_productos(repo: Path, period: str, rows: list[dict]):
             pa.array([r.get("product_url", "http://x") for r in rows], type=pa.string()),
             pa.array([r.get("first_seen", d) for r in rows], type=pa.date32()),
             pa.array([r.get("last_seen", d) for r in rows], type=pa.date32()),
+            pa.array([r.get("gtin", None) for r in rows], type=pa.string()),
+            pa.array([r.get("gtin_interno", None) for r in rows], type=pa.bool_()),
         ],
         schema=PRODUCTOS_SCHEMA,
     )
@@ -583,5 +585,241 @@ def test_mark_uploaded_records_packaged_days(tmp_path):
     assert marker.exists()
     data = json.loads(marker.read_text(encoding="utf-8"))
     assert data["days"] == ["2026-11-15", "2026-11-17"]
+
+
+def test_build_day_tables_marks_sellers_and_drops_out_of_stock(tmp_path):
+    repo = tmp_path
+    dt = date(2026, 11, 15)
+    from datetime import datetime, timezone
+    import duckdb
+
+    t1 = datetime(2026, 11, 15, 10, 0, 0, tzinfo=timezone.utc)
+    t2 = datetime(2026, 11, 15, 10, 5, 0, tzinfo=timezone.utc)
+
+    pv_rows = [
+        {
+            "sku_id": "P1",
+            "seller_id": "1",
+            "seller_name": "Plaza Vea",
+            "availability_status": "in_stock",
+            "selling_price": 10.0,
+            "category_path": "/Abarrotes/Arroz/",
+            "scraped_at": t1,
+        },
+        {
+            "sku_id": "P2",
+            "seller_id": "LUCNUTRITION",
+            "seller_name": "LUC NUTRITION",
+            "availability_status": "in_stock",
+            "selling_price": 50.0,
+            "category_path": "/Abarrotes/Arroz/",
+            "scraped_at": t1,
+        },
+        {
+            "sku_id": "P3",
+            "seller_id": "1",
+            "seller_name": "Plaza Vea",
+            "availability_status": "out_of_stock",
+            "selling_price": 12.0,
+            "category_path": "/Abarrotes/Arroz/",
+            "scraped_at": t1,
+        },
+        {
+            "sku_id": "P4",
+            "seller_id": "1",
+            "seller_name": "Plaza Vea",
+            "availability_status": "out_of_stock",
+            "selling_price": 8.0,
+            "category_path": "/Abarrotes/Arroz/",
+            "scraped_at": t1,
+        },
+        {
+            "sku_id": "P4",
+            "seller_id": "1",
+            "seller_name": "Plaza Vea",
+            "availability_status": "in_stock",
+            "selling_price": 8.0,
+            "category_path": "/Abarrotes/Arroz/",
+            "scraped_at": t2,
+        },
+    ]
+    _write_test_bronze(repo, dt, "plazavea", pv_rows)
+
+    tottus_rows = [
+        {
+            "sku_id": "T1",
+            "seller_id": "TOTTUS_PERU",
+            "seller_name": None,
+            "list_price": None,
+            "selling_price": 5.0,
+            "availability_status": "in_stock",
+            "category_path": "J0502050101",
+            "query_term": "/tottus-pe/category/cat7040473/Alimentos-y-bebidas?sortBy=x",
+            "scraped_at": t1,
+        }
+    ]
+    _write_test_bronze(repo, dt, "tottus", tottus_rows)
+
+    counts = build_day_tables(repo, dt)
+    assert counts["precios_rows"] == 4
+
+    p_file = precios_path(repo, dt)
+    con = duckdb.connect()
+    rows = con.sql(
+        f"""
+        SELECT retailer, sku_id, seller_name, list_price, selling_price, es_marketplace, departamento
+        FROM read_parquet('{p_file}')
+        ORDER BY retailer, sku_id
+        """
+    ).fetchall()
+
+    skus = [r[1] for r in rows]
+    assert skus == ["P1", "P2", "P4", "T1"]
+
+    by_sku = {r[1]: r for r in rows}
+    assert by_sku["P1"][5] is False  # es_marketplace
+    assert by_sku["P1"][6] == "Abarrotes"  # departamento
+
+    assert by_sku["P2"][5] is True  # es_marketplace
+    assert by_sku["P2"][6] == "Abarrotes"
+
+    assert by_sku["P4"][5] is False
+
+    assert by_sku["T1"][2] == "Tottus"  # seller_name
+    assert by_sku["T1"][3] == 5.0  # list_price == selling_price
+    assert by_sku["T1"][5] is False  # es_marketplace
+    assert by_sku["T1"][6] == "Alimentos y bebidas"  # departamento
+
+
+def test_build_day_tables_adds_gtin_and_accepts_old_productos_file(tmp_path):
+    repo = tmp_path
+    dt = date(2026, 11, 15)
+    period = "2026-11_2026-12"
+    import duckdb
+    import pyarrow as pa
+    import pyarrow.parquet as pq
+
+    old_schema = pa.schema([
+        pa.field("retailer", pa.string()),
+        pa.field("sku_id", pa.string()),
+        pa.field("product_id", pa.string()),
+        pa.field("ean", pa.string()),
+        pa.field("raw_name", pa.string()),
+        pa.field("brand", pa.string()),
+        pa.field("category_path", pa.string()),
+        pa.field("measurement_unit", pa.string()),
+        pa.field("unit_multiplier", pa.float64()),
+        pa.field("product_url", pa.string()),
+        pa.field("first_seen", pa.date32()),
+        pa.field("last_seen", pa.date32()),
+    ])
+    old_file = productos_path(repo, period)
+    old_file.parent.mkdir(parents=True, exist_ok=True)
+    old_table = pa.Table.from_arrays(
+        [
+            pa.array(["metro"], type=pa.string()),
+            pa.array(["old_1"], type=pa.string()),
+            pa.array(["old_p1"], type=pa.string()),
+            pa.array(["7750243071970"], type=pa.string()),
+            pa.array(["Prod Old"], type=pa.string()),
+            pa.array(["Gloria"], type=pa.string()),
+            pa.array(["Lacteos"], type=pa.string()),
+            pa.array(["un"], type=pa.string()),
+            pa.array([1.0], type=pa.float64()),
+            pa.array(["http://x"], type=pa.string()),
+            pa.array([date(2026, 11, 1)], type=pa.date32()),
+            pa.array([date(2026, 11, 1)], type=pa.date32()),
+        ],
+        schema=old_schema,
+    )
+    pq.write_table(old_table, old_file, compression="zstd")
+
+    rows = [
+        {"sku_id": "1", "ean": "7750243071970"},
+        {"sku_id": "2", "ean": "2001234000000"},
+    ]
+    _write_test_bronze(repo, dt, "metro", rows)
+
+    build_day_tables(repo, dt)
+
+    prod_file = productos_path(repo, period)
+    assert pq.read_schema(prod_file) == PRODUCTOS_SCHEMA
+
+    con = duckdb.connect()
+    res = con.sql(
+        f"""
+        SELECT sku_id, ean, gtin, gtin_interno
+        FROM read_parquet('{prod_file}')
+        WHERE sku_id IN ('1', '2')
+        ORDER BY sku_id
+        """
+    ).fetchall()
+    assert res[0] == ("1", "7750243071970", "07750243071970", False)
+    assert res[1] == ("2", "2001234000000", "02001234000000", True)
+
+
+def test_package_period_mixes_old_and_new_precios_schema(tmp_path):
+    repo = tmp_path
+    period = "2026-11_2026-12"
+    d1 = date(2026, 11, 14)
+    d2 = date(2026, 11, 15)
+    import duckdb
+    import pyarrow as pa
+    import pyarrow.parquet as pq
+
+    old_schema = pa.schema([
+        pa.field("dt", pa.date32()),
+        pa.field("retailer", pa.string()),
+        pa.field("sku_id", pa.string()),
+        pa.field("seller_name", pa.string()),
+        pa.field("category_path", pa.string()),
+        pa.field("list_price", pa.float64()),
+        pa.field("selling_price", pa.float64()),
+        pa.field("card_price", pa.float64()),
+        pa.field("card_program", pa.string()),
+        pa.field("promociones", pa.list_(pa.string())),
+    ])
+    p1_file = precios_path(repo, d1)
+    p1_file.parent.mkdir(parents=True, exist_ok=True)
+    t1 = pa.Table.from_arrays(
+        [
+            pa.array([d1], type=pa.date32()),
+            pa.array(["metro"], type=pa.string()),
+            pa.array(["S1"], type=pa.string()),
+            pa.array(["Metro"], type=pa.string()),
+            pa.array(["Cat"], type=pa.string()),
+            pa.array([10.0], type=pa.float64()),
+            pa.array([9.0], type=pa.float64()),
+            pa.array([None], type=pa.float64()),
+            pa.array([None], type=pa.string()),
+            pa.array([[]], type=pa.list_(pa.string())),
+        ],
+        schema=old_schema,
+    )
+    pq.write_table(t1, p1_file, compression="zstd")
+
+    _write_test_precios(
+        repo,
+        d2,
+        [{"sku_id": "S2", "seller_id": "1", "es_marketplace": False, "departamento": "Lacteos"}],
+    )
+    _write_test_productos(repo, period, [{"sku_id": "S1"}, {"sku_id": "S2"}])
+
+    pkg = package_period(repo, period)
+    pkg_precios = pkg / f"precios_{period}.parquet"
+    assert pq.read_schema(pkg_precios) == PRECIOS_SCHEMA
+
+    con = duckdb.connect()
+    rows = con.sql(
+        f"""
+        SELECT dt, sku_id, seller_id, es_marketplace, departamento
+        FROM read_parquet('{pkg_precios}')
+        ORDER BY dt
+        """
+    ).fetchall()
+    assert len(rows) == 2
+    assert rows[0] == (d1, "S1", None, None, None)
+    assert rows[1] == (d2, "S2", "1", False, "Lacteos")
+
 
 

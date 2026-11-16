@@ -86,6 +86,9 @@ PRECIOS_SCHEMA: pa.Schema = pa.schema([
     pa.field("card_price", pa.float64()),
     pa.field("card_program", pa.string()),
     pa.field("promociones", pa.list_(pa.string())),
+    pa.field("seller_id", pa.string()),
+    pa.field("es_marketplace", pa.bool_()),
+    pa.field("departamento", pa.string()),
 ])
 
 PRODUCTOS_SCHEMA: pa.Schema = pa.schema([
@@ -101,6 +104,8 @@ PRODUCTOS_SCHEMA: pa.Schema = pa.schema([
     pa.field("product_url", pa.string()),
     pa.field("first_seen", pa.date32()),
     pa.field("last_seen", pa.date32()),
+    pa.field("gtin", pa.string()),
+    pa.field("gtin_interno", pa.bool_()),
 ])
 
 
@@ -249,6 +254,8 @@ def build_day_tables(repo: Path, dt: date) -> dict[str, int]:
             card_program,
             scraped_at,
             raw_payload,
+            availability_status,
+            query_term,
             ROW_NUMBER() OVER (
                 PARTITION BY retailer, sku_id
                 ORDER BY scraped_at DESC
@@ -273,9 +280,12 @@ def build_day_tables(repo: Path, dt: date) -> dict[str, int]:
         CAST(card_price AS DOUBLE) as card_price,
         card_program,
         best_payload,
-        payload_seller_id
+        payload_seller_id,
+        CAST(seller_id AS VARCHAR) as seller_id,
+        query_term
     FROM ranked
     WHERE rn = 1
+      AND (availability_status IS NULL OR availability_status != 'out_of_stock')
     ORDER BY retailer, sku_id
     """
 
@@ -301,9 +311,22 @@ def build_day_tables(repo: Path, dt: date) -> dict[str, int]:
             cp_col = []
             cprog_col = []
             promo_col = []
+            sid_col = []
+            es_mkt_col = []
+            dept_col = []
 
             for r in batch:
-                (ret, sku, sname, cpath, lp, sp, cp, cprog, payload, sid) = r
+                (ret, sku, sname, cpath, lp, sp, cp, cprog, payload, payload_sid, sid, qterm) = r
+                if sname is None and ret == "tottus" and sid == OWN_SELLERS.get("tottus"):
+                    sname = "Tottus"
+                if lp is None and sp is not None:
+                    lp = sp
+                if sid is None:
+                    es_mkt = None
+                else:
+                    es_mkt = bool(sid != OWN_SELLERS.get(ret))
+                dept = department_of(ret, cpath, qterm)
+
                 ret_col.append(ret)
                 sku_col.append(sku)
                 sname_col.append(sname)
@@ -312,7 +335,10 @@ def build_day_tables(repo: Path, dt: date) -> dict[str, int]:
                 sp_col.append(sp)
                 cp_col.append(cp)
                 cprog_col.append(cprog)
-                promo_col.append(extract_promotions(ret, payload, sku, sid))
+                promo_col.append(extract_promotions(ret, payload, sku, payload_sid))
+                sid_col.append(sid)
+                es_mkt_col.append(es_mkt)
+                dept_col.append(dept)
 
             batch_table = pa.Table.from_arrays(
                 [
@@ -326,6 +352,9 @@ def build_day_tables(repo: Path, dt: date) -> dict[str, int]:
                     pa.array(cp_col, type=pa.float64()),
                     pa.array(cprog_col, type=pa.string()),
                     pa.array(promo_col, type=pa.list_(pa.string())),
+                    pa.array(sid_col, type=pa.string()),
+                    pa.array(es_mkt_col, type=pa.bool_()),
+                    pa.array(dept_col, type=pa.string()),
                 ],
                 schema=PRECIOS_SCHEMA,
             )
@@ -474,7 +503,17 @@ def build_day_tables(repo: Path, dt: date) -> dict[str, int]:
         """
         prod_reader = con.sql(init_sql).arrow().read_all()
 
-    prod_table = prod_reader.cast(PRODUCTOS_SCHEMA)
+    eans = prod_reader["ean"].to_pylist()
+    gtin_list = [normalize_gtin(e) for e in eans]
+    gtin_interno_list = [
+        (g[1] == "2") if g is not None else None
+        for g in gtin_list
+    ]
+    prod_table = (
+        prod_reader.append_column("gtin", pa.array(gtin_list, type=pa.string()))
+        .append_column("gtin_interno", pa.array(gtin_interno_list, type=pa.bool_()))
+        .cast(PRODUCTOS_SCHEMA)
+    )
     pq.write_table(prod_table, tmp_prod, compression="zstd")
     tmp_prod.replace(prod_target)
     total_productos_rows = len(prod_table)
@@ -561,9 +600,25 @@ def package_period(repo: Path, period: str) -> Path:
     if file_paths:
         con = duckdb.connect()
         paths_str = ", ".join(f"'{p}'" for p in file_paths)
-        tbl = con.sql(
-            f"SELECT * FROM read_parquet([{paths_str}], hive_partitioning=false, union_by_name=true) ORDER BY dt, retailer, sku_id"
-        ).arrow().read_all().cast(PRECIOS_SCHEMA)
+        available_cols = set(
+            col[0]
+            for col in con.sql(
+                f"DESCRIBE SELECT * FROM read_parquet([{paths_str}], hive_partitioning=false, union_by_name=true)"
+            ).fetchall()
+        )
+        select_exprs = []
+        for field in PRECIOS_SCHEMA:
+            fname = field.name
+            if fname in available_cols:
+                select_exprs.append(fname)
+            else:
+                select_exprs.append(f"NULL AS {fname}")
+        query = (
+            f"SELECT {', '.join(select_exprs)} "
+            f"FROM read_parquet([{paths_str}], hive_partitioning=false, union_by_name=true) "
+            f"ORDER BY dt, retailer, sku_id"
+        )
+        tbl = con.sql(query).arrow().read_all().cast(PRECIOS_SCHEMA)
         pq.write_table(tbl, precios_pkg_file, compression="zstd")
         num_precios_rows = len(tbl)
         con.close()
@@ -580,6 +635,9 @@ def package_period(repo: Path, period: str) -> Path:
                 pa.array([], type=pa.float64()),
                 pa.array([], type=pa.string()),
                 pa.array([], type=pa.list_(pa.string())),
+                pa.array([], type=pa.string()),
+                pa.array([], type=pa.bool_()),
+                pa.array([], type=pa.string()),
             ],
             schema=PRECIOS_SCHEMA,
         )
@@ -589,8 +647,20 @@ def package_period(repo: Path, period: str) -> Path:
     dst_prod = pkg_dir / f"productos_{period}.parquet"
     num_prod_rows = 0
     if src_prod.exists():
-        shutil.copy2(src_prod, dst_prod)
-        prod_table = pq.read_table(dst_prod)
+        prod_table = pq.read_table(src_prod)
+        if prod_table.schema != PRODUCTOS_SCHEMA:
+            eans = prod_table["ean"].to_pylist() if "ean" in prod_table.column_names else []
+            if "gtin" not in prod_table.column_names:
+                gtin_list = [normalize_gtin(e) for e in eans]
+                prod_table = prod_table.append_column("gtin", pa.array(gtin_list, type=pa.string()))
+            if "gtin_interno" not in prod_table.column_names:
+                gtin_list = prod_table["gtin"].to_pylist()
+                gtin_interno_list = [(g[1] == "2") if g is not None else None for g in gtin_list]
+                prod_table = prod_table.append_column("gtin_interno", pa.array(gtin_interno_list, type=pa.bool_()))
+            prod_table = prod_table.cast(PRODUCTOS_SCHEMA)
+            pq.write_table(prod_table, dst_prod, compression="zstd")
+        else:
+            shutil.copy2(src_prod, dst_prod)
         num_prod_rows = len(prod_table)
     else:
         empty_prod = pa.Table.from_arrays(
@@ -607,6 +677,8 @@ def package_period(repo: Path, period: str) -> Path:
                 pa.array([], type=pa.string()),
                 pa.array([], type=pa.date32()),
                 pa.array([], type=pa.date32()),
+                pa.array([], type=pa.string()),
+                pa.array([], type=pa.bool_()),
             ],
             schema=PRODUCTOS_SCHEMA,
         )
