@@ -8,8 +8,50 @@ use governor::state::{InMemoryState, NotKeyed};
 use governor::{Quota, RateLimiter};
 use reqwest::header::{HeaderMap, HeaderValue, ACCEPT, ACCEPT_LANGUAGE, RETRY_AFTER};
 
-pub const DEFAULT_USER_AGENT: &str =
-    "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36";
+pub const DEFAULT_USER_AGENT: &str = concat!(
+    "retail-intel-pe/",
+    env!("CARGO_PKG_VERSION"),
+    " (proyecto personal no comercial; +https://github.com/pcamacho447/retail-intel-pe)"
+);
+
+#[derive(Debug)]
+pub struct HttpStatusError {
+    pub url: String,
+    pub status: u16,
+    pub retries: Option<u32>,
+    pub body_snippet: String,
+}
+
+impl std::fmt::Display for HttpStatusError {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self.retries {
+            Some(n) => write!(
+                f,
+                "HTTP request to {} failed with status {} after {} retries: {:?}",
+                self.url, self.status, n, self.body_snippet
+            ),
+            None => write!(
+                f,
+                "HTTP request to {} failed with non-retryable status {}: {:?}",
+                self.url, self.status, self.body_snippet
+            ),
+        }
+    }
+}
+
+impl std::error::Error for HttpStatusError {}
+
+/// Some(403|429) si la cadena del error contiene un HttpStatusError con ese estado.
+pub fn blocking_status(err: &anyhow::Error) -> Option<u16> {
+    for cause in err.chain() {
+        if let Some(http_err) = cause.downcast_ref::<HttpStatusError>() {
+            if http_err.status == 403 || http_err.status == 429 {
+                return Some(http_err.status);
+            }
+        }
+    }
+    None
+}
 
 #[derive(Debug, Clone)]
 pub struct HttpResponseData {
@@ -37,7 +79,7 @@ pub struct RateLimitedHttpClient {
 
 impl RateLimitedHttpClient {
     /// Creates an HTTP client enforcing <= 2 req/s, max 3 retries with 500ms*2^attempt backoff,
-    /// 20s timeout, and a realistic browser User-Agent.
+    /// 20s timeout, and the default identified project User-Agent.
     pub fn new() -> anyhow::Result<Self> {
         Self::with_config(
             NonZeroU32::new(2).expect("2 is non-zero"),
@@ -186,10 +228,12 @@ impl RateLimitedHttpClient {
                             .await;
                             continue;
                         }
-                        return Err(anyhow!(
-                            "HTTP request to {url} failed with status {status} after {} retries: {body_snippet:?}",
-                            self.max_retries
-                        ));
+                        return Err(anyhow::Error::new(HttpStatusError {
+                            url: url.to_string(),
+                            status,
+                            retries: Some(self.max_retries),
+                            body_snippet,
+                        }));
                     }
 
                     self.requests_error.fetch_add(1, Ordering::Relaxed);
@@ -200,9 +244,12 @@ impl RateLimitedHttpClient {
                         .chars()
                         .take(200)
                         .collect();
-                    return Err(anyhow!(
-                        "HTTP request to {url} failed with non-retryable status {status}: {body_snippet:?}"
-                    ));
+                    return Err(anyhow::Error::new(HttpStatusError {
+                        url: url.to_string(),
+                        status,
+                        retries: None,
+                        body_snippet,
+                    }));
                 }
                 Err(err) => {
                     self.requests_error.fetch_add(1, Ordering::Relaxed);
@@ -575,5 +622,87 @@ mod tests {
             req_lower.contains("user-agent: retail-intel-test/1.0"),
             "expected user-agent: retail-intel-test/1.0 in request, got:\n{req}"
         );
+    }
+
+    #[test]
+    fn default_user_agent_identifies_project() {
+        let prefix = concat!("retail-intel-pe/", env!("CARGO_PKG_VERSION"), " (");
+        assert!(
+            DEFAULT_USER_AGENT.starts_with(prefix),
+            "expected prefix {prefix}, got {DEFAULT_USER_AGENT}"
+        );
+        assert!(
+            DEFAULT_USER_AGENT.contains("+https://github.com/pcamacho447/retail-intel-pe"),
+            "expected repo url in user agent, got {DEFAULT_USER_AGENT}"
+        );
+        assert!(DEFAULT_USER_AGENT.is_ascii());
+        assert!(HeaderValue::from_str(DEFAULT_USER_AGENT).is_ok());
+    }
+
+    #[tokio::test]
+    async fn http_client_sends_default_user_agent() {
+        let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let addr = listener.local_addr().unwrap();
+        let (req_tx, mut req_rx) = tokio::sync::mpsc::channel::<String>(1);
+
+        tokio::spawn(async move {
+            if let Ok((mut socket, _)) = listener.accept().await {
+                let mut buf = [0u8; 2048];
+                let n = socket.read(&mut buf).await.unwrap_or(0);
+                let req_str = String::from_utf8_lossy(&buf[..n]).to_string();
+                let _ = req_tx.send(req_str).await;
+                let resp = "HTTP/1.1 200 OK\r\nContent-Length: 2\r\nConnection: close\r\n\r\nok";
+                let _ = socket.write_all(resp.as_bytes()).await;
+            }
+        });
+
+        let client = RateLimitedHttpClient::new().unwrap();
+        let _ = client.get_text(&format!("http://{addr}")).await.unwrap();
+
+        let req = req_rx.recv().await.unwrap();
+        let req_lower = req.to_lowercase();
+        assert!(
+            req_lower.contains("user-agent: retail-intel-pe/"),
+            "expected user-agent: retail-intel-pe/ in request, got:\n{req}"
+        );
+    }
+
+    #[tokio::test]
+    async fn blocking_status_detects_403_and_429_but_not_500() {
+        // 1. 403 forbidden (non-retryable)
+        let base_403 = spawn_mock_server(vec![(403, "forbidden")]).await;
+        let client_fast = RateLimitedHttpClient::with_config(
+            NonZeroU32::new(50).unwrap(),
+            1,
+            5,
+            Duration::from_secs(5),
+        )
+        .unwrap();
+
+        let err_403 = client_fast
+            .get_text(&format!("{base_403}/test-403"))
+            .await
+            .unwrap_err();
+        assert_eq!(blocking_status(&err_403), Some(403));
+
+        // Wrapped in .context("x")
+        let err_403_ctx = err_403.context("wrapping context");
+        assert_eq!(blocking_status(&err_403_ctx), Some(403));
+
+        // 2. 429 too many requests (retryable, repeated on all retries)
+        let base_429 = spawn_mock_server(vec![(429, "rate limited"), (429, "rate limited")]).await;
+        let err_429 = client_fast
+            .get_text(&format!("{base_429}/test-429"))
+            .await
+            .unwrap_err();
+        assert_eq!(blocking_status(&err_429), Some(429));
+
+        // 3. 500 internal server error (retryable, repeated on all retries) -> should be None
+        let base_500 = spawn_mock_server(vec![(500, "server error"), (500, "server error")]).await;
+        let err_500 = client_fast
+            .get_text(&format!("{base_500}/test-500"))
+            .await
+            .unwrap_err();
+        assert_eq!(blocking_status(&err_500), None);
     }
 }
