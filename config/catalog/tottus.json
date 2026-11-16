@@ -1,23 +1,39 @@
 {
   "retailer": "tottus",
   "generated_at": "2026-11-15T19:30:00Z",
-  "source": "manual-discovery-next-data+scope",
+  "source": "manual-discovery-next-data+scope+price-sort",
   "queries": [
     {
-      "query": "/tottus-pe/category/cat7040473/Alimentos-y-bebidas",
-      "label": "Supermercado > Alimentos y Bebidas"
+      "query": "/tottus-pe/category/cat7040473/Alimentos-y-bebidas?sortBy=derived.price.search%2Casc",
+      "label": "Supermercado > Alimentos y Bebidas (precio ↑)"
     },
     {
-      "query": "/tottus-pe/category/cat13920465/Utiles-de-aseo-y-limpieza",
-      "label": "Supermercado > Útiles de Aseo y Limpieza"
+      "query": "/tottus-pe/category/cat7040473/Alimentos-y-bebidas?sortBy=derived.price.search%2Cdesc",
+      "label": "Supermercado > Alimentos y Bebidas (precio ↓)"
     },
     {
-      "query": "/tottus-pe/category/cat40498/Belleza-higiene-y-salud",
-      "label": "Supermercado > Belleza, Higiene y Salud"
+      "query": "/tottus-pe/category/cat13920465/Utiles-de-aseo-y-limpieza?sortBy=derived.price.search%2Casc",
+      "label": "Supermercado > Útiles de Aseo y Limpieza (precio ↑)"
     },
     {
-      "query": "/tottus-pe/category/cat8050466/Mascotas",
-      "label": "Supermercado > Mascotas"
+      "query": "/tottus-pe/category/cat13920465/Utiles-de-aseo-y-limpieza?sortBy=derived.price.search%2Cdesc",
+      "label": "Supermercado > Útiles de Aseo y Limpieza (precio ↓)"
+    },
+    {
+      "query": "/tottus-pe/category/cat40498/Belleza-higiene-y-salud?sortBy=derived.price.search%2Casc",
+      "label": "Supermercado > Belleza, Higiene y Salud (precio ↑)"
+    },
+    {
+      "query": "/tottus-pe/category/cat40498/Belleza-higiene-y-salud?sortBy=derived.price.search%2Cdesc",
+      "label": "Supermercado > Belleza, Higiene y Salud (precio ↓)"
+    },
+    {
+      "query": "/tottus-pe/category/cat8050466/Mascotas?sortBy=derived.price.search%2Casc",
+      "label": "Supermercado > Mascotas (precio ↑)"
+    },
+    {
+      "query": "/tottus-pe/category/cat8050466/Mascotas?sortBy=derived.price.search%2Cdesc",
+      "label": "Supermercado > Mascotas (precio ↓)"
     }
   ],
   "checks": [

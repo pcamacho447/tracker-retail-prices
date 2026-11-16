@@ -656,10 +656,14 @@ mod tests {
             Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../config/catalog/tottus.json");
         let plan = load_catalog_plan(&path, "tottus").unwrap();
         let expected_queries = [
-            "/tottus-pe/category/cat7040473/Alimentos-y-bebidas",
-            "/tottus-pe/category/cat13920465/Utiles-de-aseo-y-limpieza",
-            "/tottus-pe/category/cat40498/Belleza-higiene-y-salud",
-            "/tottus-pe/category/cat8050466/Mascotas",
+            "/tottus-pe/category/cat7040473/Alimentos-y-bebidas?sortBy=derived.price.search%2Casc",
+            "/tottus-pe/category/cat7040473/Alimentos-y-bebidas?sortBy=derived.price.search%2Cdesc",
+            "/tottus-pe/category/cat13920465/Utiles-de-aseo-y-limpieza?sortBy=derived.price.search%2Casc",
+            "/tottus-pe/category/cat13920465/Utiles-de-aseo-y-limpieza?sortBy=derived.price.search%2Cdesc",
+            "/tottus-pe/category/cat40498/Belleza-higiene-y-salud?sortBy=derived.price.search%2Casc",
+            "/tottus-pe/category/cat40498/Belleza-higiene-y-salud?sortBy=derived.price.search%2Cdesc",
+            "/tottus-pe/category/cat8050466/Mascotas?sortBy=derived.price.search%2Casc",
+            "/tottus-pe/category/cat8050466/Mascotas?sortBy=derived.price.search%2Cdesc",
         ];
         let actual_queries: Vec<&str> = plan.queries.iter().map(|q| q.query.as_str()).collect();
         assert_eq!(actual_queries, expected_queries);
