@@ -1,0 +1,41 @@
+(b) presentación en pares verdaderos por código: [('c', 15, 0.004), ('e', 1045, 0.291), ('u', 2527, 0.704)]
+    primera palabra (tipo aproximado) igual en pares verdaderos: [(0.712,)]
+
+(a) Fellegi-Sunter en SQL: pesos + puntaje de 691,262 pares en 0.11s
+    pesos (log2 m/u):
+      ('g_cabeza', ['c:-0.54', 'e:0.29'])
+      ('g_contenido', ['c:-3.13', 'e:0.59', 'u:0.44'])
+      ('g_envase', ['c:-4.04', 'e:-0.69', 'u:0.62'])
+      ('g_marca', ['c:-3.14', 'e:1.71'])
+      ('g_nucleo', ['dif:-1.06', 'igual:4.21', 'sub:2.51'])
+      ('g_pack', ['c:-2.46', 'e:0.25', 'u:-0.13'])
+      ('g_tfidf', ['1:-4.9', '2:-0.15', '3:3.12', '4:5.36', '5:6.03'])
+    mitad de prueba: pares verdaderos=1848  acierto@1=75.4%
+    -- FS solo
+       peso>=0   aceptados= 3012 correctos= 1364 contradice_codigo= 772 sin_verificar= 876 precision=0.453–0.744 recall=0.738
+       peso>=4   aceptados= 2390 correctos= 1237 contradice_codigo= 510 sin_verificar= 643 precision=0.518–0.787 recall=0.669
+       peso>=8   aceptados= 1330 correctos=  841 contradice_codigo= 172 sin_verificar= 317 precision=0.632–0.871 recall=0.455
+       peso>=10  aceptados= 1036 correctos=  718 contradice_codigo=  79 sin_verificar= 239 precision=0.693–0.924 recall=0.389
+       peso>=12  aceptados=  609 correctos=  445 contradice_codigo=  27 sin_verificar= 137 precision=0.731–0.956 recall=0.241
+    -- FS + veto por conflicto (marca, contenido, pack, envase)
+       peso>=0   aceptados= 2538 correctos= 1321 contradice_codigo= 580 sin_verificar= 637 precision=0.520–0.771 recall=0.715
+       peso>=4   aceptados= 2063 correctos= 1209 contradice_codigo= 365 sin_verificar= 489 precision=0.586–0.823 recall=0.654
+       peso>=8   aceptados= 1216 correctos=  833 contradice_codigo= 113 sin_verificar= 270 precision=0.685–0.907 recall=0.451
+       peso>=10  aceptados= 1022 correctos=  716 contradice_codigo=  72 sin_verificar= 234 precision=0.701–0.930 recall=0.387
+       peso>=12  aceptados=  609 correctos=  444 contradice_codigo=  28 sin_verificar= 137 precision=0.729–0.954 recall=0.240
+    muestra: peso >= 12 con veto que CONTRADICE al código:
+       (13.7, 'Gel Activador KATIVA Curly Plex Tubo 240ml', 'Gel Activador Kativa Curly Plex 240ml')
+       (12.4, 'Vino Blanco NIETO SENETINER Chardonnay Botella 750ml', 'Vino Blanco Chardonnay Nieto Senetiner Botella 750ml')
+       (13.7, 'Cebada Instantánea ECCO Lata 170g', 'Cebáda Instantánea Ecco 170g')
+       (13.7, 'Ventresca de Atún en Aceite de Oliva FLORIDA Caja 112g', 'Ventresca de Atún en Aceite de Oliva Florida 112g')
+       (13.7, 'Yogurt Griego GLORIA Natural Vaso 120g', 'Yogurt Gloria Griego Sabor Natural 120g')
+       (13.2, 'Esponja Extrema SCOTCH BRITE Paquete 3un', 'Esponja Scotch-Brite Extrema')
+       (12.0, 'Enjuague Bucal LISTERINE Cuidado Total Zero Frasco 500ml', 'Enjuague Bucal Listerine Cuidado Total 500ml')
+       (13.2, 'Queso Andino LA MATILDE', 'Queso Andino La Matilde 200g')
+       (12.0, 'Pack Chorizos Cocktail Sabor Leña OTTO KUNZ Paquete 370g', 'Pack Chorizos Cocktail Otto Kunz 370g')
+       (13.7, 'Queso Crema\xa0Light DELICE\xa0Caja 190g', 'Queso Crema Delice Light 190g')
+       (13.2, 'Queso Fresco GLORIA x kg', 'Queso Fresco Gloria x kg')
+       (12.9, 'Pack Hot Dog Vienesa SALCHICHERÍA ALEMANA Paquete 250g + 500g', 'Hot Dog Vienesa Salchichería Alemana 250g')
+
+(c) texto de origen 14-nov vs 15-nov en SKUs comunes: [('metro', 81, 0, 0, 0), ('plazavea', 69, 0, 0, 0), ('tottus', 42, 0, 0, 0), ('wong', 80, 0, 0, 0)]
+wall=1.73s maxrss=916164KB

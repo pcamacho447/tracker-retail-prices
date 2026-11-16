@@ -1,0 +1,48 @@
+filas=88794  carga_parquet=0.069s
+normalizar+extraer (Polars, mediana 5 corridas): 88794 filas 0.082s (1,079,962 filas/s) | 60,000 filas 0.064s
+incremental simulado (2% cambia): detectar 1776 cambiados en 14.5 ms; reprocesarlos 9.6 ms
+shape: (6, 9)
+┌──────────┬───────┬───────┬──────────────┬───────────────────┬───────────┬───────────┬─────────────────┬───────────────┐
+│ retailer ┆ mkt   ┆ n     ┆ con_cantidad ┆ varias_cantidades ┆ multipack ┆ con_marca ┆ marca_en_nombre ┆ tokens_nucleo │
+│ ---      ┆ ---   ┆ ---   ┆ ---          ┆ ---               ┆ ---       ┆ ---       ┆ ---             ┆ ---           │
+│ str      ┆ bool  ┆ u32   ┆ f64          ┆ f64               ┆ f64       ┆ f64       ┆ f64             ┆ f64           │
+╞══════════╪═══════╪═══════╪══════════════╪═══════════════════╪═══════════╪═══════════╪═════════════════╪═══════════════╡
+│ metro    ┆ false ┆ 13912 ┆ 0.866        ┆ 0.055             ┆ 0.113     ┆ 1.0       ┆ 0.821           ┆ 3.7           │
+│ metro    ┆ true  ┆ 7     ┆ 0.286        ┆ 0.0               ┆ 0.0       ┆ 1.0       ┆ 0.571           ┆ 4.57          │
+│ plazavea ┆ false ┆ 11192 ┆ 0.945        ┆ 0.084             ┆ 0.015     ┆ 1.0       ┆ 0.927           ┆ 3.68          │
+│ plazavea ┆ true  ┆ 39534 ┆ 0.6          ┆ 0.117             ┆ 0.111     ┆ 1.0       ┆ 0.378           ┆ 5.79          │
+│ tottus   ┆ false ┆ 6167  ┆ 0.942        ┆ 0.022             ┆ 0.23      ┆ 0.979     ┆ 0.053           ┆ 3.7           │
+│ wong     ┆ false ┆ 17982 ┆ 0.866        ┆ 0.028             ┆ 0.095     ┆ 1.0       ┆ 0.816           ┆ 3.83          │
+└──────────┴───────┴───────┴──────────────┴───────────────────┴───────────┴───────────┴─────────────────┴───────────────┘
+shape: (6, 2)
+┌───────────┬───────┐
+│ base_unit ┆ len   │
+│ ---       ┆ ---   │
+│ str       ┆ u32   │
+╞═══════════╪═══════╡
+│ g         ┆ 34208 │
+│ ml        ┆ 22635 │
+│ null      ┆ 21087 │
+│ u         ┆ 9618  │
+│ m         ┆ 1157  │
+│ oz        ┆ 89    │
+└───────────┴───────┘
+shape: (14, 7)
+┌──────────┬─────────────────────────────────┬─────────────┬──────────┬───────────┬────────────┬─────────────────────────────────┐
+│ retailer ┆ raw_name                        ┆ brand_key   ┆ base_qty ┆ base_unit ┆ pack_units ┆ core_key                        │
+│ ---      ┆ ---                             ┆ ---         ┆ ---      ┆ ---       ┆ ---        ┆ ---                             │
+│ str      ┆ str                             ┆ str         ┆ f64      ┆ str       ┆ i64        ┆ str                             │
+╞══════════╪═════════════════════════════════╪═════════════╪══════════╪═══════════╪════════════╪═════════════════════════════════╡
+│ metro    ┆ Tostadas Integrales 20un        ┆ wong        ┆ 20.0     ┆ u         ┆ 1          ┆ integrales tostadas             │
+│ wong     ┆ Tostadas Clásicas Unión Bolsa … ┆ union       ┆ 10.0     ┆ u         ┆ 1          ┆ clasicas tostadas               │
+│ wong     ┆ Carnitas Mimma Trocitos en Sal… ┆ mimma       ┆ null     ┆ null      ┆ 1          ┆ 1 carnitas salsa trocitos       │
+│ wong     ┆ Café Molido Cafetal Espresso C… ┆ cafetal     ┆ 200.0    ┆ g         ┆ 1          ┆ cafe chanchamayo espresso moli… │
+│ tottus   ┆ Vienesa Ahumada Empaque 250 g   ┆ braedt      ┆ 250.0    ┆ g         ┆ 1          ┆ ahumada empaque vienesa         │
+│ …        ┆ …                               ┆ …           ┆ …        ┆ …         ┆ …          ┆ …                               │
+│ metro    ┆ Galletas Navideñas Colombina 2… ┆ colombina   ┆ 200.0    ┆ g         ┆ 1          ┆ galletas navidenas              │
+│ tottus   ┆ Conserva Piña en Rodajas Lata … ┆ compass     ┆ 560.0    ┆ g         ┆ 1          ┆ conserva pina rodajas           │
+│ metro    ┆ Fibra Esponja Scotch Brite Lim… ┆ scotchbrite ┆ 2.0      ┆ u         ┆ 1          ┆ delicada esponja fibra limpiez… │
+│ plazavea ┆ Shampoo DOVE Oleo Nutrición Fr… ┆ dove        ┆ 370.0    ┆ ml        ┆ 1          ┆ nutricion oleo shampoo          │
+│ plazavea ┆ Helado HÄAGEN-DAZS de Chocolat… ┆ haagendazs  ┆ 473.0    ┆ ml        ┆ 1          ┆ belga chocolate helado          │
+└──────────┴─────────────────────────────────┴─────────────┴──────────┴───────────┴────────────┴─────────────────────────────────┘
+ok -> /tmp/claude-1000/-home-balonzifer--herdr-worktrees-tracker-retail-prices-worktree-calm-river-b941/90c5de3d-8901-4e87-9f20-ca05839e6a39/scratchpad/features.parquet 28.367961883544922 MB en memoria

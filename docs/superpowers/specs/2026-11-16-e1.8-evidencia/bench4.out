@@ -1,0 +1,128 @@
+[extracción v0] 88794 filas, mediana 0.085s
+shape: (6, 7)
+┌──────────┬───────┬───────┬───────────────┬─────────────┬────────────┬───────────┐
+│ retailer ┆ mkt   ┆ n     ┆ con_contenido ┆ solo_piezas ┆ sin_medida ┆ multipack │
+│ ---      ┆ ---   ┆ ---   ┆ ---           ┆ ---         ┆ ---        ┆ ---       │
+│ str      ┆ bool  ┆ u32   ┆ f64           ┆ f64         ┆ f64        ┆ f64       │
+╞══════════╪═══════╪═══════╪═══════════════╪═════════════╪════════════╪═══════════╡
+│ metro    ┆ false ┆ 13912 ┆ 0.768         ┆ 0.097       ┆ 0.134      ┆ 0.106     │
+│ metro    ┆ true  ┆ 7     ┆ 0.143         ┆ 0.143       ┆ 0.714      ┆ 0.0       │
+│ plazavea ┆ false ┆ 11192 ┆ 0.822         ┆ 0.123       ┆ 0.055      ┆ 0.074     │
+│ plazavea ┆ true  ┆ 39534 ┆ 0.502         ┆ 0.103       ┆ 0.395      ┆ 0.284     │
+│ tottus   ┆ false ┆ 6167  ┆ 0.793         ┆ 0.149       ┆ 0.058      ┆ 0.057     │
+│ wong     ┆ false ┆ 17982 ┆ 0.78          ┆ 0.087       ┆ 0.134      ┆ 0.085     │
+└──────────┴───────┴───────┴───────────────┴─────────────┴────────────┴───────────┘
+
+[Plaza Vea -> Metro] consultas=7,514 corpus=13,912 sin_blocking=104,534,768 candidatos=691,262 blocking=0.15s tfidf=0.96s otras_similitudes_y_candados=0.54s total=1.65s
+pares verdaderos por código: 3637; el blocking conserva 98.6%
+estado de los candados en los pares verdaderos por código (e=igual, c=conflicto, u=desconocido):
+   contenido  c              157 4.3%
+   contenido  e             2798 76.9%
+   contenido  u              682 18.8%
+   marca      c              337 9.3%
+   marca      e             3300 90.7%
+   nucleo     difiere       1655 45.5%
+   nucleo     igual          889 24.4%
+   nucleo     subconjunto   1093 30.1%
+   pack       c              100 2.7%
+   pack       e             3185 87.6%
+   pack       u              352 9.7%
+   pares verdaderos con algún conflicto: 485 (13.3%)
+
+acierto del mejor candidato (vs código):
+   tfidf  acierto@1 = 57.3%
+   jw     acierto@1 = 49.4%
+   jac    acierto@1 = 37.9%
+   tfidf  acierto@5 = 90.0%
+
+-- política: similitud sola
+   tfidf>=0.0  aceptados= 7276 correctos= 2126 contradice_codigo=2663 sin_codigo_para_verificar=2487 precision=0.292–0.634 recall=0.585
+   tfidf>=0.6  aceptados= 5605 correctos= 2016 contradice_codigo=2033 sin_codigo_para_verificar=1556 precision=0.360–0.637 recall=0.554
+   tfidf>=0.7  aceptados= 4536 correctos= 1816 contradice_codigo=1579 sin_codigo_para_verificar=1141 precision=0.400–0.652 recall=0.499
+   tfidf>=0.8  aceptados= 3247 correctos= 1449 contradice_codigo=1035 sin_codigo_para_verificar= 763 precision=0.446–0.681 recall=0.398
+   tfidf>=0.9  aceptados= 1928 correctos=  899 contradice_codigo= 576 sin_codigo_para_verificar= 453 precision=0.466–0.701 recall=0.247
+
+-- política: sin ningún conflicto (c) en marca/contenido/pack
+   tfidf>=0.0  aceptados= 5419 correctos= 2697 contradice_codigo=1263 sin_codigo_para_verificar=1459 precision=0.498–0.767 recall=0.742
+   tfidf>=0.6  aceptados= 4158 correctos= 2466 contradice_codigo= 695 sin_codigo_para_verificar= 997 precision=0.593–0.833 recall=0.678
+   tfidf>=0.7  aceptados= 3397 correctos= 2187 contradice_codigo= 422 sin_codigo_para_verificar= 788 precision=0.644–0.876 recall=0.601
+   tfidf>=0.8  aceptados= 2501 correctos= 1710 contradice_codigo= 207 sin_codigo_para_verificar= 584 precision=0.684–0.917 recall=0.470
+   tfidf>=0.9  aceptados= 1548 correctos= 1090 contradice_codigo=  87 sin_codigo_para_verificar= 371 precision=0.704–0.944 recall=0.300
+
+-- política: marca, contenido y pack iguales
+   tfidf>=0.0  aceptados= 4149 correctos= 2266 contradice_codigo= 838 sin_codigo_para_verificar=1045 precision=0.546–0.798 recall=0.623
+   tfidf>=0.6  aceptados= 3305 correctos= 2057 contradice_codigo= 460 sin_codigo_para_verificar= 788 precision=0.622–0.861 recall=0.566
+   tfidf>=0.7  aceptados= 2722 correctos= 1818 contradice_codigo= 275 sin_codigo_para_verificar= 629 precision=0.668–0.899 recall=0.500
+   tfidf>=0.8  aceptados= 2049 correctos= 1444 contradice_codigo= 132 sin_codigo_para_verificar= 473 precision=0.705–0.936 recall=0.397
+   tfidf>=0.9  aceptados= 1293 correctos=  928 contradice_codigo=  58 sin_codigo_para_verificar= 307 precision=0.718–0.955 recall=0.255
+
+-- política: marca, contenido y pack iguales + núcleo igual o subconjunto
+   tfidf>=0.0  aceptados= 2098 correctos= 1459 contradice_codigo= 170 sin_codigo_para_verificar= 469 precision=0.695–0.919 recall=0.401
+   tfidf>=0.6  aceptados= 2071 correctos= 1444 contradice_codigo= 160 sin_codigo_para_verificar= 467 precision=0.697–0.923 recall=0.397
+   tfidf>=0.7  aceptados= 1989 correctos= 1402 contradice_codigo= 138 sin_codigo_para_verificar= 449 precision=0.705–0.931 recall=0.385
+   tfidf>=0.8  aceptados= 1733 correctos= 1236 contradice_codigo=  93 sin_codigo_para_verificar= 404 precision=0.713–0.946 recall=0.340
+   tfidf>=0.9  aceptados= 1214 correctos=  878 contradice_codigo=  49 sin_codigo_para_verificar= 287 precision=0.723–0.960 recall=0.241
+
+-- política: marca, contenido y pack iguales + núcleo idéntico (llave determinística)
+   tfidf>=0.0  aceptados= 1005 correctos=  736 contradice_codigo=  30 sin_codigo_para_verificar= 239 precision=0.732–0.970 recall=0.202
+   tfidf>=0.6  aceptados= 1005 correctos=  736 contradice_codigo=  30 sin_codigo_para_verificar= 239 precision=0.732–0.970 recall=0.202
+   tfidf>=0.7  aceptados= 1005 correctos=  736 contradice_codigo=  30 sin_codigo_para_verificar= 239 precision=0.732–0.970 recall=0.202
+   tfidf>=0.8  aceptados= 1002 correctos=  734 contradice_codigo=  30 sin_codigo_para_verificar= 238 precision=0.733–0.970 recall=0.202
+   tfidf>=0.9  aceptados=  991 correctos=  724 contradice_codigo=  29 sin_codigo_para_verificar= 238 precision=0.731–0.971 recall=0.199
+
+muestra: llave determinística que CONTRADICE al código (posibles falsos o códigos duplicados):
+    ('Gel Activador KATIVA Curly Plex Tubo 240ml', '07501032900700', 'Gel Activador Kativa Curly Plex 240ml', '07750075066816')
+    ('Pisco Puro VIÑAS DE ORO Quebranta Botella 700ml', '07751171000001', 'Pisco Puro Quebranta Viñas de Oro Botella 700ml', '07751171001121')
+    ('Vino Blanco NIETO SENETINER Chardonnay Botella 750ml', '07790070840288', 'Vino Blanco Chardonnay Nieto Senetiner Botella 750ml', '07793440702636')
+    ("Panetón D'ONOFRIO Bolsa 880g", '08445290900562', 'Panetón Donofrio Caja 880g', '08445290900739')
+    ('Cebada Instantánea ECCO Lata 170g', '07613287867148', 'Cebáda Instantánea Ecco 170g', '08445291667549')
+    ('Panetón BIMBO Bolsa 900g', '07750727865477', 'Panetón Bimbo Caja 900g', '07750727628133')
+    ('Ventresca de Atún en Aceite de Oliva FLORIDA Caja 112g', '07441008104032', 'Ventresca de Atún en Aceite de Oliva Florida 112g', '07751158014366')
+    ('Yogurt Griego GLORIA Natural Vaso 120g', '07751271038638', 'Yogurt Gloria Griego Sabor Natural 120g', '07751271032346')
+    ('Shampoo Head & Shoulders Anti-Comezón Frasco 375ml', '07500435231237', 'Pack Head & Shoulders Anti-Comezón: Shampoo 375ml + Shampoo 180ml', '07500435247771')
+    ('Queso Crema\xa0Light DELICE\xa0Caja 190g', '03600524258276', 'Queso Crema Delice Light 190g', '07750618003797')
+
+[Tottus -> Plaza Vea + Metro + Wong] consultas=6,167 corpus=43,086 sin_blocking=265,711,362 candidatos=1,274,627 blocking=0.51s tfidf=2.03s otras_similitudes_y_candados=0.88s total=3.43s
+Tottus: resultado del mejor candidato por producto
+   0 sin candidatos                                                     159 2.6%
+   1 llave determinística exacta                                       1205 19.5%
+   2 candados iguales + nucleo subconjunto + tfidf>=0.8                 739 12.0%
+   3 candados iguales + tfidf>=0.6 (zona de clasificador/revisión)     1148 18.6%
+   4 misma marca, medida incompleta, tfidf>=0.6                         891 14.4%
+   5 solo candidatos débiles o en conflicto                            2025 32.8%
+
+muestra Tottus — llave determinística exacta:
+    (1.0, 'ELVIVE', 'Crema para Peinar Glycolic Gloss Botella 300 mL', 'wong', 'Crema para Peinar Elvive Glycolic Gloss 300ml')
+    (1.0, 'CLOROX', 'Lejía Tradicional Botella 4 Kg', 'metro', 'Lejía Clorox Tradicional 4kg')
+    (1.0, 'Dento', 'Enjuague Bucal Menta Natural Botella 500 mL', 'plazavea', 'Enjuague Bucal DENTO Menta Natural Frasco 500ml')
+    (1.0, 'GLORIA', 'Leche Condensada Lata 393\u202fg', 'plazavea', 'Leche Condensada GLORIA Lata 393g')
+    (1.0, 'COMPASS', 'Mermelada Fresa Envase 350 g', 'plazavea', 'Mermelada COMPASS Fresa Pote 350g')
+    (1.0, 'NOSOTRAS', 'Jabón Íntimo Herbal Envase 200 mL', 'wong', 'Jabón Íntimo Nosotras Herbal 200ml')
+    (1.0, 'GLORIA', 'Panetón Bolsa 900 g', 'metro', 'Panetón Gloria Lata 900g')
+    (1.0, 'SIBARITA', 'Canela Entera Bolsa 10 g', 'wong', 'Canela Entera Sibarita Sobre 10 g')
+    (1.0, 'CAFETAL', 'Café Instantáneo Cafétal Doypack 150 g', 'plazavea', 'Café Instantáneo CAFETAL Doypack 150g')
+
+muestra Tottus — candados iguales, núcleo subconjunto, tfidf>=0.8:
+    (0.83, 'SANTIAGO QUEIROLO', 'Vino Borgoña Botella 750 mL', 'plazavea', 'Vino Tinto SANTIAGO QUEIROLO Borgoña Barbera y Borgoña Botella 750ml')
+    (0.87, 'BOLIVAR', 'Suavizante Bolívar Cuidado Total Floral Envase 4.8 L', 'plazavea', 'Suavizante BOLÍVAR Cuidado Total Floral Galonera 4.8L')
+    (0.89, 'REAL', 'Solido de Atún en Oliva Lata 140 g', 'metro', 'Sólido de Atún en Aceite de Oliva Real 140g')
+    (0.89, 'DANLAC', 'Yogurt Kefir Natural Botella 900 g', 'wong', 'Kéfir Natural Danlac Botella 900g')
+    (0.88, 'NATURES HEART', 'Bebida de Almendra Sin Azúcar Caja 946 mL', 'wong', "Bebida de Almendra Coco Nature's Heart Sin Azúcar Caja 946ml")
+    (0.92, 'PANTENE', 'Acondicionador Rizos Definidos Botella 400 mL', 'plazavea', 'Acondicionador PANTENE Pro-V Rizos Definidos Botella 400ml')
+    (0.85, 'CAFETAL', 'Cafe Instantaneo Envase 180 g', 'plazavea', 'Café Instantáneo CAFETAL Clásico Frasco 180g')
+    (0.92, 'MIMASKOT', 'Alimento para Gato Esterilizados Bolsa 1 Kg', 'plazavea', 'Alimento para Gato MIMASKOT Adultos Esterilizados Bolsa 1Kg')
+    (0.93, 'WHISKAS', 'Alimento Húmedo Gatos Adultos Atún Doypack 85 g', 'wong', 'Whiskas Alimento Húmedo para Gatos Adultos Sabor Atún Pouch 85 gr')
+
+muestra Tottus — candados iguales, núcleo difiere, tfidf 0.6–0.8:
+    (0.69, 'ECOANDINO', 'Chia Negra en Granos Orgánica Doypack 200 g', 'wong', 'Maca Negra en Polvo Ecoandino Orgánico 200g')
+    (0.79, 'BON O BON', 'Bombones Blanco Caja 270 g', 'metro', 'Bombones Bon o Bon Pistacho 270g')
+    (0.72, 'DANLAC', 'Yogurt Griego Descremado Natural Envase 420 g', 'wong', 'Yogurt Griego Descremado con Arándano Danlac Frasco 420g')
+    (0.63, 'GLADE', 'Ambientador Aerosol Elixir Floral Envase 400 mL', 'metro', 'Ambientador Glade Aerosol Vainilla 400ml')
+    (0.73, 'REXONA', 'Antitranspirante en Spray Men Invisible Envase 150 mL', 'wong', 'Antitranspirante en Aerosol Rexona Men Antibacterial + Invisible 150ml')
+    (0.72, 'ELVIVE', 'Shampoo Glycolic Gloss Botella 370 mL', 'wong', 'Acondicionador Elvive Glycolic Gloss 370ml')
+    (0.79, 'BE NATURAL', 'Mascarilla Lisso Keratina Envase 350 g', 'wong', 'Mascarilla Capilar Lisso Keratin 350g')
+    (0.74, 'OLD SPICE', 'Antitranspirante en Spray Adventure Madera Envase 150 mL', 'wong', 'Antitranspirante en Spray Old Spice Leña 150ml')
+    (0.62, 'HERBAL ESSENCES', 'Acondicionador Suavidad Rosa Mosqueta Botella 400 mL', 'plazavea', 'Acondicionador HERBAL ESSENCES Chamomile Frasco 400ml')
+
+[catálogo propio completo] 49,253 productos; candidatos entre tiendas con el blocking completo: 6,750,079 (vs 1,212,904,378) en 0.91s
+wall=7.33s maxrss=1802004KB

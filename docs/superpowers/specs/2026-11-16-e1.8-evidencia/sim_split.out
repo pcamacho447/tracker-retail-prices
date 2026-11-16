@@ -1,0 +1,31 @@
+universo en 9.0s
+   ('Z1', 'marketplace', 39)
+   ('Z1', 'metro-wong', 8789)
+   ('Z1', 'plazavea-cencosud', 6214)
+   ('Z2', 'marketplace', 54)
+   ('Z2', 'metro-wong', 25)
+   ('Z2', 'plazavea-cencosud', 1133)
+   ('Z3', 'metro-wong', 78)
+   ('Z3', 'plazavea-cencosud', 741)
+   ('Z3', 'tottus-otras', 2246)
+   ('Z4', 'metro-wong', 42397)
+   ('Z4', 'plazavea-cencosud', 37362)
+   ('Z4', 'tottus-otras', 32781)
+   ('Z5', 'metro-wong', 32418)
+   ('Z5', 'plazavea-cencosud', 36444)
+   ('Z5', 'tottus-otras', 34010)
+   ('Z6', 'metro-wong', 2631183)
+   ('Z6', 'plazavea-cencosud', 2678772)
+   ('Z6', 'tottus-otras', 1205590)
+muestra: 1200 Counter({'Z1': 300, 'Z3': 300, 'Z4': 250, 'Z5': 200, 'Z2': 100, 'Z6': 50})
+SKU distintos en la muestra: 2308
+solo pares muestreados                 componentes= 1109  pares en los 5 mayores=[3, 3, 3, 3, 3]  (0.2% en el mayor)
++ mismo código                         componentes= 1079  pares en los 5 mayores=[4, 3, 3, 3, 3]  (0.3% en el mayor)
++ código + llave exacta                componentes= 1064  pares en los 5 mayores=[6, 4, 3, 3, 3]  (0.5% en el mayor)
++ código + familia (marca y núcleo)    componentes=  990  pares en los 5 mayores=[8, 7, 6, 6, 5]  (0.7% en el mayor)
++ código + misma marca                 componentes=  437  pares en los 5 mayores=[38, 37, 27, 21, 19]  (3.2% en el mayor)
+pares+código+familia   V1 regla fija  Z1:69/27/204  Z2:39/31/30  Z3:66/29/205  Z4:69/84/97  Z5:69/57/74  Z6:13/16/21
+pares+código+familia   V2 balanceado  Z1:75/30/195  Z2:40/30/30  Z3:75/30/195  Z4:100/75/75  Z5:80/60/60  Z6:20/15/15
+pares+código+marca     V1 regla fija  Z1:69/24/207  Z2:20/21/59  Z3:65/36/199  Z4:67/36/147  Z5:56/44/100  Z6:12/12/26
+pares+código+marca     V2 balanceado  Z1:75/30/195  Z2:40/30/30  Z3:75/30/195  Z4:100/75/75  Z5:80/60/60  Z6:20/15/15
+con familia+V2: marcas presentes en test que también están en entrenamiento: 108 de 311

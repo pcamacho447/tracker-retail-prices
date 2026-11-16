@@ -1,0 +1,68 @@
+consultas (Plaza Vea propia con gtin global único): 7514 | corpus Metro: 13912 | con par verdadero: 3637 | sin par: 3877
+producto cruzado sin blocking: 104,534,768 pares
+
+== Ruido en la verdad por código de barras (pares verdaderos) ==
+[(3637, 0.907, 0.937, 0.822, 0.029, 0.242)]
+
+== Blocking: pares candidatos y cuántos pares verdaderos conserva ==
+  marca                                      candidatos=   199,705  reduccion=99.8090%  conserva_verdaderos=90.7%  (0.01s)
+  cantidad total                             candidatos= 1,248,359  reduccion=98.8058%  conserva_verdaderos=77.0%  (0.01s)
+  marca Y cantidad                           candidatos=    22,334  reduccion=99.9786%  conserva_verdaderos=70.1%  (0.00s)
+  comparte >=2 tokens nucleo                 candidatos=   368,754  reduccion=99.6472%  conserva_verdaderos=81.9%  (0.14s)
+  marca O (cantidad Y comparte token)        candidatos=   478,852  reduccion=99.5419%  conserva_verdaderos=97.5%  (0.03s)
+  marca O (cantidad Y token) O >=2 tokens    candidatos=   672,743  reduccion=99.3564%  conserva_verdaderos=98.8%  (0.15s)
+
+bloque de trabajo: 672,743 pares en 0.16s (conserva 98.8% de los pares verdaderos)
+  jaro_winkler (DuckDB)              10,206,847 pares/s  (0.07s)
+  levenshtein norm. (DuckDB)            893,651 pares/s  (0.75s)
+  jaccard tokens nucleo (DuckDB)      2,010,303 pares/s  (0.33s)
+  TF-IDF 3-gramas coseno (SQL DuckDB)      619,984 pares/s  (1.09s)
+  difflib.SequenceMatcher (stdlib)       15,226 pares/s  (1 hilo, muestra 20000)
+  fuerza bruta jaro_winkler sin blocking: 104,534,768 pares en 21.6s (4,829,003 pares/s)
+
+== Calidad: decisión = mejor candidato de cada consulta, aceptado si puntaje >= umbral ==
+   precision = aceptados correctos / aceptados ; recall = aceptados correctos / consultas con par verdadero
+
+-- sin candados
+   jaro_winkler  acierto@1=49.6% | >=0.5: P=0.248 R=0.496 | >=0.6: P=0.248 R=0.496 | >=0.7: P=0.254 R=0.493 | >=0.8: P=0.258 R=0.477 | >=0.9: P=0.396 R=0.345 | >=0.95: P=0.600 R=0.163
+   levenshtein   acierto@1=46.6% | >=0.5: P=0.256 R=0.444 | >=0.6: P=0.303 R=0.396 | >=0.7: P=0.389 R=0.296 | >=0.8: P=0.528 R=0.185 | >=0.9: P=0.610 R=0.060 | >=0.95: P=0.736 R=0.051
+   jaccard_tok   acierto@1=38.4% | >=0.5: P=0.223 R=0.338 | >=0.6: P=0.238 R=0.288 | >=0.7: P=0.254 R=0.217 | >=0.8: P=0.244 R=0.173 | >=0.9: P=0.230 R=0.138 | >=0.95: P=0.230 R=0.138
+   tfidf         acierto@1=74.8% | >=0.5: P=0.441 R=0.734 | >=0.6: P=0.495 R=0.692 | >=0.7: P=0.556 R=0.568 | >=0.8: P=0.627 R=0.382 | >=0.9: P=0.672 R=0.159 | >=0.95: P=0.720 R=0.067
+
+-- candado: misma marca
+   jaro_winkler  acierto@1=53.3% | >=0.5: P=0.329 R=0.533 | >=0.6: P=0.331 R=0.532 | >=0.7: P=0.347 R=0.529 | >=0.8: P=0.360 R=0.492 | >=0.9: P=0.492 R=0.327 | >=0.95: P=0.605 R=0.152
+   levenshtein   acierto@1=50.1% | >=0.5: P=0.345 R=0.463 | >=0.6: P=0.405 R=0.392 | >=0.7: P=0.483 R=0.282 | >=0.8: P=0.566 R=0.173 | >=0.9: P=0.618 R=0.059 | >=0.95: P=0.745 R=0.050
+   jaccard_tok   acierto@1=51.9% | >=0.5: P=0.410 R=0.416 | >=0.6: P=0.443 R=0.350 | >=0.7: P=0.453 R=0.255 | >=0.8: P=0.447 R=0.206 | >=0.9: P=0.452 R=0.175 | >=0.95: P=0.452 R=0.175
+   tfidf         acierto@1=68.9% | >=0.5: P=0.478 R=0.674 | >=0.6: P=0.518 R=0.633 | >=0.7: P=0.563 R=0.518 | >=0.8: P=0.625 R=0.352 | >=0.9: P=0.669 R=0.146 | >=0.95: P=0.725 R=0.063
+
+-- candados: marca + cantidad total + pack
+   jaro_winkler  acierto@1=54.8% | >=0.5: P=0.440 R=0.548 | >=0.6: P=0.440 R=0.546 | >=0.7: P=0.455 R=0.530 | >=0.8: P=0.471 R=0.472 | >=0.9: P=0.582 R=0.304 | >=0.95: P=0.711 R=0.140
+   levenshtein   acierto@1=51.3% | >=0.5: P=0.450 R=0.449 | >=0.6: P=0.501 R=0.365 | >=0.7: P=0.582 R=0.258 | >=0.8: P=0.660 R=0.157 | >=0.9: P=0.726 R=0.048 | >=0.95: P=0.772 R=0.041
+   jaccard_tok   acierto@1=61.3% | >=0.5: P=0.633 R=0.458 | >=0.6: P=0.672 R=0.380 | >=0.7: P=0.689 R=0.280 | >=0.8: P=0.684 R=0.224 | >=0.9: P=0.701 R=0.192 | >=0.95: P=0.701 R=0.192
+   tfidf         acierto@1=63.1% | >=0.5: P=0.562 R=0.609 | >=0.6: P=0.600 R=0.564 | >=0.7: P=0.639 R=0.467 | >=0.8: P=0.693 R=0.320 | >=0.9: P=0.704 R=0.136 | >=0.95: P=0.737 R=0.056
+
+== Falsos aceptados con TF-IDF >= 0.8 y sin candados: ¿en qué difieren del producto consultado? ==
+[(827, 0.086, 0.271, 0.071, 0.293)]
+    (0.923, 'Acondicionador DOVE Óleo Nutrición Frasco 370ml', 'Acondicionador Dove Óleo Nutrición 370ml')
+    (0.959, 'Aceite de Oliva EL OLIVAR Extra Virgen Botella 200ml', 'Aceite de Oliva El Olivar Extra Virgen Botella 200 ml')
+    (0.941, 'Toallas Higiénicas NOSOTRAS Buenas Noches Invisible Paquete 24un', 'Toallas Higiénicas Nosotras Buenas Noches Invisible Tela 24un')
+    (0.934, 'Pañales para Adulto PLENITUD Classic Talla G/XG Paquete 20un', 'Pañales para Adulto Plenitud Classic Talla G/XG 20un')
+    (0.929, 'Pisco Mosto Verde Italia CUATRO GALLOS Colección de Artistas Botella 750ml', 'Pisco Mosto Verde Italia Cuatro Gallos Colección Artistas 750ml')
+    (0.951, 'Limpiador Gamuza SANTIAGO Botella 100ml', 'Limpiador Gamuza Santiago 100ml')
+    (0.909, 'Trozos de Atún en Aceite Vegetal A1 Lata 140g', 'Trozos de Atún en Aceite Vegetal A1 140g')
+    (1.0, 'Gaseosa CRUSH Naranja Botella 3L', 'Gaseosa Crush Naranja Botella 3L')
+    (0.939, 'Agua Mineral SAN MATEO Sin Gas Botella 600ml', 'Agua Sin Gas Mineral San Mateo Botella 600ml')
+    (0.922, 'Cepillo de Dientes ORAL-B Stages 1un', 'Cepillo de Dientes Oral B Stages 3+')
+    (0.934, 'Detergente en Polvo OPAL Antibacterial Bolsa 4Kg', 'Detergente en Polvo Opal Antibacterial 4kg')
+    (1.0, 'Mezcla Láctea IDEAL Cremosita Lata 390g', 'Mezcla Láctea Ideal Cremosita Lata 390g')
+    (0.98, 'Cebada Instantánea KIMBO Doypack 100g', 'Cebada Instantánea Kimbo Doypack 100 g Cebada Instantánea Kimbo Doypack 100g')
+    (1.0, 'Mezcla Láctea en Polvo ANCHOR Lata  800g', 'Mezcla Láctea en Polvo Anchor Lata 800g')
+
+== Llave determinística exacta (marca, unidad, cantidad total, pack, tokens núcleo) ==
+   pares aceptados=1025  precision=0.689  recall=0.194
+
+== Volumen del problema real (catálogo propio de las 4 tiendas, pares entre tiendas distintas) ==
+   marca                 2,553,547 pares  (0.07s)  vs 1,212,904,378 sin blocking
+   marca Y cantidad        178,475 pares  (0.02s)  vs 1,212,904,378 sin blocking
+   Tottus (6167) contra las otras tres, bloque por marca: 567,393 pares; tottus sin ninguna marca coincidente:  1331
+wall=26.78s maxrss=1212280KB
