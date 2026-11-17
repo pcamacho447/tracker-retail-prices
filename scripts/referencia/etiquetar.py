@@ -39,6 +39,14 @@ DESC_ATRIBUTO = {
     "otro": "otra cosa",
 }
 
+NEUTRAS = frozenset("""
+lata latas caja cajas tetrapak tetra pak bolsa bolsas bolsita bolsitas sobre sobres doypack sachet sachets pouch
+botella botellas frasco frascos pote potes tarro tarros galonera galoneras vaso vasos balde baldes bidon bidones pet
+bandeja bandejas tubo tubos blister blisters malla mallas envase empaque paquete sabor
+un und unid unids unidad unidades x
+g gr grs gramo gramos kg kilo kilos mg ml cc l lt lts litro litros oz onza onzas lb lbs libra libras
+""".split())
+
 ATRIBUTOS = {
     "t": "tipo",
     "v": "variante",
@@ -196,16 +204,56 @@ def only_in_each_side(left: str, right: str) -> tuple[list[str], list[str]]:
     return izq, der
 
 
+def _format_motivos_list(descs: list[str]) -> str:
+    if not descs:
+        return ""
+    if len(descs) == 1:
+        return descs[0]
+    return f"{', '.join(descs[:-1])} y {descs[-1]}"
+
+
 def describe_pair_label(rec: dict[str, Any]) -> str:
     """Genera la confirmación tras guardar un par."""
     etq = rec.get("etiqueta")
     if etq == "MATCH":
         return "✔ Guardado: SÍ es el mismo artículo."
-    attr = rec.get("atributo")
-    attr_desc = DESC_ATRIBUTO.get(attr, attr or "")
+    attrs = rec.get("atributos") or ([rec["atributo"]] if rec.get("atributo") else [])
+    descs = [DESC_ATRIBUTO.get(a, a) for a in attrs]
+    joined = _format_motivos_list(descs)
     if etq == "NON_MATCH":
-        return f"✔ Guardado: NO es el mismo artículo — cambia {attr_desc}."
-    return f"✔ Guardado: NO DECIDIDO — falta confirmar {attr_desc}."
+        return f"✔ Guardado: NO es el mismo artículo — cambia {joined}."
+    return f"✔ Guardado: NO DECIDIDO — falta confirmar {joined}."
+
+
+def palabras_a_confirmar(item: dict[str, Any]) -> list[str]:
+    """Extrae palabras exclusivas de cada lado que no son neutras ni parte de la marca."""
+    raw_a = item.get("a", {}).get("raw_name") or ""
+    raw_b = item.get("b", {}).get("raw_name") or ""
+    izq, der = only_in_each_side(raw_a, raw_b)
+
+    brand_a = item.get("a", {}).get("brand") or ""
+    brand_b = item.get("b", {}).get("brand") or ""
+    brand_tokens = set(tokenize_side(brand_a) + tokenize_side(brand_b))
+
+    seen = set()
+    res = []
+    for w in izq + der:
+        if w not in NEUTRAS and w not in brand_tokens and w not in seen:
+            seen.add(w)
+            res.append(w)
+    return res
+
+
+def parse_razones(texto: str) -> list[str] | None:
+    """Parsea opciones 1-7 separadas por espacios o comas. Devuelve lista de atributos ordenados por número."""
+    parts = texto.replace(",", " ").split()
+    if not parts:
+        return None
+    for p in parts:
+        if p not in RAZONES_PARES:
+            return None
+    sorted_digits = sorted(set(parts), key=int)
+    return [RAZONES_PARES[d] for d in sorted_digits]
 
 
 def render_pair(item: dict[str, Any], width: int = 100) -> str:
@@ -269,10 +317,58 @@ def render_name(item: dict[str, Any], width: int = 100) -> str:
     return "\n".join(lines)
 
 
-def ask_pair(input_fn: Callable[[str], str]) -> dict[str, Any] | None:
+def ask_pair(
+    input_fn: Callable[[str], str],
+    palabras: list[str] | None = None,
+) -> dict[str, Any] | None:
     """Pregunta por el par y devuelve la etiqueta o None si sale."""
     t0 = time.time()
     nota = ""
+
+    def _ask_reasons(
+        etiqueta: str, pal_rev: list[str] | None, conf: str | None
+    ) -> dict[str, Any] | None | bool:
+        pregunta_motivo = (
+            "¿Qué cambia entre los dos? Marca todo lo que cambie, separado por espacios (ej.: 2 3)"
+            if etiqueta == "NON_MATCH"
+            else "¿Qué datos no pudiste confirmar? Márcalos todos, separados por espacios (ej.: 2 3)"
+        )
+        prompt_razon = (
+            f"{pregunta_motivo}\n"
+            "  1  El tipo de producto        (shampoo / acondicionador)\n"
+            "  2  La variante                (sabor, aroma, versión: palta / coco)\n"
+            "  3  El peso o volumen          (370 ml / 750 ml)\n"
+            "  4  Las unidades del paquete   (1 lata / sixpack)\n"
+            "  5  El envase                  (bolsa / caja, lata / botella)\n"
+            "  6  La marca\n"
+            "  7  Otra cosa                  (combo frente a producto suelto)\n"
+            "  (v: volver a la pregunta anterior)\n"
+            "> "
+        )
+        while True:
+            try:
+                r_choice = input_fn(prompt_razon).strip()
+            except (KeyboardInterrupt, EOFError):
+                return None
+            if r_choice.lower() == "v":
+                return True
+            parsed = parse_razones(r_choice)
+            if parsed:
+                segundos = round(time.time() - t0, 2)
+                return {
+                    "etiqueta": etiqueta,
+                    "atributo": parsed[0],
+                    "atributos": parsed,
+                    "palabras_revisadas": pal_rev,
+                    "confirmacion": conf,
+                    "nota": nota,
+                    "etiquetador": "propietario",
+                    "ts": datetime.now(LIMA_TZ).isoformat(),
+                    "segundos": segundos,
+                    "version_guia": GUIA_VERSION,
+                }
+            print("Opción no válida. Escribe uno o más números del 1 al 7, separados por espacios, o 'v' para volver.")
+
     while True:
         prompt_main = (
             "¿Es exactamente el mismo artículo? (lo mismo que recibirías al comprar cualquiera de los dos)\n"
@@ -299,62 +395,68 @@ def ask_pair(input_fn: Callable[[str], str]) -> dict[str, Any] | None:
             continue
 
         if choice.lower() == "s":
-            segundos = round(time.time() - t0, 2)
-            return {
-                "etiqueta": "MATCH",
-                "atributo": None,
-                "nota": nota,
-                "etiquetador": "propietario",
-                "ts": datetime.now(LIMA_TZ).isoformat(),
-                "segundos": segundos,
-                "version_guia": GUIA_VERSION,
-            }
+            if palabras:
+                prompt_segunda = (
+                    f"Estas palabras aparecen solo en un lado: {' · '.join(palabras)}\n"
+                    "¿Alguna cambia el artículo (sabor, aroma, versión, tamaño, unidades)?\n"
+                    "  1  No, ninguna: es el mismo artículo\n"
+                    "  2  Sí, alguna cambia: no es el mismo artículo\n"
+                    "  (v: volver a la pregunta anterior)\n"
+                    "> "
+                )
+                volver_main = False
+                while True:
+                    try:
+                        ans2 = input_fn(prompt_segunda).strip()
+                    except (KeyboardInterrupt, EOFError):
+                        return None
+                    if ans2.lower() == "v":
+                        volver_main = True
+                        break
+                    if ans2 == "1":
+                        segundos = round(time.time() - t0, 2)
+                        return {
+                            "etiqueta": "MATCH",
+                            "atributo": None,
+                            "atributos": [],
+                            "palabras_revisadas": list(palabras),
+                            "confirmacion": "ninguna",
+                            "nota": nota,
+                            "etiquetador": "propietario",
+                            "ts": datetime.now(LIMA_TZ).isoformat(),
+                            "segundos": segundos,
+                            "version_guia": GUIA_VERSION,
+                        }
+                    if ans2 == "2":
+                        res_reasons = _ask_reasons("NON_MATCH", list(palabras), "alguna")
+                        if res_reasons is True:
+                            volver_main = True
+                            break
+                        return res_reasons
+                    print("Responde 1, 2 o 'v'.")
+                if volver_main:
+                    continue
+            else:
+                segundos = round(time.time() - t0, 2)
+                return {
+                    "etiqueta": "MATCH",
+                    "atributo": None,
+                    "atributos": [],
+                    "palabras_revisadas": None,
+                    "confirmacion": None,
+                    "nota": nota,
+                    "etiquetador": "propietario",
+                    "ts": datetime.now(LIMA_TZ).isoformat(),
+                    "segundos": segundos,
+                    "version_guia": GUIA_VERSION,
+                }
 
         if choice.lower() == "n" or choice == "?":
             etiqueta = "NON_MATCH" if choice.lower() == "n" else "UNCERTAIN"
-            pregunta_motivo = (
-                "¿Qué cambia entre los dos? (si cambian varias cosas, elige la primera de la lista)"
-                if etiqueta == "NON_MATCH"
-                else "¿Qué dato no pudiste confirmar?"
-            )
-            prompt_razon = (
-                f"{pregunta_motivo}\n"
-                "  1  El tipo de producto        (shampoo / acondicionador)\n"
-                "  2  La variante                (sabor, aroma, versión: palta / coco)\n"
-                "  3  El peso o volumen          (370 ml / 750 ml)\n"
-                "  4  Las unidades del paquete   (1 lata / sixpack)\n"
-                "  5  El envase                  (bolsa / caja, lata / botella)\n"
-                "  6  La marca\n"
-                "  7  Otra cosa                  (combo frente a producto suelto)\n"
-                "  (v: volver a la pregunta anterior)\n"
-                "> "
-            )
-
-            volver = False
-            while True:
-                try:
-                    r_choice = input_fn(prompt_razon).strip()
-                except (KeyboardInterrupt, EOFError):
-                    return None
-
-                if r_choice.lower() == "v":
-                    volver = True
-                    break
-                if r_choice in RAZONES_PARES:
-                    segundos = round(time.time() - t0, 2)
-                    return {
-                        "etiqueta": etiqueta,
-                        "atributo": RAZONES_PARES[r_choice],
-                        "nota": nota,
-                        "etiquetador": "propietario",
-                        "ts": datetime.now(LIMA_TZ).isoformat(),
-                        "segundos": segundos,
-                        "version_guia": GUIA_VERSION,
-                    }
-                print("Opción no válida. Ingresa un número del 1 al 7 o 'v' para volver.")
-
-            if volver:
+            res_reasons = _ask_reasons(etiqueta, None, None)
+            if res_reasons is True:
                 continue
+            return res_reasons
 
         print("Opción no válida.")
 
@@ -571,7 +673,8 @@ def main(argv: list[str] | None = None) -> int:
         print(f"\n{args.kind.capitalize()} {cur_idx}/{total_items} (etiquetados: {len(labels)})")
         if args.kind == "pares":
             print(render_pair(cur_item))
-            res = ask_pair(input)
+            palabras = palabras_a_confirmar(cur_item)
+            res = ask_pair(input, palabras=palabras)
         else:
             print(render_name(cur_item))
             brand = cur_item["producto"].get("brand")

@@ -126,7 +126,7 @@ def test_ask_pair_yes():
     assert res is not None
     assert res["etiqueta"] == "MATCH"
     assert res["atributo"] is None
-    assert res["version_guia"] == "2"
+    assert res["version_guia"] == GUIA_VERSION
 
 def test_ask_pair_no_with_reason():
     inputs = iter(["n", "2"])
@@ -247,7 +247,7 @@ def test_name_tea_total():
     assert res["contenido_unidad"] == "g"
     assert res["contenido_es"] == "total"
     assert res["presentacion"] is None
-    assert res["version_guia"] == "2"
+    assert res["version_guia"] == GUIA_VERSION
 
 def test_name_single_unit_skips_question_5():
     # n, 1, 1, "500 g", =, 3, "", "" -> contenido_es "unidad" sin preguntar; presentacion "flexible"
@@ -363,3 +363,92 @@ def test_no_defaults_in_name_fields():
     assert res["contenido_es"] == "unidad"
     assert res["presentacion"] is None
     assert res["combo"] is False
+
+def test_palabras_a_confirmar_quita_neutras_y_marca():
+    from scripts.referencia.etiquetar import palabras_a_confirmar
+    item_mora = {
+        "a": {"raw_name": "Yogurt Laive Mora 1 kg", "brand": "Laive"},
+        "b": {"raw_name": "Yogurt Laive Fresa 1 kg", "brand": "Laive"}
+    }
+    assert palabras_a_confirmar(item_mora) == ["mora", "fresa"]
+
+    item_frasco = {
+        "a": {"raw_name": "Mermelada Frasco 370ml", "brand": "Gloria"},
+        "b": {"raw_name": "Mermelada 370 ml", "brand": "Gloria"}
+    }
+    assert palabras_a_confirmar(item_frasco) == []
+
+    item_elvive = {
+        "a": {"raw_name": "Shampoo ELVIVE Glycolic 370ml", "brand": "ELVIVE"},
+        "b": {"raw_name": "Shampoo Glycolic Envase 370 mL", "brand": "L'Oreal"}
+    }
+    assert palabras_a_confirmar(item_elvive) == []
+
+    item_denti = {
+        "a": {"raw_name": "Dentitoy Bolsa 4 unid Pack x 3", "brand": "Dentitoy"},
+        "b": {"raw_name": "Dentitoy 4un", "brand": "Dentitoy"}
+    }
+    res_denti = palabras_a_confirmar(item_denti)
+    assert "pack" in res_denti
+    assert "3" in res_denti
+
+def test_parse_razones():
+    from scripts.referencia.etiquetar import parse_razones
+    assert parse_razones("2 3") == ["variante", "contenido"]
+    assert parse_razones("3,2") == ["variante", "contenido"]
+    assert parse_razones("2 2") == ["variante"]
+    assert parse_razones("8") is None
+    assert parse_razones("2a") is None
+    assert parse_razones("") is None
+
+def test_ask_pair_segunda_pregunta_confirma():
+    inputs = iter(["s", "1"])
+    res = ask_pair(lambda p: next(inputs), palabras=["mora", "fresa"])
+    assert res is not None
+    assert res["etiqueta"] == "MATCH"
+    assert res["confirmacion"] == "ninguna"
+    assert res["palabras_revisadas"] == ["mora", "fresa"]
+    assert res["atributos"] == []
+
+def test_ask_pair_segunda_pregunta_corrige():
+    inputs = iter(["s", "2", "2"])
+    res = ask_pair(lambda p: next(inputs), palabras=["mora", "fresa"])
+    assert res is not None
+    assert res["etiqueta"] == "NON_MATCH"
+    assert res["atributo"] == "variante"
+    assert res["atributos"] == ["variante"]
+    assert res["confirmacion"] == "alguna"
+    assert res["palabras_revisadas"] == ["mora", "fresa"]
+
+def test_ask_pair_sin_palabras_no_pregunta():
+    inputs = iter(["s"])
+    res = ask_pair(lambda p: next(inputs), palabras=[])
+    assert res is not None
+    assert res["etiqueta"] == "MATCH"
+    assert res["palabras_revisadas"] is None
+    assert res["confirmacion"] is None
+    assert res["atributos"] == []
+
+def test_ask_pair_varios_motivos():
+    inputs = iter(["n", "3 2"])
+    res = ask_pair(lambda p: next(inputs), palabras=[])
+    assert res is not None
+    assert res["etiqueta"] == "NON_MATCH"
+    assert res["atributo"] == "variante"
+    assert res["atributos"] == ["variante", "contenido"]
+
+def test_ask_pair_segunda_pregunta_invalida_y_volver():
+    inputs = iter(["s", "s", "v", "n", "4"])
+    res = ask_pair(lambda p: next(inputs), palabras=["mora", "fresa"])
+    assert res is not None
+    assert res["etiqueta"] == "NON_MATCH"
+    assert res["atributo"] == "pack"
+    assert res["atributos"] == ["pack"]
+
+def test_describe_pair_label_varios_motivos():
+    from scripts.referencia.etiquetar import describe_pair_label
+    rec1 = {"etiqueta": "NON_MATCH", "atributos": ["variante", "contenido"]}
+    assert describe_pair_label(rec1) == "✔ Guardado: NO es el mismo artículo — cambia la variante y el peso o volumen."
+
+    rec2 = {"etiqueta": "UNCERTAIN", "atributos": ["variante", "contenido", "presentacion"]}
+    assert describe_pair_label(rec2) == "✔ Guardado: NO DECIDIDO — falta confirmar la variante, el peso o volumen y el envase."
