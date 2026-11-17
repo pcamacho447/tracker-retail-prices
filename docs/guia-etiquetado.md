@@ -1,4 +1,4 @@
-# Guía de etiquetado del conjunto de referencia (versión 3)
+# Guía de etiquetado del conjunto de referencia (versión 4)
 
 Tus respuestas son la verdad contra la que se mide todo el sistema. Responde lo que es cierto, no lo que crees que el sistema diría. La herramienta no te muestra lo que piensa el sistema, a propósito.
 
@@ -48,15 +48,10 @@ Responde **solo con lo que dice el texto de la pantalla** (nombre, marca y categ
    - `c`: de cada unidad ("Botella 750ml Paquete 6un": cada botella tiene 750 ml);
    - `t`: del total ("Té Pack 100 Und 120 g": los 120 g son de las 100 bolsitas juntas).
 6. **Marca:** `=` copia el campo marca. Si ese campo está vacío o equivocado, escribe la marca que aparece en el nombre.
-7. **¿Qué envase dice el nombre?**
-   - `1` lata;
-   - `2` caja o tetrapak;
-   - `3` bolsa, sobre, doypack, sachet o pouch;
-   - `4` botella, frasco, pote, tarro, galonera, vaso, balde, bidón o pet;
-   - `5` otro (bandeja, tubo, blíster, malla);
-   - `-` no lo dice ("Envase" y "Empaque" tampoco lo dicen).
 
-**La herramienta revisa el peso y el envase.** Si escribes un peso cuyo número no aparece en el nombre, o eliges un envase cuya palabra no aparece en el nombre, te avisa y vuelve a preguntar. Si el nombre sí lo dice, pero de otra forma (una abreviatura como "Bot.", o "1/2 kg"), agrega `!` al final de tu respuesta (`4!`, `500 g!`) y explica en la nota dónde lo dice.
+**El envase ya no se pregunta en nombres:** la herramienta lo lee sola del nombre. En los pares sí cuenta, y ahí puedes usar lo que sabes del producto.
+
+**La herramienta revisa las unidades y el peso.** Si escribes un número de unidades o un peso que no aparece en el nombre, te avisa y vuelve a preguntar. Las unidades también valen si el nombre las dice con palabras: twopack o dúo (2), tripack o trío (3), six pack (6), docena (12). Si el nombre lo dice de otra forma (por ejemplo "1/2 kg"), responde `-` y explícalo en la nota.
 
 Antes de guardar, la herramienta te muestra un resumen. Enter guarda y `r` vuelve a empezar ese producto.
 
