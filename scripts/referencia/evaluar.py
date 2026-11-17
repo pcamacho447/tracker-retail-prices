@@ -32,7 +32,7 @@ from scripts.referencia.muestreo import (
     PAREJAS,
     CATEGORIAS,
 )
-from scripts.referencia.universo import load_features, score_pairs
+from scripts.referencia.universo import load_features, score_pairs, build_universe
 
 LIMA_TZ = timezone(timedelta(hours=-5))
 
@@ -302,26 +302,49 @@ def run_rendimiento(repo: Path, dt: str) -> None:
     dt_parts = [int(p) for p in dt.split("-")]
     day = datetime(dt_parts[0], dt_parts[1], dt_parts[2]).date()
 
-    df_day = load_day(repo, day)
-    print(f"Catálogo completo del día {dt}: {df_day.height} filas.")
+    df_full = load_day(repo, day)
+    df_60k = df_full.head(60000)
 
-    ts = []
-    for _ in range(5):
-        t0 = time.perf_counter()
-        _ = extract_v0(df_day.lazy()).collect()
-        ts.append(time.perf_counter() - t0)
-    print(f"extract_v0 mediana: {sorted(ts)[2]:.3f}s")
+    # Copia x5 con sufijo en sku_id
+    copies = []
+    for i in range(5):
+        c = df_full.with_columns(sku_id=pl.col("sku_id") + f"_c{i}")
+        copies.append(c)
+    df_x5 = pl.concat(copies)
 
-    con = duckdb.connect()
-    con.execute("set threads=16")
-    df_feats = extract_v0(df_day.lazy()).collect()
-    t0 = time.perf_counter()
-    counts = build_universe(con, df_feats)
-    t_uni = time.perf_counter() - t0
-    print(f"build_universe tiempo: {t_uni:.2f}s, zonas: {counts}")
+    print(f"# Rendimiento - Medición {dt}\n")
+    print(f"Población base: {df_full.height} productos.\n")
 
-    usage = resource.getrusage(resource.RUSAGE_SELF).ru_maxrss
-    print(f"Memoria máxima (ru_maxrss): {usage / 1024:.1f} MB")
+    escalas = [
+        ("Muestra 60,000", df_60k, True),
+        (f"Día completo ({df_full.height})", df_full, True),
+        (f"Copia x5 ({df_x5.height})", df_x5, False),
+    ]
+
+    for label, df_data, do_universe in escalas:
+        print(f"## {label}")
+        ts = []
+        for _ in range(5):
+            t0 = time.perf_counter()
+            _ = extract_v0(df_data.lazy()).collect()
+            ts.append(time.perf_counter() - t0)
+        med_ext = sorted(ts)[2]
+        print(f"- extract_v0 (mediana de 5): {med_ext:.3f} s")
+
+        if do_universe:
+            con = duckdb.connect()
+            con.execute("set threads=16")
+            df_feats = extract_v0(df_data.lazy()).collect()
+            t0 = time.perf_counter()
+            counts = build_universe(con, df_feats)
+            t_uni = time.perf_counter() - t0
+            print(f"- build_universe: {t_uni:.2f} s")
+            print(f"- conteo de zonas: {counts}")
+        else:
+            print("- build_universe: omitido (universo x5 no representativo)")
+
+        usage = resource.getrusage(resource.RUSAGE_SELF).ru_maxrss
+        print(f"- Memoria máxima (ru_maxrss): {usage / 1024:.1f} MB\n")
 
 
 def main(argv: list[str] | None = None) -> int:
