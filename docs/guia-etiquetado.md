@@ -1,41 +1,64 @@
-# Guía de etiquetado del conjunto de referencia (versión 1)
+# Guía de etiquetado del conjunto de referencia (versión 2)
 
 Tus respuestas son la verdad contra la que se mide todo el sistema. Responde lo que es cierto, no lo que crees que el sistema diría. La herramienta no te muestra lo que piensa el sistema, a propósito.
 
-Puedes parar cuando quieras: cada respuesta se guarda al momento. Si te equivocas, `u` deshace la última.
+Cada respuesta se guarda al momento y puedes parar cuando quieras (`q`). Si te equivocas, `u` deshace la última.
 
-## Pares: ¿es el mismo artículo?
+## Pares: ¿es exactamente el mismo artículo?
 
-**La regla de la ausencia.** Que un dato falte en un lado no prueba que sean iguales ni que sean distintos. Para decidir, cuenta lo que dice el otro texto, lo que sabes del producto y lo que muestran las páginas de los enlaces.
+Es el mismo artículo si, al comprar cualquiera de los dos, recibes exactamente lo mismo: misma marca, mismo tipo de producto, misma variante (sabor, aroma, versión), mismo peso o volumen, mismas unidades por paquete y mismo envase.
 
-**MATCH (`m`):** la evidencia muestra que, si compras cualquiera de los dos, recibes exactamente lo mismo: misma marca, tipo, variante (sabor, aroma, versión), contenido, unidades por paquete y presentación.
-- Las diferencias de redacción, orden, mayúsculas, tildes o abreviaturas no importan ("Frasco 370ml" y "370 ml").
-- Si un lado no dice un dato, la evidencia tiene que confirmarlo. Ejemplo: "Acondicionador Dove Óleo Nutrición Frasco 370ml" y "Acondicionador Dove Óleo Nutrición 370ml". Si sabes, o ves en la página, que ese producto solo viene en frasco, es MATCH.
+No importan la redacción, el orden, las mayúsculas, las tildes ni las abreviaturas ("Frasco 370ml" y "370 ml").
 
-**NON_MATCH (`n`) y el atributo:** la evidencia muestra una diferencia. Si hay varias, marca la primera en este orden:
-- `t` tipo: shampoo y acondicionador.
-- `v` variante: "Cuidado Total" y "Cuidado Total Zero"; sabor naranja y piña.
-- `c` contenido: 1.5 L y 3 L.
-- `p` pack: una lata y un sixpack.
-- `e` presentación: bolsa y caja, o lata y botella, con el mismo contenido.
-- `k` marca.
-- `o` otro: por ejemplo, un combo frente al producto suelto.
+**Las respuestas**
+- `s`: sí, es el mismo artículo.
+- `n`: no, son artículos distintos. Luego eliges qué cambia. Si cambian varias cosas, elige la primera de la lista:
+  1. el tipo de producto (shampoo / acondicionador);
+  2. la variante (sabor, aroma, versión: palta / coco, "Zero" / normal);
+  3. el peso o volumen (1.5 l / 3 l);
+  4. las unidades del paquete (una lata / sixpack);
+  5. el envase (bolsa / caja, lata / botella);
+  6. la marca;
+  7. otra cosa (un combo frente al producto suelto).
+- `?`: no puedes decidirlo. Luego eliges, con la misma lista, qué dato no pudiste confirmar.
 
-**UNCERTAIN (`?`) y el atributo:** la evidencia no alcanza para decidir. Marca qué atributo quedó sin resolver, con las mismas teclas. Es mejor un UNCERTAIN que una adivinanza.
+**Mismo producto, otra variante o tamaño:** es `n`, y el motivo dice qué cambia. Así queda registrado que son parecidos pero no iguales.
+
+**Si un dato falta en un lado:** que no lo diga no prueba que sean iguales ni que sean distintos. Si lo sabes del producto, o lo ves en los enlaces, decide con eso. Si no, responde `?` y marca ese dato.
+
+**Las palabras "solo en la izquierda / solo en la derecha"** salen del texto, no del sistema. Revisa cada una: ¿cambia el artículo (palta / coco) o es solo otra forma de escribirlo, o un dato que un lado no dice ("frasco")?
 
 ## Nombres: ¿qué dice el texto?
 
-Responde lo que dicen el nombre, la marca y la categoría. Si no lo dicen, responde `-` (desconocido). No completes con lo que sabes del producto, salvo en la marca.
+Responde **solo con lo que dicen el nombre, la marca y la categoría**, aunque sepas más del producto. Si el texto no lo dice, responde `-`.
 
-- **marca:** la marca comercial (Doritos, no Frito Lay). `=` copia el campo marca tal como viene.
-- **contenido:** el contenido de UNA unidad: `390 g`, `1.5 l`, `21 ml`. Si se vende al peso ("x kg"), responde `-`. En "Pack 3x110g", el contenido es `110 g`.
-- **pack:** cuántas unidades iguales vienen juntas. Sixpack: 6. "Botella 625ml Paquete 6un": 6. Producto suelto: 1.
-- **piezas:** el conteo cuando no hay contenido en peso o volumen. "Tortillas 10un": 10. "Esponja 3un": 3. Si hay contenido en g o ml, responde `-`.
-- **presentación:**
-  - `l` lata;
-  - `c` caja (incluye tetrapak);
-  - `f` flexible (bolsa, sobre, doypack, sachet, pouch);
-  - `r` rígido (botella, frasco, pote, tarro, galonera, vaso, bidón);
-  - `o` otro (bandeja, tubo, blíster);
-  - `-` no lo dice. "Envase" y "Empaque" no dicen cuál es.
-- **combo:** `s` si junta productos distintos ("Shampoo + Acondicionador", "Tabla de piqueo + Vino"); `n` si no.
+1. **¿Junta productos distintos (combo)?** `s` o `n`. Ejemplos: "Shampoo + Acondicionador", "Whey + Creatina + Scoop", "Ron + Vaso". Si es combo, solo se pregunta la marca.
+2. **¿Cómo se vende?**
+   - `1` por unidad o por paquete;
+   - `2` al peso: el precio es por kilo ("Corazón de Pollo x kg"). Si se vende al peso, no se preguntan unidades ni peso.
+3. **¿Cuántas unidades iguales trae lo que compras?** Si es uno solo, `1`.
+4. **¿Qué peso o volumen dice el texto?** Escríbelo tal como viene, sin convertir: `390 g`, `1.5 l`, `750 ml`, `5 lb`, `12 oz`. Si no dice peso ni volumen, `-`.
+5. **Si trae más de una unidad y escribiste un peso o volumen: ¿es de cada unidad o del total?**
+   - `c`: de cada unidad ("Botella 750ml Paquete 6un": cada botella tiene 750 ml);
+   - `t`: del total ("Té Pack 100 Und 120 g": los 120 g son de las 100 bolsitas juntas).
+6. **Marca:** `=` copia el campo marca. Si ese campo está vacío o equivocado, escribe la marca que aparece en el nombre.
+7. **¿Qué envase dice el texto?**
+   - `1` lata;
+   - `2` caja o tetrapak;
+   - `3` bolsa, sobre, doypack, sachet o pouch;
+   - `4` botella, frasco, pote, tarro, galonera, vaso, balde o bidón;
+   - `5` otro (bandeja, tubo, blíster, malla);
+   - `-` no lo dice ("Envase" y "Empaque" tampoco lo dicen).
+
+Antes de guardar, la herramienta te muestra un resumen. Enter guarda y `r` vuelve a empezar ese producto.
+
+| Texto | Unidades | Peso o volumen | ¿Cada una o total? |
+|---|---|---|---|
+| Agua sin Gas SAN LUIS Botella 750ml Paquete 6un | 6 | 750 ml | cada una |
+| Jabón de Tocador Pack 3x110g | 3 | 110 g | cada una |
+| Té Negro Pack 100 Und 120 g | 100 | 120 g | total |
+| Mini Alfajores Caja 40un | 40 | - | (no se pregunta) |
+| Tortilla de Maíz 10un | 10 | - | (no se pregunta) |
+| Tallarín Espiga de Oro 500g | 1 | 500 g | (no se pregunta) |
+| Proteína Whey Pro 5 LB Chocolate | 1 | 5 lb | (no se pregunta) |
+| Corazón de Pollo x kg | (al peso) | | |
