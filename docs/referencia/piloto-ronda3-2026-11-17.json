@@ -1,0 +1,68 @@
+{
+  "conteo_al_peso": 3,
+  "conteo_combo": 3,
+  "desconocidos_por_campo": {
+    "contenido": 0.5,
+    "marca": 0.0,
+    "presentacion": 0.175,
+    "unidades": 0.15
+  },
+  "distribucion_etiquetas_pares": {},
+  "forzado": {
+    "contenido": 1,
+    "presentacion": 21
+  },
+  "forzado_por_campo": {
+    "contenido": 1,
+    "presentacion": 21
+  },
+  "horas_proyectadas": 7.04,
+  "nombres_etiquetados": 40,
+  "notas": {
+    "nombres": [
+      "en la etiqueta",
+      "en la etiqueta",
+      "etiqueta",
+      "etiqueta",
+      "caja",
+      "etiqueta",
+      "caja",
+      "envoltorio",
+      "etiqueta",
+      "en la caja",
+      "envase",
+      "envoltura",
+      "en la etiqueta",
+      "-",
+      "envoltura",
+      "caja",
+      "envoltura",
+      "la caja",
+      "envase",
+      "etiqueta",
+      "envoltura",
+      "envoltura"
+    ],
+    "pares": []
+  },
+  "pares": "Pares: no se repitieron en esta ronda",
+  "pares_etiquetados": 0,
+  "por_pareja": {},
+  "por_zona": {},
+  "ronda": 3,
+  "segunda_pregunta": {
+    "alguna": 0,
+    "total": 0
+  },
+  "segundos_nombres": {
+    "media": 89.04,
+    "mediana": 30.48,
+    "p90": 345.18
+  },
+  "segundos_pares": {
+    "media": 0.0,
+    "mediana": 0.0,
+    "p90": 0.0
+  },
+  "tipo": "informe_piloto"
+}
