@@ -331,12 +331,25 @@ def pilot_report(fixtures: Path, ronda: int = 3) -> dict[str, Any]:
             else:
                 cnt = sum(1 for rec in l_nombres.values() if rec.get(c) is None)
             desconocidos[c] = round(cnt / total_n, 4)
-    else:
-        # Ronda 2 y 3
+    elif ronda in (2, 3):
         conteo_combo = sum(1 for rec in l_nombres.values() if rec.get("combo") is True)
         conteo_al_peso = sum(1 for rec in l_nombres.values() if rec.get("al_peso") is True)
         campos_eval_v2 = ["marca", "contenido", "unidades", "presentacion"]
         for c in campos_eval_v2:
+            if c == "contenido":
+                cnt = sum(1 for rec in l_nombres.values() if rec.get("contenido_valor") is None)
+            else:
+                cnt = sum(1 for rec in l_nombres.values() if rec.get(c) is None)
+            desconocidos[c] = round(cnt / total_n, 4)
+        for rec in l_nombres.values():
+            for f in rec.get("forzado") or []:
+                forzado_por_campo[f] += 1
+    else:
+        # Ronda 4 en adelante (Guía 4)
+        conteo_combo = sum(1 for rec in l_nombres.values() if rec.get("combo") is True)
+        conteo_al_peso = sum(1 for rec in l_nombres.values() if rec.get("al_peso") is True)
+        campos_eval_v4 = ["marca", "contenido", "unidades"]
+        for c in campos_eval_v4:
             if c == "contenido":
                 cnt = sum(1 for rec in l_nombres.values() if rec.get("contenido_valor") is None)
             else:

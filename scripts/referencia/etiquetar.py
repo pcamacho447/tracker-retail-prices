@@ -360,6 +360,22 @@ def envase_en_nombre(opcion: str, nombre: str) -> bool:
     return bool(palabras & tokens)
 
 
+PALABRAS_UNIDADES = {"twopack": 2, "duo": 2, "tripack": 3, "trio": 3, "sixpack": 6, "six": 6, "docena": 12}
+
+
+def unidades_en_nombre(n: int, nombre: str) -> bool:
+    """Verifica si el número de unidades aparece explícito o con palabras en el nombre."""
+    if n == 1:
+        return True
+    if numero_en_nombre(float(n), nombre):
+        return True
+    tokens = set(tokenize_side(nombre))
+    for tok in tokens:
+        if PALABRAS_UNIDADES.get(tok) == n:
+            return True
+    return False
+
+
 def ask_pair(
     input_fn: Callable[[str], str],
     palabras: list[str] | None = None,
@@ -530,10 +546,6 @@ def describe_name_label(rec: dict[str, Any]) -> str:
             else:
                 parts.append(f"{val_str} {cu}")
 
-    pres = rec.get("presentacion")
-    pres_str = pres if pres else "no lo dice"
-    parts.append(f"envase: {pres_str}")
-
     marca = rec.get("marca") or "-"
     parts.append(f"marca: {marca}")
 
@@ -548,26 +560,20 @@ def ask_name(
     brand: str | None = None,
     nombre: str = "",
 ) -> dict[str, Any] | None:
-    """Pregunta cada campo de nombres según la Guía 3 sin valores por defecto."""
+    """Pregunta cada campo de nombres según la Guía 4 sin valores por defecto."""
     t0 = time.time()
-
-    def pedir_explicacion() -> str:
-        while True:
-            exp = input_fn("¿Dónde lo dice el nombre? (obligatorio)\n> ").strip()
-            if exp:
-                return exp
-            print("La explicación es obligatoria.")
 
     while True:
         try:
-            forzado: list[str] = []
-            notas_forzado: list[str] = []
             print("Responde solo con lo que dice el texto. Si no lo dice: -")
             # 1. Combo
             while True:
                 resp_combo = input_fn("1. ¿Junta productos distintos (combo)?   s sí · n no\n> ").strip().lower()
                 if resp_combo == "q":
                     return None
+                if resp_combo.endswith("!"):
+                    print("Ya no se usa !. Si el nombre no lo dice, responde -.")
+                    continue
                 if resp_combo in ("s", "n"):
                     is_combo = (resp_combo == "s")
                     break
@@ -580,24 +586,25 @@ def ask_name(
                 cont_valor = None
                 cont_unidad = None
                 cont_es = None
-                pres_val = None
 
                 while True:
                     resp_marca = input_fn(f"6. Marca (= para copiar '{brand or ''}'):\n> ").strip()
+                    if resp_marca.endswith("!"):
+                        print("Ya no se usa !. Si el nombre no lo dice, responde -.")
+                        continue
                     if resp_marca:
                         marca_val = brand if resp_marca == "=" else (None if resp_marca == "-" else resp_marca)
                         break
 
-                nota_usr = input_fn("Nota (Enter para omitir):\n> ").strip()
-                partes_nota = list(notas_forzado)
-                if nota_usr:
-                    partes_nota.append(nota_usr)
-                nota = " | ".join(partes_nota)
+                nota = input_fn("Nota (Enter para omitir):\n> ").strip()
 
             else:
                 # 2. Cómo se vende
                 while True:
                     resp_vende = input_fn("2. ¿Cómo se vende?   1 por unidad o paquete · 2 al peso (precio por kilo)\n> ").strip()
+                    if resp_vende.endswith("!"):
+                        print("Ya no se usa !. Si el nombre no lo dice, responde -.")
+                        continue
                     if resp_vende in ("1", "2"):
                         al_peso = (resp_vende == "2")
                         break
@@ -612,10 +619,16 @@ def ask_name(
                     # 3. Unidades
                     while True:
                         resp_u = input_fn("3. ¿Cuántas unidades iguales trae lo que compras? (1 si es uno solo)\n> ").strip()
+                        if resp_u.endswith("!"):
+                            print("Ya no se usa !. Si el nombre no lo dice, responde -.")
+                            continue
                         if resp_u:
                             try:
                                 unidades = int(resp_u)
                                 if unidades >= 1:
+                                    if nombre and not unidades_en_nombre(unidades, nombre):
+                                        print(f"El nombre no dice {unidades} unidades. Escribe las unidades que dice el nombre, o 1 si es uno solo.")
+                                        continue
                                     break
                             except ValueError:
                                 pass
@@ -626,25 +639,21 @@ def ask_name(
                         resp_cont = input_fn("4. ¿Qué peso o volumen dice el nombre? (ej. 390 g, 1.5 l, 5 lb, 12 oz; - si no dice)\n> ").strip()
                         if not resp_cont:
                             continue
-                        forzar = resp_cont.endswith("!")
-                        clean_resp = resp_cont[:-1].strip() if forzar else resp_cont
-                        if clean_resp == "-":
+                        if resp_cont.endswith("!"):
+                            print("Ya no se usa !. Si el nombre no lo dice, responde -.")
+                            continue
+                        if resp_cont == "-":
                             parsed_c = None
                             break
                         try:
-                            parsed_c = parse_contenido(clean_resp)
+                            parsed_c = parse_contenido(resp_cont)
                         except ValueError as e:
                             print(f"Error: {e}. Ejemplo: '390 g', '1.5 l', '5 lb', '12 oz' o '-' si no dice.")
                             continue
 
                         cont_valor, cont_unidad = parsed_c
-                        if forzar:
-                            exp = pedir_explicacion()
-                            forzado.append("contenido")
-                            notas_forzado.append(exp)
-                            break
                         if nombre and not numero_en_nombre(cont_valor, nombre):
-                            print(f"El nombre no dice {resp_cont}. Escribe el peso o volumen tal como aparece en el nombre, o - si no dice ninguno. Si sí lo dice de otra forma, agrega ! al final (ej. 500 g!).")
+                            print(f"El nombre no dice {resp_cont}. Escribe el peso o volumen tal como aparece en el nombre, o - si no dice ninguno. Si lo dice de otra forma (por ejemplo 1/2 kg), responde - y explícalo en la nota.")
                             continue
                         break
 
@@ -655,7 +664,10 @@ def ask_name(
                         else:
                             # 5. Cada unidad o total
                             while True:
-                                resp_es = input_fn(f"5. Esos {clean_resp}, ¿son de cada unidad o de todo el paquete?   c cada unidad · t todo el paquete\n> ").strip().lower()
+                                resp_es = input_fn(f"5. Esos {resp_cont}, ¿son de cada unidad o de todo el paquete?   c cada unidad · t todo el paquete\n> ").strip().lower()
+                                if resp_es.endswith("!"):
+                                    print("Ya no se usa !. Si el nombre no lo dice, responde -.")
+                                    continue
                                 if resp_es in ("c", "t"):
                                     cont_es = "unidad" if resp_es == "c" else "total"
                                     break
@@ -668,45 +680,14 @@ def ask_name(
                 # 6. Marca
                 while True:
                     resp_marca = input_fn(f"6. Marca (= para copiar '{brand or ''}'):\n> ").strip()
+                    if resp_marca.endswith("!"):
+                        print("Ya no se usa !. Si el nombre no lo dice, responde -.")
+                        continue
                     if resp_marca:
                         marca_val = brand if resp_marca == "=" else (None if resp_marca == "-" else resp_marca)
                         break
 
-                # 7. Envase
-                prompt_pres = (
-                    "7. ¿Qué envase dice el nombre?   1 lata · 2 caja o tetrapak · 3 bolsa, sobre, doypack, sachet o pouch ·\n"
-                    "   4 botella, frasco, pote, tarro, galonera, vaso, balde, bidón o pet · 5 otro (bandeja, tubo, blíster, malla) · - no lo dice\n"
-                    "> "
-                )
-                while True:
-                    resp_pres = input_fn(prompt_pres).strip()
-                    if not resp_pres:
-                        continue
-                    forzar_p = resp_pres.endswith("!")
-                    clean_pres = resp_pres[:-1].strip() if forzar_p else resp_pres
-                    if clean_pres == "-":
-                        pres_val = None
-                        break
-                    if clean_pres not in PRESENTACIONES_V2:
-                        print("Opción no válida. Ingresa 1, 2, 3, 4, 5 o '-' si no lo dice.")
-                        continue
-                    pres_val = PRESENTACIONES_V2[clean_pres]
-                    if forzar_p:
-                        exp = pedir_explicacion()
-                        forzado.append("presentacion")
-                        notas_forzado.append(exp)
-                        break
-                    if nombre and not envase_en_nombre(pres_val, nombre):
-                        nom_opc = NOMBRES_OPCION_ENVASE.get(clean_pres, pres_val)
-                        print(f"El nombre no dice {nom_opc}. Elige otra opción, o - si no lo dice. Si sí lo dice con otra palabra o abreviatura, agrega ! al final (ej. 4!).")
-                        continue
-                    break
-
-                nota_usr = input_fn("Nota (Enter para omitir):\n> ").strip()
-                partes_nota = list(notas_forzado)
-                if nota_usr:
-                    partes_nota.append(nota_usr)
-                nota = " | ".join(partes_nota)
+                nota = input_fn("Nota (Enter para omitir):\n> ").strip()
 
             segundos = round(time.time() - t0, 2)
             rec = {
@@ -717,8 +698,6 @@ def ask_name(
                 "contenido_unidad": cont_unidad,
                 "contenido_es": cont_es,
                 "marca": marca_val,
-                "presentacion": pres_val,
-                "forzado": forzado,
                 "nota": nota,
                 "etiquetador": "propietario",
                 "ts": datetime.now(LIMA_TZ).isoformat(),
@@ -728,6 +707,14 @@ def ask_name(
 
             resumen_str = describe_name_label(rec)
             action = input_fn(f"\nResumen: {resumen_str}\nEnter guarda · r repite este producto\n> ").strip().lower()
+            if action == "r":
+                print("\nReiniciando etiquetado de este producto...\n")
+                continue
+
+            return rec
+
+        except (KeyboardInterrupt, EOFError):
+            return None
             if action == "r":
                 print("\nReiniciando etiquetado de este producto...\n")
                 continue

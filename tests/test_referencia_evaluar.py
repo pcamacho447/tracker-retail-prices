@@ -130,6 +130,27 @@ def test_pilot_report_round3_names_only(tmp_path):
     for forbidden in ("precision", "recall", "auc", "dictamen"):
         assert forbidden not in rep
 
+def test_pilot_report_acepta_registro_guia4(tmp_path):
+    fx = tmp_path / "fixtures"
+    fx.mkdir()
+    etq_nombres = [
+        {
+            "item_id": "N001", "combo": False, "al_peso": False, "unidades": 1,
+            "contenido_valor": 100.0, "contenido_unidad": "g", "contenido_es": "unidad",
+            "marca": "Costeño", "segundos": 20.0, "version_guia": "4"
+        },
+    ]
+    with (fx / "etiquetas_piloto4_nombres.jsonl").open("w") as f:
+        for n in etq_nombres:
+            f.write(json.dumps(n) + "\n")
+
+    with (fx / "sello.json").open("w") as f:
+        json.dump({"archivos": {}}, f)
+
+    rep = pilot_report(fx, ronda=4)
+    assert rep["ronda"] == 4
+    assert "presentacion" not in rep["desconocidos_por_campo"]
+
 def test_pilot_report_has_breakdowns(tmp_path):
     # claves por_zona, por_pareja, desconocidos_por_campo, segundos.media y una proyección con tope de 180 s;
     # sigue sin claves de precisión, recall, AUC ni dictamen

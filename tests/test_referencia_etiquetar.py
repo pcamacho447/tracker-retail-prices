@@ -236,52 +236,48 @@ def test_parse_contenido_v2():
         parse_contenido("mucho")
 
 def test_name_tea_total():
-    # entradas para "Té Negro Pack 100 Und 120 g": n, 1, 100, "120 g", t, =, -, "", ""
-    # -> unidades 100, contenido (120.0, "g"), contenido_es "total", presentacion None
+    # entradas para "Té Negro Pack 100 Und 120 g": n, 1, 100, "120 g", t, =, "", ""
+    # -> unidades 100, contenido (120.0, "g"), contenido_es "total"
     from scripts.referencia.etiquetar import ask_name
-    inputs = iter(["n", "1", "100", "120 g", "t", "=", "-", "", ""])
+    inputs = iter(["n", "1", "100", "120 g", "t", "=", "", ""])
     res = ask_name(lambda prompt: next(inputs), brand="HUERTO DEL EDÉN")
     assert res is not None
     assert res["unidades"] == 100
     assert res["contenido_valor"] == 120.0
     assert res["contenido_unidad"] == "g"
     assert res["contenido_es"] == "total"
-    assert res["presentacion"] is None
     assert res["version_guia"] == GUIA_VERSION
 
 def test_name_single_unit_skips_question_5():
-    # n, 1, 1, "500 g", =, 3, "", "" -> contenido_es "unidad" sin preguntar; presentacion "flexible"
+    # n, 1, 1, "500 g", =, "", "" -> contenido_es "unidad" sin preguntar
     from scripts.referencia.etiquetar import ask_name
-    inputs = iter(["n", "1", "1", "500 g", "=", "3", "", ""])
+    inputs = iter(["n", "1", "1", "500 g", "=", "", ""])
     res = ask_name(lambda prompt: next(inputs), brand="Costeño")
     assert res is not None
     assert res["unidades"] == 1
     assert res["contenido_valor"] == 500.0
     assert res["contenido_unidad"] == "g"
     assert res["contenido_es"] == "unidad"
-    assert res["presentacion"] == "flexible"
 
 def test_name_count_without_weight():
-    # "Mini Alfajores Caja 40un": n, 1, 40, -, =, 2, "", "" -> unidades 40, contenido None, contenido_es None
+    # "Mini Alfajores Caja 40un": n, 1, 40, -, =, "", "" -> unidades 40, contenido None, contenido_es None
     from scripts.referencia.etiquetar import ask_name
-    inputs = iter(["n", "1", "40", "-", "=", "2", "", ""])
+    inputs = iter(["n", "1", "40", "-", "=", "", ""])
     res = ask_name(lambda prompt: next(inputs), brand="Dulces")
     assert res is not None
     assert res["unidades"] == 40
     assert res["contenido_valor"] is None
     assert res["contenido_es"] is None
-    assert res["presentacion"] == "caja"
 
 def test_name_al_peso_skips_units_and_weight():
-    # n, 2, =, 5, "", "" -> al_peso True, unidades None, contenido None, presentacion "otro"
+    # n, 2, =, "", "" -> al_peso True, unidades None, contenido None
     from scripts.referencia.etiquetar import ask_name
-    inputs = iter(["n", "2", "=", "5", "", ""])
+    inputs = iter(["n", "2", "=", "", ""])
     res = ask_name(lambda prompt: next(inputs), brand=None)
     assert res is not None
     assert res["al_peso"] is True
     assert res["unidades"] is None
     assert res["contenido_valor"] is None
-    assert res["presentacion"] == "otro"
 
 def test_name_combo_only_asks_brand():
     # s, =, "", "" -> combo True y todo lo demás None salvo marca
@@ -293,7 +289,6 @@ def test_name_combo_only_asks_brand():
     assert res["al_peso"] is None
     assert res["unidades"] is None
     assert res["contenido_valor"] is None
-    assert res["presentacion"] is None
     assert res["marca"] == "ULTIMATE NUTRITION"
 
 def test_name_redo_writes_nothing(tmp_path):
@@ -301,7 +296,7 @@ def test_name_redo_writes_nothing(tmp_path):
     from scripts.referencia.etiquetar import ask_name
     inputs = iter([
         "s", "=", "", "r",
-        "n", "1", "1", "500 g", "=", "3", "", ""
+        "n", "1", "1", "500 g", "=", "", ""
     ])
     res = ask_name(lambda prompt: next(inputs), brand="Costeño")
     assert res is not None
@@ -312,7 +307,7 @@ def test_name_redo_writes_nothing(tmp_path):
 def test_name_no_defaults():
     # Enter vacío en la pregunta 3 vuelve a preguntar
     from scripts.referencia.etiquetar import ask_name
-    inputs = iter(["n", "1", "", "1", "500 g", "=", "3", "", ""])
+    inputs = iter(["n", "1", "", "1", "500 g", "=", "", ""])
     res = ask_name(lambda prompt: next(inputs), brand="Costeño")
     assert res is not None
     assert res["unidades"] == 1
@@ -352,8 +347,7 @@ def test_interrupt_mid_name_writes_nothing(tmp_path):
 
 def test_no_defaults_in_name_fields():
     # una respuesta vacía en contenido vuelve a preguntar; '-' es explícito
-    # Flujo v2: 1.combo(n), 2.vende(1), 3.unidades(1), 4.peso("", "390 g"), 5.(omitido u=1), 6.marca("="), 7.envase("-"), nota(""), confirmacion("")
-    inputs = iter(["n", "1", "1", "", "390 g", "=", "-", "", ""])
+    inputs = iter(["n", "1", "1", "", "390 g", "=", "", ""])
     res = ask_name(lambda p: next(inputs), brand="Gloria")
     assert res is not None
     assert res["marca"] == "Gloria"
@@ -361,7 +355,6 @@ def test_no_defaults_in_name_fields():
     assert res["contenido_unidad"] == "g"
     assert res["unidades"] == 1
     assert res["contenido_es"] == "unidad"
-    assert res["presentacion"] is None
     assert res["combo"] is False
 
 def test_palabras_a_confirmar_quita_neutras_y_marca():
@@ -495,28 +488,10 @@ def test_envase_en_nombre():
 
 def test_ask_name_rechaza_peso_fuera_del_texto():
     nombre = "Mini Alfajores LA FLORENCIA Caja 40un"
-    inputs = iter(["n", "1", "40", "450 g", "-", "=", "2", "", ""])
+    inputs = iter(["n", "1", "40", "450 g", "-", "=", "", ""])
     res = ask_name(lambda p: next(inputs), brand="LA FLORENCIA", nombre=nombre)
     assert res is not None
     assert res["contenido_valor"] is None
-    assert res["forzado"] == []
-
-def test_ask_name_rechaza_envase_fuera_del_texto():
-    nombre = "Tallarin Espiga de Oro 500g"
-    inputs = iter(["n", "1", "1", "500 g", "=", "3", "-", "", ""])
-    res = ask_name(lambda p: next(inputs), brand="Espiga de Oro", nombre=nombre)
-    assert res is not None
-    assert res["presentacion"] is None
-    assert res["forzado"] == []
-
-def test_ask_name_forzado_pide_nota():
-    nombre = "Aceite Bot. 1 L"
-    inputs = iter(["n", "1", "1", "1 l", "=", "4!", "", "dice Bot.", "", ""])
-    res = ask_name(lambda p: next(inputs), brand="Primor", nombre=nombre)
-    assert res is not None
-    assert res["presentacion"] == "rigido"
-    assert res["forzado"] == ["presentacion"]
-    assert "dice Bot." in res["nota"]
 
 def test_pilot_round3_files(tmp_path, monkeypatch):
     fx = tmp_path / "fixtures"
@@ -540,3 +515,40 @@ def test_closed_rounds_refuse(tmp_path):
     rc2 = main(["nombres", "--piloto", "--ronda", "2", "--fixtures", str(fx)])
     assert rc2 == 1
     assert list(fx.iterdir()) == []
+
+def test_ask_name_sin_envase():
+    nombre = "Agua sin Gas SAN LUIS Botella 750ml Paquete 6un"
+    prompts_shown = []
+    inputs = iter(["n", "1", "6", "750 ml", "c", "=", "", ""])
+    def mock_input(p):
+        prompts_shown.append(p)
+        return next(inputs)
+    res = ask_name(mock_input, brand="SAN LUIS", nombre=nombre)
+    assert res is not None
+    assert "presentacion" not in res
+    assert "forzado" not in res
+    assert not any("envase" in p.lower() for p in prompts_shown)
+
+def test_ask_name_rechaza_exclamacion():
+    nombre = "Tallarin Espiga de Oro 500g"
+    inputs = iter(["n", "1", "1", "450 g!", "500 g", "=", "", ""])
+    res = ask_name(lambda p: next(inputs), brand="Espiga de Oro", nombre=nombre)
+    assert res is not None
+    assert res["contenido_valor"] == 500.0
+
+def test_unidades_en_nombre():
+    from scripts.referencia.etiquetar import unidades_en_nombre
+    assert not unidades_en_nombre(9, "Chocolate Cacaosuyo Piura Nibs 50 % Tableta 70 g")
+    assert unidades_en_nombre(1, "Chocolate Cacaosuyo Piura Nibs 50 % Tableta 70 g")
+    assert unidades_en_nombre(40, "Mini Alfajores Caja 40un")
+    assert unidades_en_nombre(3, "Jabón Pack 3x110g")
+    assert unidades_en_nombre(6, "Jabon Camay Clasico Six Pack")
+    assert unidades_en_nombre(2, "Twopack Whisky ... 750ml")
+    assert not unidades_en_nombre(2, "Vino Tinto 750ml")
+
+def test_ask_name_rechaza_unidades_fuera_del_texto():
+    nombre = "Chocolate Cacaosuyo Piura Nibs 50 % Tableta 70 g"
+    inputs = iter(["n", "1", "9", "1", "70 g", "=", "", ""])
+    res = ask_name(lambda p: next(inputs), brand="Cacaosuyo", nombre=nombre)
+    assert res is not None
+    assert res["unidades"] == 1
