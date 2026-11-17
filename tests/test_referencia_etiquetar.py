@@ -452,3 +452,68 @@ def test_describe_pair_label_varios_motivos():
 
     rec2 = {"etiqueta": "UNCERTAIN", "atributos": ["variante", "contenido", "presentacion"]}
     assert describe_pair_label(rec2) == "✔ Guardado: NO DECIDIDO — falta confirmar la variante, el peso o volumen y el envase."
+
+def test_render_name_sin_url():
+    item = {
+        "item_id": "N0001",
+        "producto": {
+            "retailer": "tottus",
+            "raw_name": "Arroz 5 kg",
+            "brand": "Tottus",
+            "departamento": "Abarrotes",
+            "category_path": "Arroz",
+            "product_url": "https://tottus.com.pe/p/123",
+        }
+    }
+    rendered = render_name(item)
+    assert "URL:" not in rendered
+    assert "https://tottus.com.pe/p/123" not in rendered
+
+    pair_item = {
+        "item_id": "P0001",
+        "a": {"retailer": "tottus", "raw_name": "Arroz 5 kg", "product_url": "https://tottus.com.pe/p/1"},
+        "b": {"retailer": "metro", "raw_name": "Arroz 5 kg", "product_url": "https://metro.pe/p/2"},
+    }
+    rendered_pair = render_pair(pair_item)
+    assert "https://tottus.com.pe/p/1" in rendered_pair
+    assert "https://metro.pe/p/2" in rendered_pair
+
+def test_numero_en_nombre():
+    from scripts.referencia.etiquetar import numero_en_nombre
+    assert not numero_en_nombre(450, "Mini Alfajores Caja 40un")
+    assert numero_en_nombre(40, "Mini Alfajores Caja 40un")
+    assert numero_en_nombre(1.5, "Agua 1,5 L")
+    assert numero_en_nombre(1.1, "WHEY PRO 1.1 kg / 1.1 Kilos")
+    assert numero_en_nombre(110, "Jabón Pack 3x110g")
+
+def test_envase_en_nombre():
+    from scripts.referencia.etiquetar import envase_en_nombre
+    assert not envase_en_nombre("flexible", "Tallarin Espiga de Oro 500g")
+    assert envase_en_nombre("caja", "Jabón de Tocador Karité Caja 6 Und")
+    assert envase_en_nombre("rigido", "Rehidratante Sporade Pet 1.5L")
+    assert envase_en_nombre("flexible", "Café Doypack 80 g")
+
+def test_ask_name_rechaza_peso_fuera_del_texto():
+    nombre = "Mini Alfajores LA FLORENCIA Caja 40un"
+    inputs = iter(["n", "1", "40", "450 g", "-", "=", "2", "", ""])
+    res = ask_name(lambda p: next(inputs), brand="LA FLORENCIA", nombre=nombre)
+    assert res is not None
+    assert res["contenido_valor"] is None
+    assert res["forzado"] == []
+
+def test_ask_name_rechaza_envase_fuera_del_texto():
+    nombre = "Tallarin Espiga de Oro 500g"
+    inputs = iter(["n", "1", "1", "500 g", "=", "3", "-", "", ""])
+    res = ask_name(lambda p: next(inputs), brand="Espiga de Oro", nombre=nombre)
+    assert res is not None
+    assert res["presentacion"] is None
+    assert res["forzado"] == []
+
+def test_ask_name_forzado_pide_nota():
+    nombre = "Aceite Bot. 1 L"
+    inputs = iter(["n", "1", "1", "1 l", "=", "4!", "", "dice Bot.", "", ""])
+    res = ask_name(lambda p: next(inputs), brand="Primor", nombre=nombre)
+    assert res is not None
+    assert res["presentacion"] == "rigido"
+    assert res["forzado"] == ["presentacion"]
+    assert "dice Bot." in res["nota"]
