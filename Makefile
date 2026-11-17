@@ -49,5 +49,14 @@ etiquetar-pares:
 etiquetar-nombres:
 	.venv/bin/python -m scripts.referencia.etiquetar nombres
 
+referencia-metricas:
+	.venv/bin/python -m scripts.referencia.evaluar --division $(DIV) --motivo "$(MOTIVO)"
+
+referencia-piloto:
+	.venv/bin/python -m scripts.referencia.evaluar --piloto
+
+referencia-rendimiento:
+	.venv/bin/python -m scripts.referencia.evaluar --rendimiento --dt $(DT)
+
 
 

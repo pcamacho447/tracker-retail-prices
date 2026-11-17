@@ -1,0 +1,103 @@
+import json
+import sys
+from datetime import date
+from pathlib import Path
+import pytest
+
+ROOT_DIR = Path(__file__).resolve().parent.parent
+if str(ROOT_DIR) not in sys.path:
+    sys.path.insert(0, str(ROOT_DIR))
+
+from scripts.referencia.evaluar import (
+    decide_v0,
+    fit_fs,
+    evaluate,
+    pilot_report,
+    write_report,
+    main,
+)
+from scripts.referencia.muestreo import main as muestreo_main
+from tests.referencia_helpers import write_day
+
+@pytest.fixture
+def populated_fixtures(tmp_path):
+    rows = []
+    for i in range(100):
+        rows.append({"retailer": "plazavea", "sku_id": f"p_{i}", "raw_name": f"Arroz {i} 1kg", "brand": f"Marca_{i}", "departamento": "Abarrotes", "gtin": f"77500000{i:05d}", "gtin_interno": False})
+        rows.append({"retailer": "metro", "sku_id": f"m_{i}", "raw_name": f"Arroz {i} 1kg", "brand": f"Marca_{i}", "departamento": "Abarrotes", "gtin": f"77500000{i:05d}", "gtin_interno": False})
+    write_day(tmp_path, date(2026, 11, 15), rows)
+
+    out = tmp_path / "fixtures"
+    muestreo_main(["--dt", "2026-11-15", "--repo", str(tmp_path), "--out", str(out)])
+    return out
+
+def test_decide_v0():
+    assert decide_v0({"zona": "Z1", "comparte_codigo": True, "g_marca": "e", "g_contenido": "e", "g_pack": "e", "g_envase": "e"}) == "N1"
+    assert decide_v0({"zona": "Z3", "comparte_codigo": False, "g_marca": "e", "g_contenido": "e", "g_pack": "e", "g_envase": "e"}) == "N2"
+    assert decide_v0({"zona": "Z5", "comparte_codigo": False, "g_marca": "e", "g_contenido": "c", "g_pack": "e", "g_envase": "e"}) == "veto"
+    assert decide_v0({"zona": "Z4", "comparte_codigo": False, "g_marca": "e", "g_contenido": "e", "g_pack": "e", "g_envase": "e"}) == "abstencion"
+    assert decide_v0({"zona": "Z6", "comparte_codigo": False, "g_marca": "u", "g_contenido": "u", "g_pack": "u", "g_envase": "u"}) == "no_match"
+
+def test_end_to_end_small_sample_is_insufficient(populated_fixtures):
+    fixtures = populated_fixtures
+    p_train = fixtures / "pares_entrenamiento.jsonl"
+    labels_file = fixtures / "etiquetas_pares.jsonl"
+    labels_file.write_text("")
+    with p_train.open() as f:
+        for line in f:
+            item = json.loads(line)
+            labels_file.open("a").write(json.dumps({"item_id": item["item_id"], "etiqueta": "MATCH", "atributo": None}) + "\n")
+
+    res = evaluate(fixtures, "entrenamiento")
+    assert res["A2"]["dictamen"] == "EVIDENCIA INSUFICIENTE"
+
+def test_pilot_report_never_measures_the_model(populated_fixtures):
+    fixtures = populated_fixtures
+    p_pilot = fixtures / "etiquetas_piloto_pares.jsonl"
+    p_pilot.write_text(json.dumps({"item_id": "P0001", "etiqueta": "MATCH", "segundos": 4.5, "version_guia": "1"}) + "\n")
+
+    rep = pilot_report(fixtures)
+    for forbidden in ("precision", "recall", "auc", "dictamen"):
+        assert forbidden not in rep
+
+def test_refuses_test_with_missing_labels(populated_fixtures):
+    fixtures = populated_fixtures
+    with pytest.raises(SystemExit):
+        main(["--division", "test", "--fixtures", str(fixtures)])
+
+def test_refuses_on_seal_mismatch(populated_fixtures):
+    fixtures = populated_fixtures
+    p_test = fixtures / "pares_test.jsonl"
+    p_test.open("a").write('{"extra": true}\n')
+    with pytest.raises(SystemExit):
+        main(["--division", "entrenamiento", "--fixtures", str(fixtures)])
+
+def test_refuses_unknown_item_id(populated_fixtures):
+    fixtures = populated_fixtures
+    l_file = fixtures / "etiquetas_pares.jsonl"
+    l_file.write_text(json.dumps({"item_id": "P99999", "etiqueta": "MATCH"}) + "\n")
+    with pytest.raises(SystemExit):
+        main(["--division", "entrenamiento", "--fixtures", str(fixtures)])
+
+def test_test_run_is_logged(populated_fixtures):
+    fixtures = populated_fixtures
+    l_pares = fixtures / "etiquetas_pares.jsonl"
+    with (fixtures / "pares_test.jsonl").open() as f:
+        for line in f:
+            it = json.loads(line)
+            l_pares.open("a").write(json.dumps({"item_id": it["item_id"], "etiqueta": "MATCH"}) + "\n")
+
+    l_nombres = fixtures / "etiquetas_nombres.jsonl"
+    with (fixtures / "nombres_test.jsonl").open() as f:
+        for line in f:
+            it = json.loads(line)
+            l_nombres.open("a").write(json.dumps({"item_id": it["item_id"], "marca": "M", "contenido_valor": 100.0, "contenido_unidad": "g", "pack": 1, "piezas": None, "presentacion": None, "combo": False}) + "\n")
+
+    rc = main(["--division", "test", "--motivo", "test logging", "--fixtures", str(fixtures), "--out", str(fixtures / "out")])
+    assert rc == 0
+    reg = fixtures / "registro_test.jsonl"
+    assert reg.exists()
+    lines = reg.read_text().strip().splitlines()
+    assert len(lines) == 1
+    record = json.loads(lines[0])
+    assert record["motivo"] == "test logging"
