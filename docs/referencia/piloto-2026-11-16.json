@@ -1,0 +1,27 @@
+{
+  "distribucion_etiquetas_pares": {
+    "MATCH": 65,
+    "NON_MATCH": 35
+  },
+  "horas_proyectadas": 4.95,
+  "nombres_etiquetados": 40,
+  "notas": {
+    "nombres": [
+      "pouch",
+      "bolsa",
+      "bolsa",
+      "dos pesos distintos 400g+200g"
+    ],
+    "pares": []
+  },
+  "pares_etiquetados": 100,
+  "segundos_nombres": {
+    "mediana": 25.79,
+    "p90": 118.68
+  },
+  "segundos_pares": {
+    "mediana": 5.54,
+    "p90": 20.66
+  },
+  "tipo": "informe_piloto"
+}
