@@ -97,19 +97,87 @@ def test_render_shows_category_path():
     assert "alimentos" not in rendered
 
 def test_non_match_and_uncertain_require_attribute():
-    # ask_pair con "n" y luego Enter vuelve a pedir el atributo; con "n","c" devuelve
-    # {"etiqueta": "NON_MATCH", "atributo": "contenido"}; "m" devuelve atributo None
-    inputs = iter(["n", "", "c", ""])
+    # En v2, 'n' luego '2' devuelve NON_MATCH / variante; 's' devuelve MATCH
+    inputs = iter(["n", "", "9", "2"])
     res = ask_pair(lambda prompt: next(inputs))
     assert res is not None
     assert res["etiqueta"] == "NON_MATCH"
-    assert res["atributo"] == "contenido"
+    assert res["atributo"] == "variante"
 
-    inputs_m = iter(["m", ""])
+    inputs_m = iter(["s"])
     res_m = ask_pair(lambda prompt: next(inputs_m))
     assert res_m is not None
     assert res_m["etiqueta"] == "MATCH"
     assert res_m["atributo"] is None
+
+def test_only_in_each_side():
+    from scripts.referencia.etiquetar import only_in_each_side
+    izq, der = only_in_each_side("Mascarilla Nutritiva  FRUCTIS Hair Food de Palta Frasco 350ml",
+                                 "Mascarilla Fructis Hair Food Coco Reparación 350 ml")
+    assert izq == ["nutritiva", "palta", "frasco"] and der == ["coco", "reparacion"]
+
+def test_only_in_each_side_ignores_spacing_and_decimals():
+    from scripts.referencia.etiquetar import only_in_each_side
+    assert only_in_each_side("Gaseosa 1,5L", "Gaseosa 1.5 l") == ([], [])
+
+def test_ask_pair_yes():
+    inputs = iter(["s"])
+    res = ask_pair(lambda prompt: next(inputs))
+    assert res is not None
+    assert res["etiqueta"] == "MATCH"
+    assert res["atributo"] is None
+    assert res["version_guia"] == "2"
+
+def test_ask_pair_no_with_reason():
+    inputs = iter(["n", "2"])
+    res = ask_pair(lambda prompt: next(inputs))
+    assert res is not None
+    assert res["etiqueta"] == "NON_MATCH"
+    assert res["atributo"] == "variante"
+
+    inputs2 = iter(["n", "", "9", "4"])
+    res2 = ask_pair(lambda prompt: next(inputs2))
+    assert res2 is not None
+    assert res2["etiqueta"] == "NON_MATCH"
+    assert res2["atributo"] == "pack"
+
+def test_ask_pair_uncertain_with_missing_data():
+    inputs = iter(["?", "5"])
+    res = ask_pair(lambda prompt: next(inputs))
+    assert res is not None
+    assert res["etiqueta"] == "UNCERTAIN"
+    assert res["atributo"] == "presentacion"
+
+def test_ask_pair_back_from_reason():
+    inputs = iter(["n", "v", "s"])
+    res = ask_pair(lambda prompt: next(inputs))
+    assert res is not None
+    assert res["etiqueta"] == "MATCH"
+
+def test_old_letters_are_rejected():
+    inputs = iter(["m", "k", "s"])
+    res = ask_pair(lambda prompt: next(inputs))
+    assert res is not None
+    assert res["etiqueta"] == "MATCH"
+
+def test_describe_pair_label():
+    from scripts.referencia.etiquetar import describe_pair_label
+    assert describe_pair_label({"etiqueta": "NON_MATCH", "atributo": "variante"}) == \
+        "✔ Guardado: NO es el mismo artículo — cambia la variante."
+    assert describe_pair_label({"etiqueta": "MATCH", "atributo": None}) == \
+        "✔ Guardado: SÍ es el mismo artículo."
+
+def test_render_pair_shows_only_in_each_side():
+    item = {
+        "item_id": "R0001",
+        "a": {"retailer": "metro", "raw_name": "Arroz Costeño Palta 1kg", "brand": "Costeño", "departamento": "Abarrotes", "category_path": "Cat", "product_url": "url"},
+        "b": {"retailer": "wong", "raw_name": "Arroz Costeño Coco 1kg", "brand": "Costeño", "departamento": "Abarrotes", "category_path": "Cat", "product_url": "url"}
+    }
+    rendered = render_pair(item)
+    assert "Solo en la izquierda:" in rendered
+    assert "Solo en la derecha:" in rendered
+    assert "palta" in rendered
+    assert "coco" in rendered
 
 def test_pilot_labels_go_to_pilot_file(tmp_path):
     p_pilot = labels_path(tmp_path, "pares", piloto=True)

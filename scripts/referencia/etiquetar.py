@@ -11,10 +11,33 @@ import re
 import sys
 import textwrap
 import time
+import unicodedata
 from typing import Any, Callable
 
-GUIA_VERSION = "1"
+GUIA_VERSION = "2"
 LIMA_TZ = timezone(timedelta(hours=-5))
+
+STOP_WORDS = {"de", "del", "la", "las", "el", "los", "con", "para", "en", "y", "a"}
+
+RAZONES_PARES = {
+    "1": "tipo",
+    "2": "variante",
+    "3": "contenido",
+    "4": "pack",
+    "5": "presentacion",
+    "6": "marca",
+    "7": "otro",
+}
+
+DESC_ATRIBUTO = {
+    "tipo": "el tipo de producto",
+    "variante": "la variante",
+    "contenido": "el peso o volumen",
+    "pack": "las unidades del paquete",
+    "presentacion": "el envase",
+    "marca": "la marca",
+    "otro": "otra cosa",
+}
 
 ATRIBUTOS = {
     "t": "tipo",
@@ -119,6 +142,52 @@ def append_label(path: Path, record: dict[str, Any]) -> None:
         os.fsync(f.fileno())
 
 
+def strip_accents(text: str) -> str:
+    """Elimina tildes y diacríticos."""
+    return "".join(
+        c for c in unicodedata.normalize("NFD", text) if unicodedata.category(c) != "Mn"
+    )
+
+
+def tokenize_side(text: str) -> list[str]:
+    """Tokeniza el nombre para resaltar diferencias."""
+    t = strip_accents(text.lower())
+    t = re.sub(r"(\d+),(\d+)", r"\1.\2", t)
+    t = re.sub(r"(\d+(?:\.\d+)?)([a-z]+)", r"\1 \2", t)
+    t = re.sub(r"([a-z]+)(\d+)", r"\1 \2", t)
+    tokens = re.findall(r"[a-z0-9]+(?:\.[a-z0-9]+)*", t)
+    res = []
+    seen = set()
+    for tok in tokens:
+        if tok not in STOP_WORDS and tok not in seen:
+            res.append(tok)
+            seen.add(tok)
+    return res
+
+
+def only_in_each_side(left: str, right: str) -> tuple[list[str], list[str]]:
+    """Calcula palabras que aparecen solo en un lado."""
+    l_tokens = tokenize_side(left)
+    r_tokens = tokenize_side(right)
+    l_set = set(r_tokens)
+    r_set = set(l_tokens)
+    izq = [tok for tok in l_tokens if tok not in l_set]
+    der = [tok for tok in r_tokens if tok not in r_set]
+    return izq, der
+
+
+def describe_pair_label(rec: dict[str, Any]) -> str:
+    """Genera la confirmación tras guardar un par."""
+    etq = rec.get("etiqueta")
+    if etq == "MATCH":
+        return "✔ Guardado: SÍ es el mismo artículo."
+    attr = rec.get("atributo")
+    attr_desc = DESC_ATRIBUTO.get(attr, attr or "")
+    if etq == "NON_MATCH":
+        return f"✔ Guardado: NO es el mismo artículo — cambia {attr_desc}."
+    return f"✔ Guardado: NO DECIDIDO — falta confirmar {attr_desc}."
+
+
 def render_pair(item: dict[str, Any], width: int = 100) -> str:
     """Muestra por lado: tienda, raw_name, brand, departamento, category_path y product_url."""
     half = (width - 3) // 2
@@ -151,6 +220,10 @@ def render_pair(item: dict[str, Any], width: int = 100) -> str:
     out.append("-" * width)
     for la, lb in zip(lines_a, lines_b):
         out.append(f"{la:<{half}} | {lb:<{half}}")
+    out.append("-" * width)
+    izq, der = only_in_each_side(item["a"].get("raw_name") or "", item["b"].get("raw_name") or "")
+    out.append(f"Solo en la izquierda:  {', '.join(izq) if izq else '(ninguna)'}")
+    out.append(f"Solo en la derecha:    {', '.join(der) if der else '(ninguna)'}")
     out.append("=" * width)
     return "\n".join(out)
 
@@ -180,8 +253,16 @@ def ask_pair(input_fn: Callable[[str], str]) -> dict[str, Any] | None:
     t0 = time.time()
     nota = ""
     while True:
+        prompt_main = (
+            "¿Es exactamente el mismo artículo? (lo mismo que recibirías al comprar cualquiera de los dos)\n"
+            "  s  Sí, es el mismo artículo\n"
+            "  n  No, son artículos distintos\n"
+            "  ?  No puedo decidirlo con lo que veo\n"
+            "  (a: agregar nota · u: deshacer el anterior · q: salir)\n"
+            "> "
+        )
         try:
-            choice = input_fn("Opción [m/n/?:etiqueta, a:nota, u:deshacer, q:salir]: ").strip()
+            choice = input_fn(prompt_main).strip()
         except (KeyboardInterrupt, EOFError):
             return None
 
@@ -196,7 +277,7 @@ def ask_pair(input_fn: Callable[[str], str]) -> dict[str, Any] | None:
                 return None
             continue
 
-        if choice.lower() == "m":
+        if choice.lower() == "s":
             segundos = round(time.time() - t0, 2)
             return {
                 "etiqueta": "MATCH",
@@ -208,30 +289,53 @@ def ask_pair(input_fn: Callable[[str], str]) -> dict[str, Any] | None:
                 "version_guia": GUIA_VERSION,
             }
 
-        if choice.lower().startswith("n") or choice.startswith("?"):
-            etiqueta = "NON_MATCH" if choice.lower().startswith("n") else "UNCERTAIN"
-            # Verificar si ya vino con atributo ej 'nc'
-            attr_key = choice[1:].strip().lower()
-            while attr_key not in ATRIBUTOS:
+        if choice.lower() == "n" or choice == "?":
+            etiqueta = "NON_MATCH" if choice.lower() == "n" else "UNCERTAIN"
+            pregunta_motivo = (
+                "¿Qué cambia entre los dos? (si cambian varias cosas, elige la primera de la lista)"
+                if etiqueta == "NON_MATCH"
+                else "¿Qué dato no pudiste confirmar?"
+            )
+            prompt_razon = (
+                f"{pregunta_motivo}\n"
+                "  1  El tipo de producto        (shampoo / acondicionador)\n"
+                "  2  La variante                (sabor, aroma, versión: palta / coco)\n"
+                "  3  El peso o volumen          (370 ml / 750 ml)\n"
+                "  4  Las unidades del paquete   (1 lata / sixpack)\n"
+                "  5  El envase                  (bolsa / caja, lata / botella)\n"
+                "  6  La marca\n"
+                "  7  Otra cosa                  (combo frente a producto suelto)\n"
+                "  (v: volver a la pregunta anterior)\n"
+                "> "
+            )
+
+            volver = False
+            while True:
                 try:
-                    attr_key = input_fn(
-                        f"Atributo para {etiqueta} [t:tipo, v:variante, c:contenido, p:pack, e:presentación, k:marca, o:otro]: "
-                    ).strip().lower()
+                    r_choice = input_fn(prompt_razon).strip()
                 except (KeyboardInterrupt, EOFError):
                     return None
 
-            segundos = round(time.time() - t0, 2)
-            return {
-                "etiqueta": etiqueta,
-                "atributo": ATRIBUTOS[attr_key],
-                "nota": nota,
-                "etiquetador": "propietario",
-                "ts": datetime.now(LIMA_TZ).isoformat(),
-                "segundos": segundos,
-                "version_guia": GUIA_VERSION,
-            }
+                if r_choice.lower() == "v":
+                    volver = True
+                    break
+                if r_choice in RAZONES_PARES:
+                    segundos = round(time.time() - t0, 2)
+                    return {
+                        "etiqueta": etiqueta,
+                        "atributo": RAZONES_PARES[r_choice],
+                        "nota": nota,
+                        "etiquetador": "propietario",
+                        "ts": datetime.now(LIMA_TZ).isoformat(),
+                        "segundos": segundos,
+                        "version_guia": GUIA_VERSION,
+                    }
+                print("Opción no válida. Ingresa un número del 1 al 7 o 'v' para volver.")
 
-        print("Opción no válida. m = MATCH, n = NON_MATCH, ? = UNCERTAIN, a = nota, u = deshacer, q = salir.")
+            if volver:
+                continue
+
+        print("Opción no válida.")
 
 
 def ask_name(input_fn: Callable[[str], str], brand: str | None = None) -> dict[str, Any] | None:
@@ -382,6 +486,8 @@ def main(argv: list[str] | None = None) -> int:
 
         res["item_id"] = cur_item["item_id"]
         append_label(l_path, res)
+        if args.kind == "pares":
+            print(f"\n{describe_pair_label(res)}\n")
 
     return 0
 
