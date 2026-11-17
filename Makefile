@@ -34,5 +34,8 @@ subido:
 historial:
 	.venv/bin/python scripts/historial.py
 
+referencia-muestra:
+	.venv/bin/python -m scripts.referencia.muestreo --dt $(DT)
+
 
 
