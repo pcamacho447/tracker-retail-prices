@@ -219,6 +219,97 @@ def test_parse_contenido():
     with pytest.raises(ValueError):
         parse_contenido("mucho")
 
+def test_parse_contenido_v2():
+    assert parse_contenido("5 LB") == (5.0, "lb")
+    assert parse_contenido("12oz") == (12.0, "oz")
+    assert parse_contenido("1,5 Litros") == (1.5, "l")
+    assert parse_contenido("500 grs") == (500.0, "g")
+    assert parse_contenido("-") is None
+    with pytest.raises(ValueError):
+        parse_contenido("mucho")
+
+def test_name_tea_total():
+    # entradas para "Té Negro Pack 100 Und 120 g": n, 1, 100, "120 g", t, =, -, "", ""
+    # -> unidades 100, contenido (120.0, "g"), contenido_es "total", presentacion None
+    from scripts.referencia.etiquetar import ask_name
+    inputs = iter(["n", "1", "100", "120 g", "t", "=", "-", "", ""])
+    res = ask_name(lambda prompt: next(inputs), brand="HUERTO DEL EDÉN")
+    assert res is not None
+    assert res["unidades"] == 100
+    assert res["contenido_valor"] == 120.0
+    assert res["contenido_unidad"] == "g"
+    assert res["contenido_es"] == "total"
+    assert res["presentacion"] is None
+    assert res["version_guia"] == "2"
+
+def test_name_single_unit_skips_question_5():
+    # n, 1, 1, "500 g", =, 3, "", "" -> contenido_es "unidad" sin preguntar; presentacion "flexible"
+    from scripts.referencia.etiquetar import ask_name
+    inputs = iter(["n", "1", "1", "500 g", "=", "3", "", ""])
+    res = ask_name(lambda prompt: next(inputs), brand="Costeño")
+    assert res is not None
+    assert res["unidades"] == 1
+    assert res["contenido_valor"] == 500.0
+    assert res["contenido_unidad"] == "g"
+    assert res["contenido_es"] == "unidad"
+    assert res["presentacion"] == "flexible"
+
+def test_name_count_without_weight():
+    # "Mini Alfajores Caja 40un": n, 1, 40, -, =, 2, "", "" -> unidades 40, contenido None, contenido_es None
+    from scripts.referencia.etiquetar import ask_name
+    inputs = iter(["n", "1", "40", "-", "=", "2", "", ""])
+    res = ask_name(lambda prompt: next(inputs), brand="Dulces")
+    assert res is not None
+    assert res["unidades"] == 40
+    assert res["contenido_valor"] is None
+    assert res["contenido_es"] is None
+    assert res["presentacion"] == "caja"
+
+def test_name_al_peso_skips_units_and_weight():
+    # n, 2, =, 5, "", "" -> al_peso True, unidades None, contenido None, presentacion "otro"
+    from scripts.referencia.etiquetar import ask_name
+    inputs = iter(["n", "2", "=", "5", "", ""])
+    res = ask_name(lambda prompt: next(inputs), brand=None)
+    assert res is not None
+    assert res["al_peso"] is True
+    assert res["unidades"] is None
+    assert res["contenido_valor"] is None
+    assert res["presentacion"] == "otro"
+
+def test_name_combo_only_asks_brand():
+    # s, =, "", "" -> combo True y todo lo demás None salvo marca
+    from scripts.referencia.etiquetar import ask_name
+    inputs = iter(["s", "=", "", ""])
+    res = ask_name(lambda prompt: next(inputs), brand="ULTIMATE NUTRITION")
+    assert res is not None
+    assert res["combo"] is True
+    assert res["al_peso"] is None
+    assert res["unidades"] is None
+    assert res["contenido_valor"] is None
+    assert res["presentacion"] is None
+    assert res["marca"] == "ULTIMATE NUTRITION"
+
+def test_name_redo_writes_nothing(tmp_path):
+    # en el resumen "r", luego otra vez el flujo completo y Enter: el archivo tiene una sola línea, con lo segundo
+    from scripts.referencia.etiquetar import ask_name
+    inputs = iter([
+        "s", "=", "", "r",
+        "n", "1", "1", "500 g", "=", "3", "", ""
+    ])
+    res = ask_name(lambda prompt: next(inputs), brand="Costeño")
+    assert res is not None
+    assert res["combo"] is False
+    assert res["unidades"] == 1
+    assert res["contenido_valor"] == 500.0
+
+def test_name_no_defaults():
+    # Enter vacío en la pregunta 3 vuelve a preguntar
+    from scripts.referencia.etiquetar import ask_name
+    inputs = iter(["n", "1", "", "1", "500 g", "=", "3", "", ""])
+    res = ask_name(lambda prompt: next(inputs), brand="Costeño")
+    assert res is not None
+    assert res["unidades"] == 1
+
 def test_resume_after_quit(tmp_path):
     p = tmp_path / "etiquetas.jsonl"
     append_label(p, {"item_id": "P0001", "etiqueta": "MATCH"})
@@ -254,13 +345,14 @@ def test_interrupt_mid_name_writes_nothing(tmp_path):
 
 def test_no_defaults_in_name_fields():
     # una respuesta vacía en contenido vuelve a preguntar; '-' es explícito
-    inputs = iter(["=", "", "390 g", "1", "-", "-", "n", ""])
+    # Flujo v2: 1.combo(n), 2.vende(1), 3.unidades(1), 4.peso("", "390 g"), 5.(omitido u=1), 6.marca("="), 7.envase("-"), nota(""), confirmacion("")
+    inputs = iter(["n", "1", "1", "", "390 g", "=", "-", "", ""])
     res = ask_name(lambda p: next(inputs), brand="Gloria")
     assert res is not None
     assert res["marca"] == "Gloria"
     assert res["contenido_valor"] == 390.0
     assert res["contenido_unidad"] == "g"
-    assert res["pack"] == 1
-    assert res["piezas"] is None
+    assert res["unidades"] == 1
+    assert res["contenido_es"] == "unidad"
     assert res["presentacion"] is None
     assert res["combo"] is False

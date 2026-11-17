@@ -49,20 +49,32 @@ ATRIBUTOS = {
     "o": "otro",
 }
 
-PRESENTACIONES = {
-    "l": "lata",
-    "c": "caja",
-    "f": "flexible",
-    "r": "rigido",
-    "o": "otro",
+UNIDAD_ALIAS = {
+    "g": "g", "gr": "g", "grs": "g", "gramos": "g", "gramo": "g",
+    "kg": "kg", "kilo": "kg", "kilos": "kg", "kilogramos": "kg", "kilogramo": "kg",
+    "mg": "mg",
+    "ml": "ml", "cc": "cc",
+    "l": "l", "lt": "l", "lts": "l", "litro": "l", "litros": "l",
+    "oz": "oz", "onza": "oz", "onzas": "oz",
+    "lb": "lb", "lbs": "lb", "libra": "lb", "libras": "lb",
+    "m": "m", "cm": "cm",
+}
+
+PRESENTACIONES_V2 = {
+    "1": "lata",
+    "2": "caja",
+    "3": "flexible",
+    "4": "rigido",
+    "5": "otro",
     "-": None,
 }
 
 
 def parse_contenido(texto: str) -> tuple[float, str] | None:
-    """Acepta '390 g', '1,5 l', '1.5L' y '21ml', con unidad en {g, kg, ml, l, m, cm, oz};
+    """Acepta número más unidad (con . o ,), con o sin espacio.
 
-    devuelve None para '-'; lanza ValueError en cualquier otro caso.
+    Las unidades se normalizan a {g, kg, mg, ml, l, cc, oz, lb, m, cm}.
+    '-' -> None. Lanza ValueError si es inválido.
     """
     texto = texto.strip()
     if texto == "-":
@@ -70,13 +82,16 @@ def parse_contenido(texto: str) -> tuple[float, str] | None:
 
     # Normalizar coma a punto
     texto = texto.replace(",", ".")
-    m = re.match(r"^(\d+(?:\.\d+)?)\s*(g|kg|ml|l|m|cm|oz)$", texto, re.IGNORECASE)
+    m = re.match(r"^(\d+(?:\.\d+)?)\s*([a-zA-Z]+)$", texto)
     if not m:
         raise ValueError(f"Formato de contenido inválido: '{texto}'")
 
     val = float(m.group(1))
-    unit = m.group(2).lower()
-    return val, unit
+    raw_unit = m.group(2).lower()
+    if raw_unit not in UNIDAD_ALIAS:
+        raise ValueError(f"Unidad de contenido no reconocida: '{raw_unit}'")
+
+    return val, UNIDAD_ALIAS[raw_unit]
 
 
 def labels_path(fixtures: Path, kind: str, piloto: bool) -> Path:
@@ -338,90 +353,179 @@ def ask_pair(input_fn: Callable[[str], str]) -> dict[str, Any] | None:
         print("Opción no válida.")
 
 
+def describe_name_label(rec: dict[str, Any]) -> str:
+    """Genera el resumen legible de lo etiquetado en un nombre."""
+    if rec.get("combo"):
+        marca = rec.get("marca") or "-"
+        return f"combo · marca: {marca}"
+
+    parts = []
+    if rec.get("al_peso"):
+        parts.append("al peso")
+    else:
+        u = rec.get("unidades")
+        if u is not None:
+            parts.append(f"{u} unidades" if u != 1 else "1 unidad")
+
+        cv = rec.get("contenido_valor")
+        cu = rec.get("contenido_unidad")
+        ces = rec.get("contenido_es")
+        if cv is not None and cu:
+            val_str = f"{cv:g}"
+            if ces == "total":
+                parts.append(f"{val_str} {cu} en total")
+            elif ces == "unidad":
+                parts.append(f"{val_str} {cu} por unidad")
+            else:
+                parts.append(f"{val_str} {cu}")
+
+    pres = rec.get("presentacion")
+    pres_str = pres if pres else "no lo dice"
+    parts.append(f"envase: {pres_str}")
+
+    marca = rec.get("marca") or "-"
+    parts.append(f"marca: {marca}")
+
+    if not rec.get("al_peso") and not rec.get("combo"):
+        parts.append("no es combo")
+
+    return " · ".join(parts)
+
+
 def ask_name(input_fn: Callable[[str], str], brand: str | None = None) -> dict[str, Any] | None:
-    """Pregunta cada campo de nombres en orden sin valores por defecto."""
+    """Pregunta cada campo de nombres según la Guía 2 sin valores por defecto."""
     t0 = time.time()
-    try:
-        # Marca
-        while True:
-            resp_marca = input_fn(f"Marca (o '=' para '{brand or ''}'): ").strip()
-            if resp_marca:
-                marca_val = brand if resp_marca == "=" else (None if resp_marca == "-" else resp_marca)
-                break
-
-        # Contenido
-        while True:
-            resp_cont = input_fn("Contenido (ej. '390 g', '1.5 l', '-' si desconocido): ").strip()
-            if resp_cont:
-                try:
-                    cont_tuple = parse_contenido(resp_cont)
+    while True:
+        try:
+            print("Responde solo con lo que dice el texto. Si no lo dice: -")
+            # 1. Combo
+            while True:
+                resp_combo = input_fn("1. ¿Junta productos distintos (combo)?   s sí · n no\n> ").strip().lower()
+                if resp_combo in ("s", "n"):
+                    is_combo = (resp_combo == "s")
                     break
-                except ValueError as e:
-                    print(f"Error: {e}")
+                print("Responde 's' o 'n'.")
 
-        # Pack
-        while True:
-            resp_pack = input_fn("Pack (unidades iguales juntas, '-' si desc): ").strip()
-            if resp_pack:
-                if resp_pack == "-":
-                    pack_val = None
-                    break
-                try:
-                    pack_val = int(resp_pack)
-                    break
-                except ValueError:
-                    print("Debe ser un número entero o '-'")
+            if is_combo:
+                # Si es combo, solo se pregunta la marca
+                al_peso = None
+                unidades = None
+                cont_valor = None
+                cont_unidad = None
+                cont_es = None
+                pres_val = None
 
-        # Piezas
-        while True:
-            resp_piezas = input_fn("Piezas (si no hay peso/volumen, '-' si desc): ").strip()
-            if resp_piezas:
-                if resp_piezas == "-":
-                    piezas_val = None
-                    break
-                try:
-                    piezas_val = int(resp_piezas)
-                    break
-                except ValueError:
-                    print("Debe ser un número entero o '-'")
+                while True:
+                    resp_marca = input_fn(f"6. Marca (= para copiar '{brand or ''}'):\n> ").strip()
+                    if resp_marca:
+                        marca_val = brand if resp_marca == "=" else (None if resp_marca == "-" else resp_marca)
+                        break
 
-        # Presentación: l, c, f, r, o, -
-        while True:
-            resp_pres = input_fn("Presentación [l:lata, c:caja, f:flexible, r:rígido, o:otro, -:desc]: ").strip().lower()
-            if resp_pres in PRESENTACIONES:
-                pres_val = PRESENTACIONES[resp_pres]
-                break
-            print("Opción no válida.")
+                nota = input_fn("Nota (Enter para omitir):\n> ").strip()
 
-        # Combo: s / n
-        while True:
-            resp_combo = input_fn("Combo (junta productos distintos) [s/n]: ").strip().lower()
-            if resp_combo in ("s", "n"):
-                combo_val = (resp_combo == "s")
-                break
-            print("Responde 's' o 'n'.")
+            else:
+                # 2. Cómo se vende
+                while True:
+                    resp_vende = input_fn("2. ¿Cómo se vende?   1 por unidad o paquete · 2 al peso (precio por kilo)\n> ").strip()
+                    if resp_vende in ("1", "2"):
+                        al_peso = (resp_vende == "2")
+                        break
+                    print("Responde '1' o '2'.")
 
-        # Nota
-        resp_nota = input_fn("Nota (opcional, Enter para omitir): ").strip()
+                if al_peso:
+                    unidades = None
+                    cont_valor = None
+                    cont_unidad = None
+                    cont_es = None
+                else:
+                    # 3. Unidades
+                    while True:
+                        resp_u = input_fn("3. ¿Cuántas unidades iguales trae lo que compras? (1 si es uno solo)\n> ").strip()
+                        if resp_u:
+                            try:
+                                unidades = int(resp_u)
+                                if unidades >= 1:
+                                    break
+                            except ValueError:
+                                pass
+                        print("Ingresa un número entero mayor o igual a 1.")
 
-    except (KeyboardInterrupt, EOFError):
-        return None
+                    # 4. Peso o volumen
+                    while True:
+                        resp_cont = input_fn("4. ¿Qué peso o volumen dice el texto? (ej. 390 g, 1.5 l, 5 lb, 12 oz; - si no dice)\n> ").strip()
+                        if resp_cont:
+                            try:
+                                parsed_c = parse_contenido(resp_cont)
+                                break
+                            except ValueError as e:
+                                print(f"Error: {e}. Ejemplo: '390 g', '1.5 l', '5 lb', '12 oz' o '-' si no dice.")
 
-    segundos = round(time.time() - t0, 2)
-    return {
-        "marca": marca_val,
-        "contenido_valor": cont_tuple[0] if cont_tuple else None,
-        "contenido_unidad": cont_tuple[1] if cont_tuple else None,
-        "pack": pack_val,
-        "piezas": piezas_val,
-        "presentacion": pres_val,
-        "combo": combo_val,
-        "nota": resp_nota,
-        "etiquetador": "propietario",
-        "ts": datetime.now(LIMA_TZ).isoformat(),
-        "segundos": segundos,
-        "version_guia": GUIA_VERSION,
-    }
+                    if parsed_c is not None:
+                        cont_valor, cont_unidad = parsed_c
+                        if unidades == 1:
+                            cont_es = "unidad"
+                        else:
+                            # 5. Cada unidad o total
+                            while True:
+                                resp_es = input_fn(f"5. Esos {resp_cont}, ¿son de cada unidad o de todo el paquete?   c cada unidad · t todo el paquete\n> ").strip().lower()
+                                if resp_es in ("c", "t"):
+                                    cont_es = "unidad" if resp_es == "c" else "total"
+                                    break
+                                print("Responde 'c' para cada unidad o 't' para todo el paquete.")
+                    else:
+                        cont_valor = None
+                        cont_unidad = None
+                        cont_es = None
+
+                # 6. Marca
+                while True:
+                    resp_marca = input_fn(f"6. Marca (= para copiar '{brand or ''}'):\n> ").strip()
+                    if resp_marca:
+                        marca_val = brand if resp_marca == "=" else (None if resp_marca == "-" else resp_marca)
+                        break
+
+                # 7. Envase
+                prompt_pres = (
+                    "7. ¿Qué envase dice el texto?   1 lata · 2 caja o tetrapak · 3 bolsa, sobre, doypack, sachet o pouch ·\n"
+                    "   4 botella, frasco, pote, tarro, galonera, vaso, balde o bidón · 5 otro (bandeja, tubo, blíster, malla) · - no lo dice\n"
+                    "> "
+                )
+                while True:
+                    resp_pres = input_fn(prompt_pres).strip()
+                    if resp_pres in PRESENTACIONES_V2:
+                        pres_val = PRESENTACIONES_V2[resp_pres]
+                        break
+                    print("Opción no válida. Ingresa 1, 2, 3, 4, 5 o '-' si no lo dice.")
+
+                nota = input_fn("Nota (Enter para omitir):\n> ").strip()
+
+            segundos = round(time.time() - t0, 2)
+            rec = {
+                "combo": is_combo,
+                "al_peso": al_peso,
+                "unidades": unidades,
+                "contenido_valor": cont_valor,
+                "contenido_unidad": cont_unidad,
+                "contenido_es": cont_es,
+                "marca": marca_val,
+                "presentacion": pres_val,
+                "nota": nota,
+                "etiquetador": "propietario",
+                "ts": datetime.now(LIMA_TZ).isoformat(),
+                "segundos": segundos,
+                "version_guia": GUIA_VERSION,
+            }
+
+            resumen_str = describe_name_label(rec)
+            action = input_fn(f"\nResumen: {resumen_str}\nEnter guarda · r repite este producto\n> ").strip().lower()
+            if action == "r":
+                print("\nReiniciando etiquetado de este producto...\n")
+                continue
+
+            return rec
+
+        except (KeyboardInterrupt, EOFError):
+            return None
 
 
 def main(argv: list[str] | None = None) -> int:
