@@ -236,12 +236,13 @@ def evaluate(fixtures: Path, division: str) -> dict[str, Any]:
     }
 
 
-def pilot_report(fixtures: Path) -> dict[str, Any]:
+def pilot_report(fixtures: Path, ronda: int = 2) -> dict[str, Any]:
     """Genera el informe piloto validando la herramienta y la guía. NO mide el modelo."""
     verify_fixtures_integrity(fixtures)
 
-    l_pares = load_labels(fixtures / "etiquetas_piloto_pares.jsonl")
-    l_nombres = load_labels(fixtures / "etiquetas_piloto_nombres.jsonl")
+    prefix = "etiquetas_piloto_" if ronda == 1 else f"etiquetas_piloto{ronda}_"
+    l_pares = load_labels(fixtures / f"{prefix}pares.jsonl")
+    l_nombres = load_labels(fixtures / f"{prefix}nombres.jsonl")
 
     # Cargar pares del piloto para conocer su zona y pareja
     pilot_pairs_map = {}
@@ -278,8 +279,8 @@ def pilot_report(fixtures: Path) -> dict[str, Any]:
     horas_proyectadas = (mean_capped_p * 1260 + mean_capped_n * 420) / 3600.0
 
     # Desgloses de pares por zona y por pareja con atributo
-    por_zona: dict[str, dict[str, Any]] = defaultdict(lambda: {"MATCH": 0, "NON_MATCH": 0, "UNCERTAIN": 0, "atributos": defaultdict(int)})
-    por_pareja: dict[str, dict[str, Any]] = defaultdict(lambda: {"MATCH": 0, "NON_MATCH": 0, "UNCERTAIN": 0, "atributos": defaultdict(int)})
+    por_zona = defaultdict(lambda: {"MATCH": 0, "NON_MATCH": 0, "UNCERTAIN": 0, "atributos": defaultdict(int)})
+    por_pareja = defaultdict(lambda: {"MATCH": 0, "NON_MATCH": 0, "UNCERTAIN": 0, "atributos": defaultdict(int)})
 
     for i_id, rec in l_pares.items():
         p_info = pilot_pairs_map.get(i_id, {})
@@ -315,15 +316,30 @@ def pilot_report(fixtures: Path) -> dict[str, Any]:
     }
 
     # Desconocidos por campo en nombres
-    campos_eval = ["marca", "contenido", "pack", "piezas", "presentacion"]
-    desconocidos = {}
     total_n = len(l_nombres) if l_nombres else 1
-    for c in campos_eval:
-        if c == "contenido":
-            cnt = sum(1 for rec in l_nombres.values() if rec.get("contenido_valor") is None)
-        else:
-            cnt = sum(1 for rec in l_nombres.values() if rec.get(c) is None)
-        desconocidos[c] = round(cnt / total_n, 4)
+    desconocidos = {}
+    conteo_combo = 0
+    conteo_al_peso = 0
+
+    if ronda == 1:
+        campos_eval = ["marca", "contenido", "pack", "piezas", "presentacion"]
+        for c in campos_eval:
+            if c == "contenido":
+                cnt = sum(1 for rec in l_nombres.values() if rec.get("contenido_valor") is None)
+            else:
+                cnt = sum(1 for rec in l_nombres.values() if rec.get(c) is None)
+            desconocidos[c] = round(cnt / total_n, 4)
+    else:
+        # Ronda 2
+        conteo_combo = sum(1 for rec in l_nombres.values() if rec.get("combo") is True)
+        conteo_al_peso = sum(1 for rec in l_nombres.values() if rec.get("al_peso") is True)
+        campos_eval_v2 = ["marca", "contenido", "unidades", "presentacion"]
+        for c in campos_eval_v2:
+            if c == "contenido":
+                cnt = sum(1 for rec in l_nombres.values() if rec.get("contenido_valor") is None)
+            else:
+                cnt = sum(1 for rec in l_nombres.values() if rec.get(c) is None)
+            desconocidos[c] = round(cnt / total_n, 4)
 
     # Notas
     notas_pares = [rec["nota"] for rec in l_pares.values() if rec.get("nota")]
@@ -332,8 +348,9 @@ def pilot_report(fixtures: Path) -> dict[str, Any]:
     # Distribución de respuestas general
     dist_pares = Counter(rec.get("etiqueta") for rec in l_pares.values())
 
-    return {
+    res = {
         "tipo": "informe_piloto",
+        "ronda": ronda,
         "pares_etiquetados": len(l_pares),
         "nombres_etiquetados": len(l_nombres),
         "segundos_pares": stats_p,
@@ -345,7 +362,10 @@ def pilot_report(fixtures: Path) -> dict[str, Any]:
         "desconocidos_por_campo": desconocidos,
         "notas": {"pares": notas_pares, "nombres": notas_nombres},
     }
-
+    if ronda >= 2:
+        res["conteo_combo"] = conteo_combo
+        res["conteo_al_peso"] = conteo_al_peso
+    return res
 
 def write_report(metrics: dict[str, Any], out_dir: Path) -> Path:
     out_dir.mkdir(parents=True, exist_ok=True)
@@ -419,6 +439,7 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--division", choices=["entrenamiento", "calibracion", "test"], help="División a evaluar")
     parser.add_argument("--motivo", default="", help="Motivo de la evaluación")
     parser.add_argument("--piloto", action="store_true", help="Generar informe piloto")
+    parser.add_argument("--ronda", type=int, choices=[1, 2], default=2, help="Ronda del piloto (1 o 2)")
     parser.add_argument("--rendimiento", action="store_true", help="Medir rendimiento de extracción y universo")
     parser.add_argument("--dt", default="2026-11-15", help="Fecha para rendimiento")
     parser.add_argument("--fixtures", default="tests/fixtures/matching", help="Ruta a fixtures")
@@ -434,15 +455,15 @@ def main(argv: list[str] | None = None) -> int:
         return 0
 
     if args.piloto:
-        rep = pilot_report(fixtures_dir)
+        rep = pilot_report(fixtures_dir, ronda=args.ronda)
         today = datetime.now(LIMA_TZ).strftime("%Y-%m-%d")
         out_dir.mkdir(parents=True, exist_ok=True)
-        out_json = out_dir / f"piloto-{today}.json"
-        out_md = out_dir / f"piloto-{today}.md"
+        out_json = out_dir / f"piloto-ronda{args.ronda}-{today}.json"
+        out_md = out_dir / f"piloto-ronda{args.ronda}-{today}.md"
         with out_json.open("w", encoding="utf-8") as f:
             json.dump(rep, f, indent=2, sort_keys=True)
         with out_md.open("w", encoding="utf-8") as f:
-            f.write(f"# Informe Piloto - {today}\n\n")
+            f.write(f"# Informe Piloto Ronda {args.ronda} - {today}\n\n")
             f.write(f"- Pares etiquetados: {rep['pares_etiquetados']}\n")
             f.write(f"- Nombres etiquetados: {rep['nombres_etiquetados']}\n")
             f.write(f"- Proyección horas: {rep['horas_proyectadas']}\n")

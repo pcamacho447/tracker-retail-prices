@@ -51,12 +51,55 @@ def test_end_to_end_small_sample_is_insufficient(populated_fixtures):
     res = evaluate(fixtures, "entrenamiento")
     assert res["A2"]["dictamen"] == "EVIDENCIA INSUFICIENTE"
 
-def test_pilot_report_never_measures_the_model(populated_fixtures):
-    fixtures = populated_fixtures
-    p_pilot = fixtures / "etiquetas_piloto_pares.jsonl"
-    p_pilot.write_text(json.dumps({"item_id": "P0001", "etiqueta": "MATCH", "segundos": 4.5, "version_guia": "1"}) + "\n")
+def test_pilot_report_round2_names_schema(tmp_path):
+    # pilot_report(ronda=2) con registros guía 2: desconocidos por campo, combo y al_peso; sin claves de precisión
+    fx = tmp_path / "fixtures"
+    fx.mkdir()
+    pares_piloto = [
+        {"item_id": "P0001", "zona": "Z1", "pareja": "metro-wong"},
+    ]
+    with (fx / "pares_piloto.jsonl").open("w") as f:
+        for p in pares_piloto:
+            f.write(json.dumps(p) + "\n")
 
-    rep = pilot_report(fixtures)
+    etq_pares = [
+        {"item_id": "P0001", "etiqueta": "MATCH", "atributo": None, "segundos": 10.0, "version_guia": "2"},
+    ]
+    with (fx / "etiquetas_piloto2_pares.jsonl").open("w") as f:
+        for p in etq_pares:
+            f.write(json.dumps(p) + "\n")
+
+    etq_nombres = [
+        {
+            "item_id": "N001", "combo": False, "al_peso": False, "unidades": 1,
+            "contenido_valor": 100.0, "contenido_unidad": "g", "contenido_es": "unidad",
+            "marca": "Costeño", "presentacion": "flexible", "segundos": 20.0, "version_guia": "2"
+        },
+        {
+            "item_id": "N002", "combo": True, "al_peso": None, "unidades": None,
+            "contenido_valor": None, "contenido_unidad": None, "contenido_es": None,
+            "marca": "Brand", "presentacion": None, "segundos": 15.0, "version_guia": "2"
+        },
+        {
+            "item_id": "N003", "combo": False, "al_peso": True, "unidades": None,
+            "contenido_valor": None, "contenido_unidad": None, "contenido_es": None,
+            "marca": None, "presentacion": "otro", "segundos": 12.0, "version_guia": "2"
+        },
+    ]
+    with (fx / "etiquetas_piloto2_nombres.jsonl").open("w") as f:
+        for n in etq_nombres:
+            f.write(json.dumps(n) + "\n")
+
+    import hashlib
+    sello = {"archivos": {"pares_piloto.jsonl": hashlib.sha256((fx / "pares_piloto.jsonl").read_bytes()).hexdigest()}}
+    with (fx / "sello.json").open("w") as f:
+        json.dump(sello, f)
+
+    rep = pilot_report(fx, ronda=2)
+    assert rep["ronda"] == 2
+    assert "desconocidos_por_campo" in rep
+    assert rep["conteo_combo"] == 1
+    assert rep["conteo_al_peso"] == 1
     for forbidden in ("precision", "recall", "auc", "dictamen"):
         assert forbidden not in rep
 

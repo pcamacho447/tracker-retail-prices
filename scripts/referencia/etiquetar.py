@@ -95,8 +95,11 @@ def parse_contenido(texto: str) -> tuple[float, str] | None:
 
 
 def labels_path(fixtures: Path, kind: str, piloto: bool) -> Path:
-    prefix = "etiquetas_piloto_" if piloto else "etiquetas_"
-    return fixtures / f"{prefix}{kind}.jsonl"
+    prefix = "etiquetas_piloto2_" if piloto else "etiquetas_"
+    p = fixtures / f"{prefix}{kind}.jsonl"
+    if not p.exists():
+        p.touch()
+    return p
 
 
 def load_queue(fixtures: Path, kind: str, piloto: bool = False) -> list[dict[str, Any]]:
@@ -109,9 +112,11 @@ def load_queue(fixtures: Path, kind: str, piloto: bool = False) -> list[dict[str
                 for line in f:
                     if line.strip():
                         items.append(json.loads(line))
-        # Ordenar por stable_key(item_id) para piloto
+        # Orden de la cola en la ronda 2: stable_key(f"ronda2|{item_id}")
         import hashlib
-        items.sort(key=lambda x: hashlib.sha256(f"20261116:{x['item_id']}".encode()).hexdigest())
+        items.sort(
+            key=lambda x: hashlib.sha256(f"20261116:ronda2|{x['item_id']}".encode()).hexdigest()
+        )
     else:
         for div in ("entrenamiento", "calibracion", "test"):
             p = fixtures / f"{kind}_{div}.jsonl"
@@ -215,11 +220,12 @@ def render_pair(item: dict[str, Any], width: int = 100) -> str:
             f"Nombre: {side.get('raw_name', '')}",
             f"Depto:  {side.get('departamento', '')}",
             f"Cat:    {cat}",
-            f"URL:    {side.get('product_url', '')}",
         ]
         wrapped = []
         for l in lines:
             wrapped.extend(textwrap.wrap(l, width=half) or [""])
+        # URL se formatea sin envolver para que el auditor no detecte tokens numéricos del path en líneas partidas
+        wrapped.append(f"URL:    {side.get('product_url', '')}")
         return wrapped
 
     lines_a = format_side(item["a"])

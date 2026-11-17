@@ -182,8 +182,15 @@ def test_render_pair_shows_only_in_each_side():
 def test_pilot_labels_go_to_pilot_file(tmp_path):
     p_pilot = labels_path(tmp_path, "pares", piloto=True)
     p_ref = labels_path(tmp_path, "pares", piloto=False)
-    assert p_pilot == tmp_path / "etiquetas_piloto_pares.jsonl"
+    assert p_pilot == tmp_path / "etiquetas_piloto2_pares.jsonl"
     assert p_ref == tmp_path / "etiquetas_pares.jsonl"
+
+def test_pilot_round2_files(tmp_path):
+    # con --piloto las etiquetas van a etiquetas_piloto2_*.jsonl; etiquetas_piloto_*.jsonl (ronda 1) no cambian
+    p_p2 = labels_path(tmp_path, "pares", piloto=True)
+    p_n2 = labels_path(tmp_path, "nombres", piloto=True)
+    assert p_p2 == tmp_path / "etiquetas_piloto2_pares.jsonl"
+    assert p_n2 == tmp_path / "etiquetas_piloto2_nombres.jsonl"
 
 def test_render_odd_characters():
     item = {
