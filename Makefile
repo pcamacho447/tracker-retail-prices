@@ -37,5 +37,17 @@ historial:
 referencia-muestra:
 	.venv/bin/python -m scripts.referencia.muestreo --dt $(DT)
 
+etiquetar-piloto-pares:
+	.venv/bin/python -m scripts.referencia.etiquetar pares --piloto
+
+etiquetar-piloto-nombres:
+	.venv/bin/python -m scripts.referencia.etiquetar nombres --piloto
+
+etiquetar-pares:
+	.venv/bin/python -m scripts.referencia.etiquetar pares
+
+etiquetar-nombres:
+	.venv/bin/python -m scripts.referencia.etiquetar nombres
+
 
 
