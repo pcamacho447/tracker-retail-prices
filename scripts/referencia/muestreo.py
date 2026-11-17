@@ -141,6 +141,34 @@ def allocate(
     return assigned
 
 
+def allocate_parejas_zone(
+    parejas_cfg: dict[str, int], z_pop: dict[str, int]
+) -> dict[str, int]:
+    """Asigna cuotas por pareja en una zona según la tabla del plan base.
+
+    Cada pareja recibe su cuota pedida. Si la población no alcanza, toma todo lo
+    disponible y el faltante se reparte proporcionalmente con allocate entre las
+    otras parejas que aún tienen capacidad sobrante en la misma zona.
+    """
+    alloc = {}
+    shortfall = 0
+    remaining_caps = {}
+    for par, target in parejas_cfg.items():
+        avail = z_pop.get(par, 0)
+        if avail < target:
+            alloc[par] = avail
+            shortfall += (target - avail)
+        else:
+            alloc[par] = target
+            remaining_caps[par] = avail - target
+
+    if shortfall > 0 and remaining_caps and sum(remaining_caps.values()) > 0:
+        extra = allocate(remaining_caps, shortfall, floor_frac=0.0)
+        for par, add in extra.items():
+            alloc[par] += add
+    return alloc
+
+
 def classify_pattern(row: dict[str, Any]) -> str:
     """Clasifica el producto en uno de los 7 patrones F1."""
     raw_name = row.get("raw_name") or ""
@@ -687,8 +715,7 @@ def sample_pilot_and_reference(
         for (rz, rpar, rcat), n in ref_cell_counts.items():
             if rz == z:
                 z_pop[rpar] += n
-        total_z_quota = sum(parejas_cfg.values())
-        alloc_parejas = allocate(z_pop, total_z_quota, floor_frac=0.08)
+        alloc_parejas = allocate_parejas_zone(parejas_cfg, z_pop)
         for par, par_quota in alloc_parejas.items():
             cell_key = f"{z}|{par}"
             universo_stats["f2_cuotas_pedidas"][cell_key] = parejas_cfg.get(par, 0)
@@ -831,9 +858,12 @@ def sample_pilot_and_reference(
     f2_by_z = defaultdict(list)
     for p in sampled_f2:
         f2_by_z[p["zona"]].append(p)
+    z_sizes = {z: len(l) for z, l in f2_by_z.items()}
+    total_f2_rep = min(60, len(sampled_f2))
+    alloc_rep_p = allocate(z_sizes, total_f2_rep, floor_frac=0.0)
     rep_p_idx = len(sampled_f2) + 1
     for z, z_list in f2_by_z.items():
-        n_rep = round(0.05 * len(z_list))
+        n_rep = alloc_rep_p.get(z, 0)
         z_sorted = sorted(z_list, key=lambda p: stable_key(p["item_id"]))
         for orig in z_sorted[:n_rep]:
             rep_id = f"P{rep_p_idx:04d}"
@@ -847,9 +877,12 @@ def sample_pilot_and_reference(
     f1_by_t = defaultdict(list)
     for n in sampled_f1:
         f1_by_t[n["tienda"]].append(n)
+    t_sizes = {t: len(l) for t, l in f1_by_t.items()}
+    total_f1_rep = min(20, len(sampled_f1))
+    alloc_rep_n = allocate(t_sizes, total_f1_rep, floor_frac=0.0)
     rep_n_idx = len(sampled_f1) + 1
     for t, t_list in f1_by_t.items():
-        n_rep = round(0.05 * len(t_list))
+        n_rep = alloc_rep_n.get(t, 0)
         t_sorted = sorted(t_list, key=lambda n: stable_key(n["item_id"]))
         for orig in t_sorted[:n_rep]:
             rep_id = f"N{rep_n_idx:03d}"
@@ -897,6 +930,31 @@ def sample_pilot_and_reference(
     )
     for pos, n in enumerate(all_names_ordered):
         n["orden"] = pos
+
+    # Renombrar ítems de referencia según su orden definitivo en la cola:
+    # pares: R0001...R1260 con rep_of actualizado
+    # nombres: RN001...RN420 con rep_of actualizado
+    pair_id_map = {}
+    for p in all_pairs_ordered:
+        old_id = p["item_id"]
+        new_id = f"R{p['orden'] + 1:04d}"
+        pair_id_map[old_id] = new_id
+        p["item_id"] = new_id
+
+    for p in all_pairs_ordered:
+        if p.get("rep_of"):
+            p["rep_of"] = pair_id_map[p["rep_of"]]
+
+    name_id_map = {}
+    for n in all_names_ordered:
+        old_id = n["item_id"]
+        new_id = f"RN{n['orden'] + 1:03d}"
+        name_id_map[old_id] = new_id
+        n["item_id"] = new_id
+
+    for n in all_names_ordered:
+        if n.get("rep_of"):
+            n["rep_of"] = name_id_map[n["rep_of"]]
 
     total_pairs_pop = sum(f2_cell_counts.values())
     clean_pairs_pop = sum(ref_cell_counts.values())

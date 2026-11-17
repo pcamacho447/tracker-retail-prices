@@ -120,18 +120,17 @@ def append_label(path: Path, record: dict[str, Any]) -> None:
 
 
 def render_pair(item: dict[str, Any], width: int = 100) -> str:
-    """Muestra por lado: tienda, raw_name, brand, departamento, último segmento de category_path y product_url."""
+    """Muestra por lado: tienda, raw_name, brand, departamento, category_path y product_url."""
     half = (width - 3) // 2
 
     def format_side(side: dict[str, Any]) -> list[str]:
         cat = side.get("category_path") or ""
-        last_cat = cat.split("/")[-1].strip() if cat else ""
         lines = [
             f"Tienda: {side.get('retailer', '')}",
             f"Marca:  {side.get('brand', '')}",
             f"Nombre: {side.get('raw_name', '')}",
             f"Depto:  {side.get('departamento', '')}",
-            f"Cat:    {last_cat}",
+            f"Cat:    {cat}",
             f"URL:    {side.get('product_url', '')}",
         ]
         wrapped = []
@@ -160,7 +159,6 @@ def render_name(item: dict[str, Any], width: int = 100) -> str:
     """Renderiza el producto para etiquetado de nombres."""
     prod = item["producto"]
     cat = prod.get("category_path") or ""
-    last_cat = cat.split("/")[-1].strip() if cat else ""
 
     lines = [
         "=" * width,
@@ -170,7 +168,7 @@ def render_name(item: dict[str, Any], width: int = 100) -> str:
         f"Marca:  {prod.get('brand', '')}",
         f"Nombre: {prod.get('raw_name', '')}",
         f"Depto:  {prod.get('departamento', '')}",
-        f"Cat:    {last_cat}",
+        f"Cat:    {cat}",
         f"URL:    {prod.get('product_url', '')}",
         "=" * width,
     ]

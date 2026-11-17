@@ -62,6 +62,40 @@ def test_render_never_shows_hidden_fields():
     for oculto in ("07750182003247", "Z5", "0.0123", "test", "P0007"):
         assert oculto not in out
 
+def test_render_shows_category_path():
+    item = {
+        "item_id": "R0001",
+        "rep_of": None,
+        "orden": 1,
+        "division": "test",
+        "zona": "Z1",
+        "pareja": "metro-wong",
+        "categoria": "alimentos",
+        "pi": 0.05,
+        "a": {
+            "retailer": "metro",
+            "sku_id": "1",
+            "raw_name": "Arroz 1kg",
+            "brand": "Costeño",
+            "departamento": "Abarrotes",
+            "category_path": "/Limpieza/Cuidado de la Ropa/Quitamanchas/",
+            "product_url": "https://metro.pe/1",
+        },
+        "b": {
+            "retailer": "wong",
+            "sku_id": "2",
+            "raw_name": "Arroz 1kg",
+            "brand": "Costeño",
+            "departamento": "Abarrotes",
+            "category_path": "/Abarrotes/Arroz/",
+            "product_url": "https://wong.pe/2",
+        },
+    }
+    rendered = render_pair(item)
+    assert "Cat:    /Abarrotes/Arroz/" in rendered
+    assert "/Limpieza/Cuidado" in rendered
+    assert "alimentos" not in rendered
+
 def test_non_match_and_uncertain_require_attribute():
     # ask_pair con "n" y luego Enter vuelve a pedir el atributo; con "n","c" devuelve
     # {"etiqueta": "NON_MATCH", "atributo": "contenido"}; "m" devuelve atributo None

@@ -243,39 +243,106 @@ def pilot_report(fixtures: Path) -> dict[str, Any]:
     l_pares = load_labels(fixtures / "etiquetas_piloto_pares.jsonl")
     l_nombres = load_labels(fixtures / "etiquetas_piloto_nombres.jsonl")
 
+    # Cargar pares del piloto para conocer su zona y pareja
+    pilot_pairs_map = {}
+    p_pilot_file = fixtures / "pares_piloto.jsonl"
+    if p_pilot_file.exists():
+        with p_pilot_file.open("r", encoding="utf-8") as f:
+            for line in f:
+                if line.strip():
+                    item = json.loads(line)
+                    pilot_pairs_map[item["item_id"]] = item
+
     # Tiempos
     segundos_pares = [rec.get("segundos", 0.0) for rec in l_pares.values() if "segundos" in rec]
     segundos_nombres = [rec.get("segundos", 0.0) for rec in l_nombres.values() if "segundos" in rec]
 
-    def median_p90(vals: list[float]) -> tuple[float, float]:
+    def calc_stats(vals: list[float]) -> dict[str, float]:
         if not vals:
-            return 0.0, 0.0
+            return {"mediana": 0.0, "p90": 0.0, "media": 0.0}
         s = sorted(vals)
         med = s[len(s) // 2]
         p90 = s[int(len(s) * 0.9)]
-        return med, p90
+        media = sum(vals) / len(vals)
+        return {"mediana": round(med, 2), "p90": round(p90, 2), "media": round(media, 2)}
 
-    med_p, p90_p = median_p90(segundos_pares)
-    med_n, p90_n = median_p90(segundos_nombres)
+    stats_p = calc_stats(segundos_pares)
+    stats_n = calc_stats(segundos_nombres)
 
-    # Proyección para 1260 pares y 420 nombres
-    horas_proyectadas = (med_p * 1260 + med_n * 420) / 3600.0
+    # Proyección con la media, limitando cada ítem a 180 s (las pausas largas no cuentan),
+    # para 1,260 pares y 420 nombres
+    capped_p = [min(180.0, s) for s in segundos_pares]
+    capped_n = [min(180.0, s) for s in segundos_nombres]
+    mean_capped_p = sum(capped_p) / len(capped_p) if capped_p else 0.0
+    mean_capped_n = sum(capped_n) / len(capped_n) if capped_n else 0.0
+    horas_proyectadas = (mean_capped_p * 1260 + mean_capped_n * 420) / 3600.0
+
+    # Desgloses de pares por zona y por pareja con atributo
+    por_zona: dict[str, dict[str, Any]] = defaultdict(lambda: {"MATCH": 0, "NON_MATCH": 0, "UNCERTAIN": 0, "atributos": defaultdict(int)})
+    por_pareja: dict[str, dict[str, Any]] = defaultdict(lambda: {"MATCH": 0, "NON_MATCH": 0, "UNCERTAIN": 0, "atributos": defaultdict(int)})
+
+    for i_id, rec in l_pares.items():
+        p_info = pilot_pairs_map.get(i_id, {})
+        z = p_info.get("zona", "desconocida")
+        par = p_info.get("pareja", "desconocida")
+        etq = rec.get("etiqueta", "UNKNOWN")
+        attr = rec.get("atributo")
+
+        for d in (por_zona[z], por_pareja[par]):
+            if etq in d:
+                d[etq] += 1
+            if attr:
+                d["atributos"][attr] += 1
+
+    # Formatear por_zona y por_pareja a dict normal
+    por_zona_clean = {
+        z: {
+            "MATCH": d["MATCH"],
+            "NON_MATCH": d["NON_MATCH"],
+            "UNCERTAIN": d["UNCERTAIN"],
+            "atributos": dict(d["atributos"]),
+        }
+        for z, d in sorted(por_zona.items())
+    }
+    por_pareja_clean = {
+        par: {
+            "MATCH": d["MATCH"],
+            "NON_MATCH": d["NON_MATCH"],
+            "UNCERTAIN": d["UNCERTAIN"],
+            "atributos": dict(d["atributos"]),
+        }
+        for par, d in sorted(por_pareja.items())
+    }
+
+    # Desconocidos por campo en nombres
+    campos_eval = ["marca", "contenido", "pack", "piezas", "presentacion"]
+    desconocidos = {}
+    total_n = len(l_nombres) if l_nombres else 1
+    for c in campos_eval:
+        if c == "contenido":
+            cnt = sum(1 for rec in l_nombres.values() if rec.get("contenido_valor") is None)
+        else:
+            cnt = sum(1 for rec in l_nombres.values() if rec.get(c) is None)
+        desconocidos[c] = round(cnt / total_n, 4)
 
     # Notas
     notas_pares = [rec["nota"] for rec in l_pares.values() if rec.get("nota")]
     notas_nombres = [rec["nota"] for rec in l_nombres.values() if rec.get("nota")]
 
-    # Distribución de respuestas
+    # Distribución de respuestas general
     dist_pares = Counter(rec.get("etiqueta") for rec in l_pares.values())
 
     return {
         "tipo": "informe_piloto",
         "pares_etiquetados": len(l_pares),
         "nombres_etiquetados": len(l_nombres),
-        "segundos_pares": {"mediana": med_p, "p90": p90_p},
-        "segundos_nombres": {"mediana": med_n, "p90": p90_n},
+        "segundos_pares": stats_p,
+        "segundos_nombres": stats_n,
         "horas_proyectadas": round(horas_proyectadas, 2),
         "distribucion_etiquetas_pares": dict(dist_pares),
+        "por_zona": por_zona_clean,
+        "por_pareja": por_pareja_clean,
+        "desconocidos_por_campo": desconocidos,
         "notas": {"pares": notas_pares, "nombres": notas_nombres},
     }
 

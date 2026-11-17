@@ -60,6 +60,55 @@ def test_pilot_report_never_measures_the_model(populated_fixtures):
     for forbidden in ("precision", "recall", "auc", "dictamen"):
         assert forbidden not in rep
 
+def test_pilot_report_has_breakdowns(tmp_path):
+    # claves por_zona, por_pareja, desconocidos_por_campo, segundos.media y una proyección con tope de 180 s;
+    # sigue sin claves de precisión, recall, AUC ni dictamen
+    fx = tmp_path / "fixtures"
+    fx.mkdir()
+    # Escribir fixtures mínimos válidos
+    pares_piloto = [
+        {"item_id": "P0001", "zona": "Z1", "pareja": "metro-wong"},
+        {"item_id": "P0002", "zona": "Z2", "pareja": "plazavea-cencosud"},
+    ]
+    with (fx / "pares_piloto.jsonl").open("w") as f:
+        for p in pares_piloto:
+            f.write(json.dumps(p) + "\n")
+
+    etq_pares = [
+        {"item_id": "P0001", "etiqueta": "MATCH", "atributo": None, "segundos": 10.0},
+        {"item_id": "P0002", "etiqueta": "NON_MATCH", "atributo": "presentacion", "segundos": 200.0},
+    ]
+    with (fx / "etiquetas_piloto_pares.jsonl").open("w") as f:
+        for p in etq_pares:
+            f.write(json.dumps(p) + "\n")
+
+    etq_nombres = [
+        {"item_id": "N001", "marca": None, "contenido_valor": 100.0, "contenido_unidad": "g", "pack": 1, "piezas": None, "presentacion": "lata", "segundos": 50.0},
+        {"item_id": "N002", "marca": "Gloria", "contenido_valor": None, "contenido_unidad": None, "pack": None, "piezas": 10, "presentacion": None, "segundos": 250.0},
+    ]
+    with (fx / "etiquetas_piloto_nombres.jsonl").open("w") as f:
+        for n in etq_nombres:
+            f.write(json.dumps(n) + "\n")
+
+    # sello ficticio que coincide
+    import hashlib
+    sello = {"archivos": {}}
+    for fn in ("pares_piloto.jsonl",):
+        sello["archivos"][fn] = hashlib.sha256((fx / fn).read_bytes()).hexdigest()
+    with (fx / "sello.json").open("w") as f:
+        json.dump(sello, f)
+
+    rep = pilot_report(fx)
+    assert "por_zona" in rep
+    assert "por_pareja" in rep
+    assert "desconocidos_por_campo" in rep
+    assert "media" in rep["segundos_pares"]
+    assert "media" in rep["segundos_nombres"]
+    assert "horas_proyectadas" in rep
+
+    for forbidden in ("precision", "recall", "auc", "dictamen"):
+        assert forbidden not in rep
+
 def test_refuses_test_with_missing_labels(populated_fixtures):
     fixtures = populated_fixtures
     with pytest.raises(SystemExit):

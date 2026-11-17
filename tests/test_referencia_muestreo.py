@@ -318,3 +318,207 @@ def test_marketplace_only_in_code_zones(tmp_path):
                     item = json.loads(line)
                     if item["pareja"] == "marketplace":
                         assert item["zona"] in ("Z1", "Z2")
+
+def test_pareja_quotas_follow_table():
+    from scripts.referencia.muestreo import allocate_parejas_zone, CUOTAS_F2_ZONA_PAREJA
+    # población sobrada en todas las parejas: logrado por zona × pareja == CUOTAS_F2_ZONA_PAREJA
+    for z, cfg in CUOTAS_F2_ZONA_PAREJA.items():
+        z_pop = {par: 10000 for par in cfg}
+        alloc = allocate_parejas_zone(cfg, z_pop)
+        assert alloc == cfg
+
+def test_pareja_shortfall_goes_to_same_zone():
+    from scripts.referencia.muestreo import allocate_parejas_zone
+    # Z2 metro-wong con 23 pares disponibles: logra 23 y los 7 que faltan van a las otras parejas de Z2;
+    # el total de Z2 sigue siendo 100
+    cfg = {"metro-wong": 30, "plazavea-cencosud": 60, "marketplace": 10}
+    pop = {"metro-wong": 23, "plazavea-cencosud": 500, "marketplace": 50}
+    alloc = allocate_parejas_zone(cfg, pop)
+    assert alloc["metro-wong"] == 23
+    assert alloc["plazavea-cencosud"] == 66
+    assert alloc["marketplace"] == 11
+    assert sum(alloc.values()) == 100
+
+def test_reference_ids_follow_queue_order(tmp_path):
+    rows = []
+    for i in range(50):
+        rows.append({
+            "retailer": "plazavea",
+            "sku_id": f"p_{i}",
+            "raw_name": f"Producto {i} 100g",
+            "brand": f"Marca_{i // 5}",
+            "departamento": "Abarrotes",
+            "gtin": f"77500000{i:05d}",
+            "gtin_interno": False,
+        })
+        rows.append({
+            "retailer": "metro",
+            "sku_id": f"m_{i}",
+            "raw_name": f"Producto {i} 100g",
+            "brand": f"Marca_{i // 5}",
+            "departamento": "Abarrotes",
+            "gtin": f"77500000{i:05d}",
+            "gtin_interno": False,
+        })
+    write_day(tmp_path, date(2026, 11, 15), rows)
+    out = tmp_path / "matching"
+    main(["--dt", "2026-11-15", "--repo", str(tmp_path), "--out", str(out)])
+
+    ref_pairs = []
+    for d in ("entrenamiento", "calibracion", "test"):
+        with (out / f"pares_{d}.jsonl").open() as f:
+            for l in f:
+                if l.strip():
+                    ref_pairs.append(json.loads(l))
+    by_ord_p = [i["item_id"] for i in sorted(ref_pairs, key=lambda x: x["orden"])]
+    assert by_ord_p == sorted(by_ord_p)
+    assert by_ord_p[0] == "R0001"
+
+    ref_names = []
+    for d in ("entrenamiento", "calibracion", "test"):
+        with (out / f"nombres_{d}.jsonl").open() as f:
+            for l in f:
+                if l.strip():
+                    ref_names.append(json.loads(l))
+    by_ord_n = [i["item_id"] for i in sorted(ref_names, key=lambda x: x["orden"])]
+    assert by_ord_n == sorted(by_ord_n)
+    assert by_ord_n[0] == "RN001"
+
+def test_reference_and_pilot_ids_never_collide(tmp_path):
+    rows = []
+    for i in range(50):
+        rows.append({
+            "retailer": "plazavea",
+            "sku_id": f"p_{i}",
+            "raw_name": f"Producto {i} 100g",
+            "brand": f"Marca_{i // 5}",
+            "departamento": "Abarrotes",
+            "gtin": f"77500000{i:05d}",
+            "gtin_interno": False,
+        })
+        rows.append({
+            "retailer": "metro",
+            "sku_id": f"m_{i}",
+            "raw_name": f"Producto {i} 100g",
+            "brand": f"Marca_{i // 5}",
+            "departamento": "Abarrotes",
+            "gtin": f"77500000{i:05d}",
+            "gtin_interno": False,
+        })
+    write_day(tmp_path, date(2026, 11, 15), rows)
+    out = tmp_path / "matching"
+    main(["--dt", "2026-11-15", "--repo", str(tmp_path), "--out", str(out)])
+
+    all_ids = []
+    pilot_ids = set()
+    for fn in ("pares_piloto.jsonl", "nombres_piloto.jsonl"):
+        with (out / fn).open() as f:
+            for l in f:
+                if l.strip():
+                    pid = json.loads(l)["item_id"]
+                    pilot_ids.add(pid)
+                    all_ids.append(pid)
+
+    ref_ids = set()
+    for prefix in ("pares", "nombres"):
+        for d in ("entrenamiento", "calibracion", "test"):
+            with (out / f"{prefix}_{d}.jsonl").open() as f:
+                for l in f:
+                    if l.strip():
+                        rid = json.loads(l)["item_id"]
+                        ref_ids.add(rid)
+                        all_ids.append(rid)
+
+    assert len(all_ids) == len(set(all_ids))
+    assert not (pilot_ids & ref_ids)
+
+def test_rep_of_points_to_renamed_original(tmp_path):
+    rows = []
+    for i in range(50):
+        rows.append({
+            "retailer": "plazavea",
+            "sku_id": f"p_{i}",
+            "raw_name": f"Producto {i} 100g",
+            "brand": f"Marca_{i // 5}",
+            "departamento": "Abarrotes",
+            "gtin": f"77500000{i:05d}",
+            "gtin_interno": False,
+        })
+        rows.append({
+            "retailer": "metro",
+            "sku_id": f"m_{i}",
+            "raw_name": f"Producto {i} 100g",
+            "brand": f"Marca_{i // 5}",
+            "departamento": "Abarrotes",
+            "gtin": f"77500000{i:05d}",
+            "gtin_interno": False,
+        })
+    write_day(tmp_path, date(2026, 11, 15), rows)
+    out = tmp_path / "matching"
+    main(["--dt", "2026-11-15", "--repo", str(tmp_path), "--out", str(out)])
+
+    for prefix in ("pares", "nombres"):
+        items = []
+        for d in ("entrenamiento", "calibracion", "test"):
+            with (out / f"{prefix}_{d}.jsonl").open() as f:
+                for l in f:
+                    if l.strip():
+                        items.append(json.loads(l))
+        by_id = {it["item_id"]: it for it in items}
+        reps = [it for it in items if it.get("rep_of")]
+        assert len(reps) > 0
+        for r in reps:
+            assert r["rep_of"] in by_id
+            orig = by_id[r["rep_of"]]
+            if prefix == "pares":
+                assert {r["a"]["sku_id"], r["b"]["sku_id"]} == {orig["a"]["sku_id"], orig["b"]["sku_id"]}
+            else:
+                assert r["producto"]["sku_id"] == orig["producto"]["sku_id"]
+
+def test_repeats_total_exact(tmp_path):
+    # 60 pares y 20 nombres repetidos en la referencia
+    rows = []
+    # Generar suficientes datos para poblar todas las zonas y tiendas
+    stores = ["tottus", "plazavea", "metro", "wong"]
+    for i in range(200):
+        s1 = stores[i % len(stores)]
+        s2 = stores[(i + 1) % len(stores)]
+        rows.append({
+            "retailer": s1,
+            "sku_id": f"s1_{i}",
+            "raw_name": f"Producto {i} 100g",
+            "brand": f"Marca_{i // 5}",
+            "departamento": "Abarrotes",
+            "gtin": f"77500000{i:05d}",
+            "gtin_interno": False,
+        })
+        rows.append({
+            "retailer": s2,
+            "sku_id": f"s2_{i}",
+            "raw_name": f"Producto {i} 100g",
+            "brand": f"Marca_{i // 5}",
+            "departamento": "Abarrotes",
+            "gtin": f"77500000{i:05d}",
+            "gtin_interno": False,
+        })
+    write_day(tmp_path, date(2026, 11, 15), rows)
+    out = tmp_path / "matching"
+    main(["--dt", "2026-11-15", "--repo", str(tmp_path), "--out", str(out)])
+
+    ref_pairs = []
+    for d in ("entrenamiento", "calibracion", "test"):
+        with (out / f"pares_{d}.jsonl").open() as f:
+            for l in f:
+                if l.strip():
+                    ref_pairs.append(json.loads(l))
+    rep_p = [p for p in ref_pairs if p.get("rep_of")]
+    assert len(rep_p) == 60
+
+    ref_names = []
+    for d in ("entrenamiento", "calibracion", "test"):
+        with (out / f"nombres_{d}.jsonl").open() as f:
+            for l in f:
+                if l.strip():
+                    ref_names.append(json.loads(l))
+    rep_n = [n for n in ref_names if n.get("rep_of")]
+    assert len(rep_n) == 20
