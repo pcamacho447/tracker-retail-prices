@@ -535,6 +535,8 @@ def ask_name(input_fn: Callable[[str], str], brand: str | None = None) -> dict[s
 
 
 def main(argv: list[str] | None = None) -> int:
+    if hasattr(sys.stdin, "reconfigure"):
+        sys.stdin.reconfigure(errors="replace")
     parser = argparse.ArgumentParser(description="Herramienta interactiva de etiquetado.")
     parser.add_argument("kind", choices=["pares", "nombres"], help="Tipo de etiquetado")
     parser.add_argument("--piloto", action="store_true", help="Etiquetar muestra piloto")
