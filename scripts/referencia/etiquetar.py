@@ -14,6 +14,8 @@ import time
 import unicodedata
 from typing import Any, Callable
 
+from scripts.referencia.muestreo import stable_key
+
 GUIA_VERSION = "3"
 LIMA_TZ = timezone(timedelta(hours=-5))
 
@@ -102,15 +104,18 @@ def parse_contenido(texto: str) -> tuple[float, str] | None:
     return val, UNIDAD_ALIAS[raw_unit]
 
 
-def labels_path(fixtures: Path, kind: str, piloto: bool) -> Path:
-    prefix = "etiquetas_piloto2_" if piloto else "etiquetas_"
+def labels_path(fixtures: Path, kind: str, piloto: bool, ronda: int = 3) -> Path:
+    if piloto:
+        prefix = f"etiquetas_piloto{ronda}_"
+    else:
+        prefix = "etiquetas_"
     p = fixtures / f"{prefix}{kind}.jsonl"
     if not p.exists():
         p.touch()
     return p
 
 
-def load_queue(fixtures: Path, kind: str, piloto: bool = False) -> list[dict[str, Any]]:
+def load_queue(fixtures: Path, kind: str, piloto: bool = False, ronda: int = 3) -> list[dict[str, Any]]:
     """Carga la cola de ítems a etiquetar."""
     items = []
     if piloto:
@@ -120,11 +125,7 @@ def load_queue(fixtures: Path, kind: str, piloto: bool = False) -> list[dict[str
                 for line in f:
                     if line.strip():
                         items.append(json.loads(line))
-        # Orden de la cola en la ronda 2: stable_key(f"ronda2|{item_id}")
-        import hashlib
-        items.sort(
-            key=lambda x: hashlib.sha256(f"20261116:ronda2|{x['item_id']}".encode()).hexdigest()
-        )
+        items.sort(key=lambda x: stable_key(f"ronda{ronda}|{x['item_id']}"))
     else:
         for div in ("entrenamiento", "calibracion", "test"):
             p = fixtures / f"{kind}_{div}.jsonl"
@@ -565,6 +566,8 @@ def ask_name(
             # 1. Combo
             while True:
                 resp_combo = input_fn("1. ¿Junta productos distintos (combo)?   s sí · n no\n> ").strip().lower()
+                if resp_combo == "q":
+                    return None
                 if resp_combo in ("s", "n"):
                     is_combo = (resp_combo == "s")
                     break
@@ -749,13 +752,18 @@ def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description="Herramienta interactiva de etiquetado.")
     parser.add_argument("kind", choices=["pares", "nombres"], help="Tipo de etiquetado")
     parser.add_argument("--piloto", action="store_true", help="Etiquetar muestra piloto")
+    parser.add_argument("--ronda", type=int, default=3, help="Ronda del piloto (1, 2, 3)")
     parser.add_argument("--fixtures", default="tests/fixtures/matching", help="Ruta a fixtures")
 
     args = parser.parse_args(argv)
-    fixtures_dir = Path(args.fixtures)
-    l_path = labels_path(fixtures_dir, args.kind, args.piloto)
+    if args.piloto and args.ronda in (1, 2):
+        print(f"La ronda {args.ronda} del piloto ya está cerrada.")
+        return 1
 
-    queue = load_queue(fixtures_dir, args.kind, args.piloto)
+    fixtures_dir = Path(args.fixtures)
+    l_path = labels_path(fixtures_dir, args.kind, args.piloto, ronda=args.ronda)
+
+    queue = load_queue(fixtures_dir, args.kind, args.piloto, ronda=args.ronda)
     if not queue:
         print(f"No hay cola de {args.kind} disponible.")
         return 1

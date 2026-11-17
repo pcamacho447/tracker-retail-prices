@@ -38,10 +38,10 @@ referencia-muestra:
 	.venv/bin/python -m scripts.referencia.muestreo --dt $(DT)
 
 etiquetar-piloto-pares:
-	.venv/bin/python -m scripts.referencia.etiquetar pares --piloto
+	.venv/bin/python -m scripts.referencia.etiquetar pares --piloto --ronda 3
 
 etiquetar-piloto-nombres:
-	.venv/bin/python -m scripts.referencia.etiquetar nombres --piloto
+	.venv/bin/python -m scripts.referencia.etiquetar nombres --piloto --ronda 3
 
 etiquetar-pares:
 	.venv/bin/python -m scripts.referencia.etiquetar pares
@@ -53,7 +53,7 @@ referencia-metricas:
 	.venv/bin/python -m scripts.referencia.evaluar --division $(DIV) --motivo "$(MOTIVO)"
 
 referencia-piloto:
-	.venv/bin/python -m scripts.referencia.evaluar --piloto
+	.venv/bin/python -m scripts.referencia.evaluar --piloto --ronda 3
 
 referencia-rendimiento:
 	.venv/bin/python -m scripts.referencia.evaluar --rendimiento --dt $(DT)

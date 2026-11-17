@@ -182,13 +182,13 @@ def test_render_pair_shows_only_in_each_side():
 def test_pilot_labels_go_to_pilot_file(tmp_path):
     p_pilot = labels_path(tmp_path, "pares", piloto=True)
     p_ref = labels_path(tmp_path, "pares", piloto=False)
-    assert p_pilot == tmp_path / "etiquetas_piloto2_pares.jsonl"
+    assert p_pilot == tmp_path / "etiquetas_piloto3_pares.jsonl"
     assert p_ref == tmp_path / "etiquetas_pares.jsonl"
 
 def test_pilot_round2_files(tmp_path):
     # con --piloto las etiquetas van a etiquetas_piloto2_*.jsonl; etiquetas_piloto_*.jsonl (ronda 1) no cambian
-    p_p2 = labels_path(tmp_path, "pares", piloto=True)
-    p_n2 = labels_path(tmp_path, "nombres", piloto=True)
+    p_p2 = labels_path(tmp_path, "pares", piloto=True, ronda=2)
+    p_n2 = labels_path(tmp_path, "nombres", piloto=True, ronda=2)
     assert p_p2 == tmp_path / "etiquetas_piloto2_pares.jsonl"
     assert p_n2 == tmp_path / "etiquetas_piloto2_nombres.jsonl"
 
@@ -517,3 +517,26 @@ def test_ask_name_forzado_pide_nota():
     assert res["presentacion"] == "rigido"
     assert res["forzado"] == ["presentacion"]
     assert "dice Bot." in res["nota"]
+
+def test_pilot_round3_files(tmp_path, monkeypatch):
+    fx = tmp_path / "fixtures"
+    fx.mkdir()
+    (fx / "nombres_piloto.jsonl").write_text(json.dumps({"item_id": "N001", "producto": {"retailer": "tottus", "raw_name": "Arroz 1kg"}}) + "\n")
+    (fx / "etiquetas_piloto_nombres.jsonl").write_text("r1\n")
+    (fx / "etiquetas_piloto2_nombres.jsonl").write_text("r2\n")
+
+    monkeypatch.setattr("builtins.input", lambda prompt="": "q")
+    rc = main(["nombres", "--piloto", "--fixtures", str(fx)])
+    p3 = fx / "etiquetas_piloto3_nombres.jsonl"
+    assert p3.exists()
+    assert (fx / "etiquetas_piloto_nombres.jsonl").read_text() == "r1\n"
+    assert (fx / "etiquetas_piloto2_nombres.jsonl").read_text() == "r2\n"
+
+def test_closed_rounds_refuse(tmp_path):
+    fx = tmp_path / "fixtures"
+    fx.mkdir()
+    rc1 = main(["nombres", "--piloto", "--ronda", "1", "--fixtures", str(fx)])
+    assert rc1 == 1
+    rc2 = main(["nombres", "--piloto", "--ronda", "2", "--fixtures", str(fx)])
+    assert rc2 == 1
+    assert list(fx.iterdir()) == []

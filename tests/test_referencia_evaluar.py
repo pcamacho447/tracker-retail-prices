@@ -103,6 +103,33 @@ def test_pilot_report_round2_names_schema(tmp_path):
     for forbidden in ("precision", "recall", "auc", "dictamen"):
         assert forbidden not in rep
 
+def test_pilot_report_round3_names_only(tmp_path):
+    # sin etiquetas de pares en ronda 3: informe sin error, con "no se repitieron"; forzado por campo; sin claves de precisión
+    fx = tmp_path / "fixtures"
+    fx.mkdir()
+    etq_nombres = [
+        {
+            "item_id": "N001", "combo": False, "al_peso": False, "unidades": 1,
+            "contenido_valor": 100.0, "contenido_unidad": "g", "contenido_es": "unidad",
+            "marca": "Costeño", "presentacion": "flexible", "segundos": 20.0,
+            "forzado": ["presentacion"], "version_guia": "3"
+        },
+    ]
+    with (fx / "etiquetas_piloto3_nombres.jsonl").open("w") as f:
+        for n in etq_nombres:
+            f.write(json.dumps(n) + "\n")
+
+    with (fx / "sello.json").open("w") as f:
+        json.dump({"archivos": {}}, f)
+
+    rep = pilot_report(fx, ronda=3)
+    assert rep["ronda"] == 3
+    assert "no se repitieron" in rep.get("pares", "")
+    assert "forzado" in rep
+    assert rep["forzado"].get("presentacion") == 1
+    for forbidden in ("precision", "recall", "auc", "dictamen"):
+        assert forbidden not in rep
+
 def test_pilot_report_has_breakdowns(tmp_path):
     # claves por_zona, por_pareja, desconocidos_por_campo, segundos.media y una proyección con tope de 180 s;
     # sigue sin claves de precisión, recall, AUC ni dictamen
