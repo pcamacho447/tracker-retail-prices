@@ -14,7 +14,7 @@ import time
 import unicodedata
 from typing import Any, Callable
 
-GUIA_VERSION = "2"
+GUIA_VERSION = "3"
 LIMA_TZ = timezone(timedelta(hours=-5))
 
 STOP_WORDS = {"de", "del", "la", "las", "el", "los", "con", "para", "en", "y", "a"}

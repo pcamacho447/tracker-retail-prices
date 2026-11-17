@@ -1,4 +1,4 @@
-# Guía de etiquetado del conjunto de referencia (versión 2)
+# Guía de etiquetado del conjunto de referencia (versión 3)
 
 Tus respuestas son la verdad contra la que se mide todo el sistema. Responde lo que es cierto, no lo que crees que el sistema diría. La herramienta no te muestra lo que piensa el sistema, a propósito.
 
@@ -12,43 +12,51 @@ No importan la redacción, el orden, las mayúsculas, las tildes ni las abreviat
 
 **Las respuestas**
 - `s`: sí, es el mismo artículo.
-- `n`: no, son artículos distintos. Luego eliges qué cambia. Si cambian varias cosas, elige la primera de la lista:
+- `n`: no, son artículos distintos. Luego marcas todo lo que cambia, separado por espacios (por ejemplo `2 3`):
   1. el tipo de producto (shampoo / acondicionador);
   2. la variante (sabor, aroma, versión: palta / coco, "Zero" / normal);
   3. el peso o volumen (1.5 l / 3 l);
-  4. las unidades del paquete (una lata / sixpack);
+  4. las unidades del paquete (una lata / sixpack, "Twopack", "Pack x 3");
   5. el envase (bolsa / caja, lata / botella);
   6. la marca;
   7. otra cosa (un combo frente al producto suelto).
-- `?`: no puedes decidirlo. Luego eliges, con la misma lista, qué dato no pudiste confirmar.
+- `?`: no puedes decidirlo. Luego marcas, con la misma lista, los datos que no pudiste confirmar.
 
-**Mismo producto, otra variante o tamaño:** es `n`, y el motivo dice qué cambia. Así queda registrado que son parecidos pero no iguales.
+**Mismo producto, otra variante o tamaño:** es `n`, y marcas qué cambia. Así queda registrado que son parecidos pero no iguales.
 
 **Si un dato falta en un lado:** que no lo diga no prueba que sean iguales ni que sean distintos. Si lo sabes del producto, o lo ves en los enlaces, decide con eso. Si no, responde `?` y marca ese dato.
 
-**Las palabras "solo en la izquierda / solo en la derecha"** salen del texto, no del sistema. Revisa cada una: ¿cambia el artículo (palta / coco) o es solo otra forma de escribirlo, o un dato que un lado no dice ("frasco")?
+**Las palabras "solo en la izquierda / solo en la derecha"** salen del texto, no del sistema. Revisa cada una: ¿cambia el artículo (palta / coco, twopack) o es solo otra forma de escribirlo, o un dato que un lado no dice ("frasco")?
+
+**La segunda pregunta.** Si respondes `s` y alguna de esas palabras no es de envase, unidades, medida ni marca, la herramienta te la muestra otra vez y pregunta si alguna cambia el artículo:
+- `1`: no, ninguna; es el mismo artículo;
+- `2`: sí, alguna cambia; no es el mismo artículo. Luego marcas qué cambia.
+
+Léela con calma: es la pregunta que atrapa los cambios de una sola palabra (mora / fresa).
 
 ## Nombres: ¿qué dice el texto?
 
-Responde **solo con lo que dicen el nombre, la marca y la categoría**, aunque sepas más del producto. Si el texto no lo dice, responde `-`.
+Responde **solo con lo que dice el texto de la pantalla** (nombre, marca y categoría), aunque sepas más del producto. La pantalla no muestra el enlace, a propósito. Si el texto no lo dice, responde `-`.
 
 1. **¿Junta productos distintos (combo)?** `s` o `n`. Ejemplos: "Shampoo + Acondicionador", "Whey + Creatina + Scoop", "Ron + Vaso". Si es combo, solo se pregunta la marca.
 2. **¿Cómo se vende?**
    - `1` por unidad o por paquete;
    - `2` al peso: el precio es por kilo ("Corazón de Pollo x kg"). Si se vende al peso, no se preguntan unidades ni peso.
-3. **¿Cuántas unidades iguales trae lo que compras?** Si es uno solo, `1`.
-4. **¿Qué peso o volumen dice el texto?** Escríbelo tal como viene, sin convertir: `390 g`, `1.5 l`, `750 ml`, `5 lb`, `12 oz`. Si no dice peso ni volumen, `-`.
+3. **¿Cuántas unidades iguales trae lo que compras?** Si es uno solo, `1`. Las piezas o porciones de un mismo producto no son unidades: "Medio pollo en 4 piezas" y "Torta 10 porciones" son `1`.
+4. **¿Qué peso o volumen dice el nombre?** Escríbelo tal como viene, sin convertir: `390 g`, `1.5 l`, `750 ml`, `5 lb`, `12 oz`. Si no dice peso ni volumen, `-`. Si el nombre da dos pesos distintos unidos con "+" ("Hot Dog 400 g + 200 g"), responde `-` y explícalo en la nota.
 5. **Si trae más de una unidad y escribiste un peso o volumen: ¿es de cada unidad o del total?**
    - `c`: de cada unidad ("Botella 750ml Paquete 6un": cada botella tiene 750 ml);
    - `t`: del total ("Té Pack 100 Und 120 g": los 120 g son de las 100 bolsitas juntas).
 6. **Marca:** `=` copia el campo marca. Si ese campo está vacío o equivocado, escribe la marca que aparece en el nombre.
-7. **¿Qué envase dice el texto?**
+7. **¿Qué envase dice el nombre?**
    - `1` lata;
    - `2` caja o tetrapak;
    - `3` bolsa, sobre, doypack, sachet o pouch;
-   - `4` botella, frasco, pote, tarro, galonera, vaso, balde o bidón;
+   - `4` botella, frasco, pote, tarro, galonera, vaso, balde, bidón o pet;
    - `5` otro (bandeja, tubo, blíster, malla);
    - `-` no lo dice ("Envase" y "Empaque" tampoco lo dicen).
+
+**La herramienta revisa el peso y el envase.** Si escribes un peso cuyo número no aparece en el nombre, o eliges un envase cuya palabra no aparece en el nombre, te avisa y vuelve a preguntar. Si el nombre sí lo dice, pero de otra forma (una abreviatura como "Bot.", o "1/2 kg"), agrega `!` al final de tu respuesta (`4!`, `500 g!`) y explica en la nota dónde lo dice.
 
 Antes de guardar, la herramienta te muestra un resumen. Enter guarda y `r` vuelve a empezar ese producto.
 
@@ -61,4 +69,6 @@ Antes de guardar, la herramienta te muestra un resumen. Enter guarda y `r` vuelv
 | Tortilla de Maíz 10un | 10 | - | (no se pregunta) |
 | Tallarín Espiga de Oro 500g | 1 | 500 g | (no se pregunta) |
 | Proteína Whey Pro 5 LB Chocolate | 1 | 5 lb | (no se pregunta) |
+| Pollo al Horno Bolsa 800 g / Medio pollo en 4 Piezas | 1 | 800 g | (no se pregunta) |
+| Pack Hot Dog 400 g + 200 g | 1 | - (y una nota) | (no se pregunta) |
 | Corazón de Pollo x kg | (al peso) | | |
