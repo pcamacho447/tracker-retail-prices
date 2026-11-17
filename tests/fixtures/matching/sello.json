@@ -1,0 +1,15 @@
+{
+  "archivos": {
+    "idf_v0.json": "9d477e80e312b54a12759e79a974e7e726551e1da98ba7d746f1222849f73ff6",
+    "nombres_calibracion.jsonl": "6848ad2ef45c3c11f18b3e73ab50bfd76ffb8b3309cf9baa74e99146258e7566",
+    "nombres_entrenamiento.jsonl": "d44c36dedd020da88c182e9369db9802f4793a0518f03b9c153d0bb3dda2a694",
+    "nombres_piloto.jsonl": "ae8ded6dfe461d0aee18820938b7abab9efb88c5dbe4186f9ccb64a51467cd22",
+    "nombres_test.jsonl": "2bd19930c3f898f9d30103376359340e03fc63cbeb65e6e77814d2d2728ba8f0",
+    "pares_calibracion.jsonl": "21a0bde68d082ae0734427403b398a980534ebd28c6c2301418e7e8139add0b9",
+    "pares_entrenamiento.jsonl": "86ab24a09396c807202b267733e5880eddb40ac1d9f6c5bd878ea6bb798737c6",
+    "pares_piloto.jsonl": "0324b76af3c1f3b1328f55ec2561aa4d1d5e9000fbc23d5a5f328755a591b47b",
+    "pares_test.jsonl": "0f58747db037709fe4680663ecc0aebe16339df5107c60b0080a4db931c16ac2",
+    "universo.json": "81ef1cae27389139bc2e120281e46b6fbba69fceac6328b4e732a029bee57853"
+  },
+  "creado": "2026-11-16T19:58:20.215930-05:00"
+}
