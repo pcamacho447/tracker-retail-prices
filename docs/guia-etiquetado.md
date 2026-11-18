@@ -1,8 +1,8 @@
-# Guía de etiquetado del conjunto de referencia (versión 4)
+# Guía de etiquetado del conjunto de referencia (versión 5)
 
 Tus respuestas son la verdad contra la que se mide todo el sistema. Responde lo que es cierto, no lo que crees que el sistema diría. La herramienta no te muestra lo que piensa el sistema, a propósito.
 
-Cada respuesta se guarda al momento y puedes parar cuando quieras (`q`). Si te equivocas, `u` deshace la última.
+Cada respuesta se guarda al momento y puedes parar cuando quieras (`q`). Si te equivocas, `u` deshace la última. Cada sesión llega hasta 100 respuestas: después la herramienta se detiene para que descanses y, al volver, sigues donde quedaste.
 
 ## Pares: ¿es exactamente el mismo artículo?
 
@@ -20,19 +20,27 @@ No importan la redacción, el orden, las mayúsculas, las tildes ni las abreviat
   5. el envase (bolsa / caja, lata / botella);
   6. la marca;
   7. otra cosa (un combo frente al producto suelto).
-- `?`: no puedes decidirlo. Luego marcas, con la misma lista, los datos que no pudiste confirmar.
+- `?`: no puedes decidirlo. Luego marcas, con la misma lista, los datos que no pudiste confirmar. **`?` es una respuesta correcta: es mejor que adivinar.**
+- `l`: muestra los enlaces de las dos tiendas. Ábrelos solo si dudas, para ver la foto y la descripción. **No decidas por el precio.** Queda anotado que los viste.
 
 **Mismo producto, otra variante o tamaño:** es `n`, y marcas qué cambia. Así queda registrado que son parecidos pero no iguales.
 
-**Si un dato falta en un lado:** que no lo diga no prueba que sean iguales ni que sean distintos. Si lo sabes del producto, o lo ves en los enlaces, decide con eso. Si no, responde `?` y marca ese dato.
+**Si un dato falta en un lado:** que no lo diga no prueba que sean iguales ni que sean distintos. Si lo sabes del producto, o lo ves en los enlaces (`l`), decide con eso. Si no, responde `?` y marca ese dato.
 
 **Las palabras "solo en la izquierda / solo en la derecha"** salen del texto, no del sistema. Revisa cada una: ¿cambia el artículo (palta / coco, twopack) o es solo otra forma de escribirlo, o un dato que un lado no dice ("frasco")?
 
-**La segunda pregunta.** Si respondes `s` y alguna de esas palabras no es de envase, unidades, medida ni marca, la herramienta te la muestra otra vez y pregunta si alguna cambia el artículo:
-- `1`: no, ninguna; es el mismo artículo;
-- `2`: sí, alguna cambia; no es el mismo artículo. Luego marcas qué cambia.
+**La segunda pregunta.** Si respondes `s` y quedan palabras de un solo lado que no son de unidades, medida ni marca, la herramienta te muestra las de cada lado y pregunta si alguna cambia el artículo. El envase también aparece cuando cada lado dice uno distinto (botella / caja).
+- `igual`: ninguna cambia; es el mismo artículo. Escribe la palabra completa.
+- `n`: alguna cambia; no es el mismo artículo. Luego marcas qué cambia.
+- `?`: no puedes saberlo. Luego marcas qué datos no pudiste confirmar.
 
-Léela con calma: es la pregunta que atrapa los cambios de una sola palabra (mora / fresa).
+Léela palabra por palabra: es la pregunta que atrapa los cambios de una sola palabra (multifrutas / mora, twopack).
+
+## Segunda revisión de pares
+
+Vas a volver a ver algunos pares sin tu respuesta anterior: unos porque los respondiste muy rápido o con la segunda pregunta, y otros elegidos al azar. No sabrás cuál es cuál. Respóndelos como si fueran nuevos.
+
+Si tus dos respuestas no coinciden, al final verás las dos y decidirás cuál vale, con una nota que diga por qué. Ninguna respuesta se borra: todas quedan guardadas.
 
 ## Nombres: ¿qué dice el texto?
 

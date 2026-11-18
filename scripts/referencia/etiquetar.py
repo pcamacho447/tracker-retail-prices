@@ -16,7 +16,7 @@ from typing import Any, Callable
 
 from scripts.referencia.muestreo import stable_key
 
-GUIA_VERSION = "4"
+GUIA_VERSION = "5"
 LIMA_TZ = timezone(timedelta(hours=-5))
 
 STOP_WORDS = {"de", "del", "la", "las", "el", "los", "con", "para", "en", "y", "a"}
