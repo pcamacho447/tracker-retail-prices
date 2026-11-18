@@ -43,6 +43,9 @@ etiquetar-pares:
 revisar-pares:
 	.venv/bin/python -m scripts.referencia.etiquetar pares --revision
 
+adjudicar-pares:
+	.venv/bin/python -m scripts.referencia.etiquetar pares --adjudicar
+
 etiquetar-nombres:
 	.venv/bin/python -m scripts.referencia.etiquetar nombres
 

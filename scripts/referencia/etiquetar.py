@@ -238,6 +238,21 @@ def describe_pair_label(rec: dict[str, Any]) -> str:
     return f"✔ Guardado: NO DECIDIDO — falta confirmar {joined}."
 
 
+def resumen_respuesta(rec: dict[str, Any]) -> str:
+    """Devuelve un resumen legible en español de una respuesta."""
+    etq = rec.get("etiqueta")
+    if etq == "MATCH":
+        return "es el mismo artículo"
+    attrs = rec.get("atributos") or ([rec["atributo"]] if rec.get("atributo") else [])
+    descs = [DESC_ATRIBUTO.get(a, a) for a in attrs]
+    joined = _format_motivos_list(descs)
+    if etq == "NON_MATCH":
+        return f"no es el mismo artículo (cambia {joined})"
+    if etq == "UNCERTAIN":
+        return f"no lo pudiste decidir (falta confirmar {joined})"
+    return ""
+
+
 def palabras_por_lado(item: dict[str, Any]) -> tuple[list[str], list[str]]:
     """Devuelve las palabras de un solo lado que hay que confirmar, separadas en izquierda y derecha."""
     raw_a = item.get("a", {}).get("raw_name") or ""
@@ -802,11 +817,15 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--piloto", action="store_true", help="Etiquetar muestra piloto")
     parser.add_argument("--ronda", type=int, default=3, help="Ronda del piloto (1, 2, 3)")
     parser.add_argument("--revision", action="store_true", help="Modo de segunda revisión a ciegas")
+    parser.add_argument("--adjudicar", action="store_true", help="Modo de adjudicación de desacuerdos")
     parser.add_argument("--fixtures", default="tests/fixtures/matching", help="Ruta a fixtures")
 
     args = parser.parse_args(argv)
     if args.revision and args.kind == "nombres":
         print("La revisión es solo de pares.")
+        return 1
+    if args.adjudicar and args.kind == "nombres":
+        print("La adjudicación es solo de pares.")
         return 1
 
     if args.piloto:
@@ -814,13 +833,48 @@ def main(argv: list[str] | None = None) -> int:
         return 1
 
     fixtures_dir = Path(args.fixtures)
-    if args.revision:
+    labels_pri = load_labels(fixtures_dir / "etiquetas_pares.jsonl")
+    labels_rev = load_labels(fixtures_dir / "etiquetas_pares_revision.jsonl")
+
+    if args.adjudicar:
+        rev_path = fixtures_dir / "revision_pares.json"
+        if not rev_path.exists():
+            print("Primero termina la revisión: make revisar-pares.")
+            return 1
+        rev_data = json.loads(rev_path.read_text(encoding="utf-8"))
+        rev_items = rev_data.get("items", [])
+        missing_rev = [it["item_id"] for it in rev_items if it["item_id"] not in labels_rev]
+        if missing_rev:
+            print("Primero termina la revisión: make revisar-pares.")
+            return 1
+
+        disagreements = [
+            it["item_id"]
+            for it in rev_items
+            if labels_pri.get(it["item_id"], {}).get("etiqueta") != labels_rev.get(it["item_id"], {}).get("etiqueta")
+        ]
+        if not disagreements:
+            print("No hay desacuerdos por adjudicar.")
+            return 0
+
+        all_items: dict[str, dict[str, Any]] = {}
+        for div in ("entrenamiento", "calibracion", "test"):
+            p = fixtures_dir / f"pares_{div}.jsonl"
+            if p.exists():
+                with p.open("r", encoding="utf-8") as f:
+                    for line in f:
+                        if line.strip():
+                            it = json.loads(line)
+                            all_items[it["item_id"]] = it
+        queue = [all_items[iid] for iid in disagreements if iid in all_items]
+        l_path = fixtures_dir / "etiquetas_pares_adjudicacion.jsonl"
+    elif args.revision:
         rev_path = fixtures_dir / "revision_pares.json"
         if not rev_path.exists():
             print(f"No existe {rev_path}.")
             return 1
         rev_data = json.loads(rev_path.read_text(encoding="utf-8"))
-        all_items: dict[str, dict[str, Any]] = {}
+        all_items = {}
         for div in ("entrenamiento", "calibracion", "test"):
             p = fixtures_dir / f"pares_{div}.jsonl"
             if p.exists():
@@ -857,11 +911,24 @@ def main(argv: list[str] | None = None) -> int:
             print(f"¡Etiquetado de {args.kind} completado ({len(labels)}/{total_items})!")
             break
 
-        if args.revision:
+        if args.adjudicar:
+            print(f"\nAdjudicación {cur_idx}/{total_items} (etiquetados: {len(labels)})")
+            print(render_pair(cur_item))
+            rec1 = labels_pri[cur_item["item_id"]]
+            rec2 = labels_rev[cur_item["item_id"]]
+            print(
+                "\nRespondiste distinto las dos veces:\n"
+                f"  Primera vez: {resumen_respuesta(rec1)}\n"
+                f"  Segunda vez: {resumen_respuesta(rec2)}\n"
+                "Decide cuál vale.\n"
+            )
+            izq, der = palabras_por_lado(cur_item)
+            url_a = cur_item.get("a", {}).get("product_url") or ""
+            url_b = cur_item.get("b", {}).get("product_url") or ""
+            links = (url_a, url_b)
+            res = ask_pair(input, palabras_izq=izq, palabras_der=der, links=links)
+        elif args.revision:
             print(f"\nRevisión {cur_idx}/{total_items} (etiquetados: {len(labels)})")
-        else:
-            print(f"\n{args.kind.capitalize()} {cur_idx}/{total_items} (etiquetados: {len(labels)})")
-        if args.kind == "pares":
             print(render_pair(cur_item))
             izq, der = palabras_por_lado(cur_item)
             url_a = cur_item.get("a", {}).get("product_url") or ""
@@ -869,10 +936,19 @@ def main(argv: list[str] | None = None) -> int:
             links = (url_a, url_b)
             res = ask_pair(input, palabras_izq=izq, palabras_der=der, links=links)
         else:
-            print(render_name(cur_item))
-            brand = cur_item["producto"].get("brand")
-            raw_name = cur_item["producto"].get("raw_name") or ""
-            res = ask_name(input, brand=brand, nombre=raw_name)
+            print(f"\n{args.kind.capitalize()} {cur_idx}/{total_items} (etiquetados: {len(labels)})")
+            if args.kind == "pares":
+                print(render_pair(cur_item))
+                izq, der = palabras_por_lado(cur_item)
+                url_a = cur_item.get("a", {}).get("product_url") or ""
+                url_b = cur_item.get("b", {}).get("product_url") or ""
+                links = (url_a, url_b)
+                res = ask_pair(input, palabras_izq=izq, palabras_der=der, links=links)
+            else:
+                print(render_name(cur_item))
+                brand = cur_item["producto"].get("brand")
+                raw_name = cur_item["producto"].get("raw_name") or ""
+                res = ask_name(input, brand=brand, nombre=raw_name)
 
         if res is None:
             print("\nSaliendo de la herramienta de etiquetado.")
@@ -892,6 +968,20 @@ def main(argv: list[str] | None = None) -> int:
             })
             print(f"Etiqueta de {last_id} anulada.")
             continue
+
+        if args.adjudicar:
+            while True:
+                try:
+                    nota_adj = input("¿Por qué? Escribe una nota corta (obligatoria):\n> ").strip()
+                except (KeyboardInterrupt, EOFError):
+                    print("\nSaliendo de la herramienta de etiquetado.")
+                    return 0
+                if nota_adj:
+                    break
+                print("La nota es obligatoria.")
+            res["nota"] = nota_adj
+            res["primera"] = rec1.get("etiqueta")
+            res["segunda"] = rec2.get("etiqueta")
 
         res["item_id"] = cur_item["item_id"]
         append_label(l_path, res)
