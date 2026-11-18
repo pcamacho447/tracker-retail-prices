@@ -17,6 +17,7 @@ from typing import Any, Callable
 from scripts.referencia.muestreo import stable_key
 
 GUIA_VERSION = "5"
+LIMITE_SESION = 100
 LIMA_TZ = timezone(timedelta(hours=-5))
 
 STOP_WORDS = {"de", "del", "la", "las", "el", "los", "con", "para", "en", "y", "a"}
@@ -77,6 +78,17 @@ PRESENTACIONES_V2 = {
     "4": "rigido",
     "5": "otro",
     "-": None,
+}
+
+PALABRAS_ENVASE = {
+    "lata": {"lata", "latas"},
+    "caja": {"caja", "cajas", "tetrapak", "tetra"},
+    "flexible": {"bolsa", "bolsas", "bolsita", "bolsitas", "sobre", "sobres", "doypack", "sachet", "sachets", "pouch"},
+    "rigido": {
+        "botella", "botellas", "frasco", "frascos", "pote", "potes", "tarro", "tarros", "galonera", "galoneras",
+        "vaso", "vasos", "balde", "baldes", "bidon", "bidones", "pet",
+    },
+    "otro": {"bandeja", "bandejas", "tubo", "tubos", "blister", "blisters", "malla", "mallas"},
 }
 
 
@@ -226,20 +238,54 @@ def describe_pair_label(rec: dict[str, Any]) -> str:
     return f"✔ Guardado: NO DECIDIDO — falta confirmar {joined}."
 
 
-def palabras_a_confirmar(item: dict[str, Any]) -> list[str]:
-    """Extrae palabras exclusivas de cada lado que no son neutras ni parte de la marca."""
+def palabras_por_lado(item: dict[str, Any]) -> tuple[list[str], list[str]]:
+    """Devuelve las palabras de un solo lado que hay que confirmar, separadas en izquierda y derecha."""
     raw_a = item.get("a", {}).get("raw_name") or ""
     raw_b = item.get("b", {}).get("raw_name") or ""
+    tokens_a = tokenize_side(raw_a)
+    tokens_b = tokenize_side(raw_b)
+
+    cat_a = {cat for cat, words in PALABRAS_ENVASE.items() if any(w in words for w in tokens_a)}
+    cat_b = {cat for cat, words in PALABRAS_ENVASE.items() if any(w in words for w in tokens_b)}
+
+    envase_words_a: set[str] = set()
+    envase_words_b: set[str] = set()
+    if cat_a and cat_b and cat_a != cat_b:
+        diff_a = cat_a - cat_b
+        diff_b = cat_b - cat_a
+        envase_words_a = {w for w in tokens_a if any(w in PALABRAS_ENVASE[c] for c in diff_a)}
+        envase_words_b = {w for w in tokens_b if any(w in PALABRAS_ENVASE[c] for c in diff_b)}
+
     izq, der = only_in_each_side(raw_a, raw_b)
 
     brand_a = item.get("a", {}).get("brand") or ""
     brand_b = item.get("b", {}).get("brand") or ""
     brand_tokens = set(tokenize_side(brand_a) + tokenize_side(brand_b))
 
+    res_izq = []
+    seen_izq = set()
+    for w in izq:
+        if (w not in NEUTRAS or w in envase_words_a) and w not in brand_tokens and w not in seen_izq:
+            seen_izq.add(w)
+            res_izq.append(w)
+
+    res_der = []
+    seen_der = set()
+    for w in der:
+        if (w not in NEUTRAS or w in envase_words_b) and w not in brand_tokens and w not in seen_der:
+            seen_der.add(w)
+            res_der.append(w)
+
+    return res_izq, res_der
+
+
+def palabras_a_confirmar(item: dict[str, Any]) -> list[str]:
+    """Extrae palabras exclusivas de cada lado que no son neutras ni parte de la marca."""
+    izq, der = palabras_por_lado(item)
     seen = set()
     res = []
     for w in izq + der:
-        if w not in NEUTRAS and w not in brand_tokens and w not in seen:
+        if w not in seen:
             seen.add(w)
             res.append(w)
     return res
@@ -258,7 +304,7 @@ def parse_razones(texto: str) -> list[str] | None:
 
 
 def render_pair(item: dict[str, Any], width: int = 100) -> str:
-    """Muestra por lado: tienda, raw_name, brand, departamento, category_path y product_url."""
+    """Muestra por lado: tienda, raw_name, brand, departamento y category_path."""
     half = (width - 3) // 2
 
     def format_side(side: dict[str, Any]) -> list[str]:
@@ -273,8 +319,6 @@ def render_pair(item: dict[str, Any], width: int = 100) -> str:
         wrapped = []
         for l in lines:
             wrapped.extend(textwrap.wrap(l, width=half) or [""])
-        # URL se formatea sin envolver para que el auditor no detecte tokens numéricos del path en líneas partidas
-        wrapped.append(f"URL:    {side.get('product_url', '')}")
         return wrapped
 
     lines_a = format_side(item["a"])
@@ -316,17 +360,6 @@ def render_name(item: dict[str, Any], width: int = 100) -> str:
     ]
     return "\n".join(lines)
 
-
-PALABRAS_ENVASE = {
-    "lata": {"lata", "latas"},
-    "caja": {"caja", "cajas", "tetrapak", "tetra"},
-    "flexible": {"bolsa", "bolsas", "bolsita", "bolsitas", "sobre", "sobres", "doypack", "sachet", "sachets", "pouch"},
-    "rigido": {
-        "botella", "botellas", "frasco", "frascos", "pote", "potes", "tarro", "tarros", "galonera", "galoneras",
-        "vaso", "vasos", "balde", "baldes", "bidon", "bidones", "pet",
-    },
-    "otro": {"bandeja", "bandejas", "tubo", "tubos", "blister", "blisters", "malla", "mallas"},
-}
 
 NOMBRES_OPCION_ENVASE = {
     "1": "lata",
@@ -378,11 +411,30 @@ def unidades_en_nombre(n: int, nombre: str) -> bool:
 
 def ask_pair(
     input_fn: Callable[[str], str],
+    palabras_izq: list[str] | None = None,
+    palabras_der: list[str] | None = None,
+    links: tuple[str, str] | None = None,
+    *,
     palabras: list[str] | None = None,
 ) -> dict[str, Any] | None:
     """Pregunta por el par y devuelve la etiqueta o None si sale."""
     t0 = time.time()
     nota = ""
+    vio_links = False
+
+    if palabras is not None and palabras_izq is None and palabras_der is None:
+        palabras_izq = list(palabras)
+        palabras_der = []
+
+    pal_izq = palabras_izq or []
+    pal_der = palabras_der or []
+
+    seen = set()
+    palabras_revisadas: list[str] = []
+    for w in pal_izq + pal_der:
+        if w not in seen:
+            seen.add(w)
+            palabras_revisadas.append(w)
 
     def _ask_reasons(
         etiqueta: str, pal_rev: list[str] | None, conf: str | None
@@ -420,6 +472,7 @@ def ask_pair(
                     "atributos": parsed,
                     "palabras_revisadas": pal_rev,
                     "confirmacion": conf,
+                    "vio_links": vio_links,
                     "nota": nota,
                     "etiquetador": "propietario",
                     "ts": datetime.now(LIMA_TZ).isoformat(),
@@ -434,6 +487,7 @@ def ask_pair(
             "  s  Sí, es el mismo artículo\n"
             "  n  No, son artículos distintos\n"
             "  ?  No puedo decidirlo con lo que veo\n"
+            "  l  Ver los enlaces de las dos tiendas (solo si dudas; decide por la foto y la descripción, no por el precio)\n"
             "  (a: agregar nota · u: deshacer el anterior · q: salir)\n"
             "> "
         )
@@ -452,47 +506,69 @@ def ask_pair(
             except (KeyboardInterrupt, EOFError):
                 return None
             continue
+        if choice.lower() == "l":
+            vio_links = True
+            url_a = links[0] if links and len(links) > 0 else ""
+            url_b = links[1] if links and len(links) > 1 else ""
+            print(
+                "Enlaces (ábrelos solo si dudas; no decidas por el precio):\n"
+                f"  Izquierda: {url_a}\n"
+                f"  Derecha:   {url_b}"
+            )
+            continue
 
         if choice.lower() == "s":
-            if palabras:
+            if palabras_revisadas:
+                izq_str = " · ".join(pal_izq) if pal_izq else "(ninguna)"
+                der_str = " · ".join(pal_der) if pal_der else "(ninguna)"
                 prompt_segunda = (
-                    f"Estas palabras aparecen solo en un lado: {' · '.join(palabras)}\n"
-                    "¿Alguna cambia el artículo (sabor, aroma, versión, tamaño, unidades)?\n"
-                    "  1  No, ninguna: es el mismo artículo\n"
-                    "  2  Sí, alguna cambia: no es el mismo artículo\n"
-                    "  (v: volver a la pregunta anterior)\n"
-                    "> "
+                    "Estas palabras aparecen solo en un lado:\n"
+                    f"  Solo en la izquierda: {izq_str}\n"
+                    f"  Solo en la derecha:   {der_str}\n"
+                    "¿Alguna cambia el artículo (sabor, aroma, versión, tamaño, unidades, envase)?\n"
+                    "  igual  Ninguna cambia: es el mismo artículo (escribe la palabra completa)\n"
+                    "  n      Sí, alguna cambia: no es el mismo artículo\n"
+                    "  ?      No puedo saberlo\n"
+                    "  (v: volver a la pregunta anterior)"
                 )
                 volver_main = False
                 while True:
+                    print(prompt_segunda)
                     try:
-                        ans2 = input_fn(prompt_segunda).strip()
+                        ans2 = input_fn("> ").strip()
                     except (KeyboardInterrupt, EOFError):
                         return None
                     if ans2.lower() == "v":
                         volver_main = True
                         break
-                    if ans2 == "1":
+                    if ans2.lower() == "igual":
                         segundos = round(time.time() - t0, 2)
                         return {
                             "etiqueta": "MATCH",
                             "atributo": None,
                             "atributos": [],
-                            "palabras_revisadas": list(palabras),
+                            "palabras_revisadas": list(palabras_revisadas),
                             "confirmacion": "ninguna",
+                            "vio_links": vio_links,
                             "nota": nota,
                             "etiquetador": "propietario",
                             "ts": datetime.now(LIMA_TZ).isoformat(),
                             "segundos": segundos,
                             "version_guia": GUIA_VERSION,
                         }
-                    if ans2 == "2":
-                        res_reasons = _ask_reasons("NON_MATCH", list(palabras), "alguna")
+                    if ans2.lower() == "n":
+                        res_reasons = _ask_reasons("NON_MATCH", list(palabras_revisadas), "alguna")
                         if res_reasons is True:
                             volver_main = True
                             break
                         return res_reasons
-                    print("Responde 1, 2 o 'v'.")
+                    if ans2 == "?":
+                        res_reasons = _ask_reasons("UNCERTAIN", list(palabras_revisadas), "duda")
+                        if res_reasons is True:
+                            volver_main = True
+                            break
+                        return res_reasons
+                    print("Responde con la palabra igual, con n o con ?.")
                 if volver_main:
                     continue
             else:
@@ -503,6 +579,7 @@ def ask_pair(
                     "atributos": [],
                     "palabras_revisadas": None,
                     "confirmacion": None,
+                    "vio_links": vio_links,
                     "nota": nota,
                     "etiquetador": "propietario",
                     "ts": datetime.now(LIMA_TZ).isoformat(),
@@ -740,6 +817,7 @@ def main(argv: list[str] | None = None) -> int:
         return 1
 
     total_items = len(queue)
+    saved_in_session = 0
 
     while True:
         labels = load_labels(l_path)
@@ -759,8 +837,11 @@ def main(argv: list[str] | None = None) -> int:
         print(f"\n{args.kind.capitalize()} {cur_idx}/{total_items} (etiquetados: {len(labels)})")
         if args.kind == "pares":
             print(render_pair(cur_item))
-            palabras = palabras_a_confirmar(cur_item)
-            res = ask_pair(input, palabras=palabras)
+            izq, der = palabras_por_lado(cur_item)
+            url_a = cur_item.get("a", {}).get("product_url") or ""
+            url_b = cur_item.get("b", {}).get("product_url") or ""
+            links = (url_a, url_b)
+            res = ask_pair(input, palabras_izq=izq, palabras_der=der, links=links)
         else:
             print(render_name(cur_item))
             brand = cur_item["producto"].get("brand")
@@ -788,8 +869,13 @@ def main(argv: list[str] | None = None) -> int:
 
         res["item_id"] = cur_item["item_id"]
         append_label(l_path, res)
+        saved_in_session += 1
         if args.kind == "pares":
             print(f"\n{describe_pair_label(res)}\n")
+
+        if saved_in_session >= LIMITE_SESION:
+            print(f"\nLlevas {LIMITE_SESION} respuestas en esta sesión. Descansa un rato: todo quedó guardado. Para seguir, vuelve a escribir el mismo comando.")
+            return 0
 
     return 0
 

@@ -395,7 +395,7 @@ def test_parse_razones():
     assert parse_razones("") is None
 
 def test_ask_pair_segunda_pregunta_confirma():
-    inputs = iter(["s", "1"])
+    inputs = iter(["s", "igual"])
     res = ask_pair(lambda p: next(inputs), palabras=["mora", "fresa"])
     assert res is not None
     assert res["etiqueta"] == "MATCH"
@@ -404,7 +404,7 @@ def test_ask_pair_segunda_pregunta_confirma():
     assert res["atributos"] == []
 
 def test_ask_pair_segunda_pregunta_corrige():
-    inputs = iter(["s", "2", "2"])
+    inputs = iter(["s", "n", "2"])
     res = ask_pair(lambda p: next(inputs), palabras=["mora", "fresa"])
     assert res is not None
     assert res["etiqueta"] == "NON_MATCH"
@@ -462,14 +462,117 @@ def test_render_name_sin_url():
     assert "URL:" not in rendered
     assert "https://tottus.com.pe/p/123" not in rendered
 
+def test_render_pair_sin_url():
     pair_item = {
         "item_id": "P0001",
-        "a": {"retailer": "tottus", "raw_name": "Arroz 5 kg", "product_url": "https://tottus.com.pe/p/1"},
-        "b": {"retailer": "metro", "raw_name": "Arroz 5 kg", "product_url": "https://metro.pe/p/2"},
+        "a": {"retailer": "tottus", "raw_name": "Arroz 5 kg", "product_url": "https://ejemplo.pe/x-123"},
+        "b": {"retailer": "metro", "raw_name": "Arroz 5 kg", "product_url": "https://ejemplo.pe/x-456"},
     }
-    rendered_pair = render_pair(pair_item)
-    assert "https://tottus.com.pe/p/1" in rendered_pair
-    assert "https://metro.pe/p/2" in rendered_pair
+    rendered = render_pair(pair_item)
+    assert "http" not in rendered
+    assert "URL:" not in rendered
+
+def test_ask_pair_l_muestra_enlaces_y_marca_vio_links(capsys):
+    links = ("https://tienda1.pe/p1", "https://tienda2.pe/p2")
+    inputs = iter(["l", "s"])
+    res = ask_pair(lambda p: next(inputs), links=links)
+    captured = capsys.readouterr().out
+    assert res is not None
+    assert res["etiqueta"] == "MATCH"
+    assert res["vio_links"] is True
+    assert "https://tienda1.pe/p1" in captured
+    assert "https://tienda2.pe/p2" in captured
+    assert "no decidas por el precio" in captured
+
+    inputs2 = iter(["s"])
+    res2 = ask_pair(lambda p: next(inputs2), links=links)
+    assert res2 is not None
+    assert res2["vio_links"] is False
+
+def test_palabras_por_lado_envase_distinto():
+    from scripts.referencia.etiquetar import palabras_por_lado
+    it1 = {
+        "a": {"raw_name": "Bebida de Mango Botella 1 L", "brand": "GLORIA"},
+        "b": {"raw_name": "Bebida de Mango Gloria Caja 1L", "brand": "Gloria"},
+    }
+    assert palabras_por_lado(it1) == (["botella"], ["caja"])
+
+    it2 = {
+        "a": {"raw_name": "Shampoo Elvive Frasco 370ml", "brand": "Elvive"},
+        "b": {"raw_name": "Shampoo Elvive Envase 370 ml", "brand": "Elvive"},
+    }
+    assert palabras_por_lado(it2) == ([], [])
+
+    it3 = {
+        "a": {"raw_name": "Agua Botella 625 ml", "brand": "San Luis"},
+        "b": {"raw_name": "Agua Frasco 625 ml", "brand": "San Luis"},
+    }
+    assert palabras_por_lado(it3) == ([], [])
+
+    it4 = {
+        "a": {"raw_name": "Powerade Multifrutas Botella 600ml", "brand": "Powerade"},
+        "b": {"raw_name": "Powerade Sabor a Mora Botella 600ml", "brand": "Powerade"},
+    }
+    assert palabras_por_lado(it4) == (["multifrutas"], ["mora"])
+
+def test_segunda_pregunta_exige_igual():
+    inputs1 = iter(["s", "1", "igual"])
+    res1 = ask_pair(lambda p: next(inputs1), palabras_izq=["multifrutas"], palabras_der=["mora"])
+    assert res1 is not None
+    assert res1["etiqueta"] == "MATCH"
+    assert res1["confirmacion"] == "ninguna"
+
+    inputs2 = iter(["s", "IGUAL"])
+    res2 = ask_pair(lambda p: next(inputs2), palabras_izq=["multifrutas"], palabras_der=["mora"])
+    assert res2 is not None
+    assert res2["etiqueta"] == "MATCH"
+    assert res2["confirmacion"] == "ninguna"
+
+    inputs3 = iter(["s", "n", "2"])
+    res3 = ask_pair(lambda p: next(inputs3), palabras_izq=["multifrutas"], palabras_der=["mora"])
+    assert res3 is not None
+    assert res3["etiqueta"] == "NON_MATCH"
+    assert res3["atributos"] == ["variante"]
+    assert res3["confirmacion"] == "alguna"
+
+    inputs4 = iter(["s", "?", "2"])
+    res4 = ask_pair(lambda p: next(inputs4), palabras_izq=["multifrutas"], palabras_der=["mora"])
+    assert res4 is not None
+    assert res4["etiqueta"] == "UNCERTAIN"
+    assert res4["atributos"] == ["variante"]
+    assert res4["confirmacion"] == "duda"
+
+    inputs5 = iter(["s", "2", "v", "n", "2"])
+    res5 = ask_pair(lambda p: next(inputs5), palabras_izq=["multifrutas"], palabras_der=["mora"])
+    assert res5 is not None
+    assert res5["etiqueta"] == "NON_MATCH"
+    assert res5["confirmacion"] is None
+
+def test_segunda_pregunta_muestra_lados(capsys):
+    inputs = iter(["s", "igual"])
+    ask_pair(lambda p: next(inputs), palabras_izq=["multifrutas"], palabras_der=["mora"])
+    out = capsys.readouterr().out
+    assert "Solo en la izquierda: multifrutas" in out
+    assert "Solo en la derecha:   mora" in out
+
+def test_pausa_cada_100(tmp_path, monkeypatch, capsys):
+    import scripts.referencia.etiquetar as eq
+    monkeypatch.setattr(eq, "LIMITE_SESION", 2)
+    fx = tmp_path / "fixtures"
+    fx.mkdir()
+    items = [
+        {"item_id": f"R000{i}", "orden": i, "a": {"retailer": "tottus", "raw_name": f"Item {i}", "brand": "B"}, "b": {"retailer": "metro", "raw_name": f"Item {i}", "brand": "B"}}
+        for i in range(1, 4)
+    ]
+    (fx / "pares_entrenamiento.jsonl").write_text("\n".join(json.dumps(it) for it in items) + "\n")
+    inputs = iter(["s", "s", "s"])
+    monkeypatch.setattr("builtins.input", lambda prompt="": next(inputs))
+    rc = eq.main(["pares", "--fixtures", str(fx)])
+    assert rc == 0
+    labels = eq.load_labels(fx / "etiquetas_pares.jsonl")
+    assert len(labels) == 2
+    captured = capsys.readouterr().out
+    assert "Llevas 2 respuestas en esta sesión" in captured
 
 def test_numero_en_nombre():
     from scripts.referencia.etiquetar import numero_en_nombre
