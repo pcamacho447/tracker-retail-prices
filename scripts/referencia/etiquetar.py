@@ -801,17 +801,40 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("kind", choices=["pares", "nombres"], help="Tipo de etiquetado")
     parser.add_argument("--piloto", action="store_true", help="Etiquetar muestra piloto")
     parser.add_argument("--ronda", type=int, default=3, help="Ronda del piloto (1, 2, 3)")
+    parser.add_argument("--revision", action="store_true", help="Modo de segunda revisión a ciegas")
     parser.add_argument("--fixtures", default="tests/fixtures/matching", help="Ruta a fixtures")
 
     args = parser.parse_args(argv)
+    if args.revision and args.kind == "nombres":
+        print("La revisión es solo de pares.")
+        return 1
+
     if args.piloto:
         print("El piloto terminó. Para el etiquetado completo usa: make etiquetar-pares o make etiquetar-nombres.")
         return 1
 
     fixtures_dir = Path(args.fixtures)
-    l_path = labels_path(fixtures_dir, args.kind, args.piloto, ronda=args.ronda)
+    if args.revision:
+        rev_path = fixtures_dir / "revision_pares.json"
+        if not rev_path.exists():
+            print(f"No existe {rev_path}.")
+            return 1
+        rev_data = json.loads(rev_path.read_text(encoding="utf-8"))
+        all_items: dict[str, dict[str, Any]] = {}
+        for div in ("entrenamiento", "calibracion", "test"):
+            p = fixtures_dir / f"pares_{div}.jsonl"
+            if p.exists():
+                with p.open("r", encoding="utf-8") as f:
+                    for line in f:
+                        if line.strip():
+                            it = json.loads(line)
+                            all_items[it["item_id"]] = it
+        queue = [all_items[it["item_id"]] for it in rev_data["items"] if it["item_id"] in all_items]
+        l_path = fixtures_dir / "etiquetas_pares_revision.jsonl"
+    else:
+        l_path = labels_path(fixtures_dir, args.kind, args.piloto, ronda=args.ronda)
+        queue = load_queue(fixtures_dir, args.kind, args.piloto, ronda=args.ronda)
 
-    queue = load_queue(fixtures_dir, args.kind, args.piloto, ronda=args.ronda)
     if not queue:
         print(f"No hay cola de {args.kind} disponible.")
         return 1
@@ -834,7 +857,10 @@ def main(argv: list[str] | None = None) -> int:
             print(f"¡Etiquetado de {args.kind} completado ({len(labels)}/{total_items})!")
             break
 
-        print(f"\n{args.kind.capitalize()} {cur_idx}/{total_items} (etiquetados: {len(labels)})")
+        if args.revision:
+            print(f"\nRevisión {cur_idx}/{total_items} (etiquetados: {len(labels)})")
+        else:
+            print(f"\n{args.kind.capitalize()} {cur_idx}/{total_items} (etiquetados: {len(labels)})")
         if args.kind == "pares":
             print(render_pair(cur_item))
             izq, der = palabras_por_lado(cur_item)

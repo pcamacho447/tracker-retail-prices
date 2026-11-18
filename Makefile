@@ -40,6 +40,9 @@ referencia-muestra:
 etiquetar-pares:
 	.venv/bin/python -m scripts.referencia.etiquetar pares
 
+revisar-pares:
+	.venv/bin/python -m scripts.referencia.etiquetar pares --revision
+
 etiquetar-nombres:
 	.venv/bin/python -m scripts.referencia.etiquetar nombres
 
