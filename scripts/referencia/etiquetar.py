@@ -715,22 +715,6 @@ def ask_name(
 
         except (KeyboardInterrupt, EOFError):
             return None
-            if action == "r":
-                print("\nReiniciando etiquetado de este producto...\n")
-                continue
-
-            return rec
-
-        except (KeyboardInterrupt, EOFError):
-            return None
-            if action == "r":
-                print("\nReiniciando etiquetado de este producto...\n")
-                continue
-
-            return rec
-
-        except (KeyboardInterrupt, EOFError):
-            return None
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -743,8 +727,8 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--fixtures", default="tests/fixtures/matching", help="Ruta a fixtures")
 
     args = parser.parse_args(argv)
-    if args.piloto and args.ronda in (1, 2):
-        print(f"La ronda {args.ronda} del piloto ya está cerrada.")
+    if args.piloto:
+        print("El piloto terminó. Para el etiquetado completo usa: make etiquetar-pares o make etiquetar-nombres.")
         return 1
 
     fixtures_dir = Path(args.fixtures)

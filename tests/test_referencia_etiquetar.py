@@ -493,27 +493,15 @@ def test_ask_name_rechaza_peso_fuera_del_texto():
     assert res is not None
     assert res["contenido_valor"] is None
 
-def test_pilot_round3_files(tmp_path, monkeypatch):
+def test_piloto_cerrado(tmp_path):
     fx = tmp_path / "fixtures"
     fx.mkdir()
-    (fx / "nombres_piloto.jsonl").write_text(json.dumps({"item_id": "N001", "producto": {"retailer": "tottus", "raw_name": "Arroz 1kg"}}) + "\n")
-    (fx / "etiquetas_piloto_nombres.jsonl").write_text("r1\n")
-    (fx / "etiquetas_piloto2_nombres.jsonl").write_text("r2\n")
-
-    monkeypatch.setattr("builtins.input", lambda prompt="": "q")
-    rc = main(["nombres", "--piloto", "--fixtures", str(fx)])
-    p3 = fx / "etiquetas_piloto3_nombres.jsonl"
-    assert p3.exists()
-    assert (fx / "etiquetas_piloto_nombres.jsonl").read_text() == "r1\n"
-    assert (fx / "etiquetas_piloto2_nombres.jsonl").read_text() == "r2\n"
-
-def test_closed_rounds_refuse(tmp_path):
-    fx = tmp_path / "fixtures"
-    fx.mkdir()
-    rc1 = main(["nombres", "--piloto", "--ronda", "1", "--fixtures", str(fx)])
-    assert rc1 == 1
-    rc2 = main(["nombres", "--piloto", "--ronda", "2", "--fixtures", str(fx)])
-    assert rc2 == 1
+    for r in (1, 2, 3, 4):
+        rc_p = main(["pares", "--piloto", "--ronda", str(r), "--fixtures", str(fx)])
+        assert rc_p == 1
+        rc_n = main(["nombres", "--piloto", "--ronda", str(r), "--fixtures", str(fx)])
+        assert rc_n == 1
+    assert main(["nombres", "--piloto", "--fixtures", str(fx)]) == 1
     assert list(fx.iterdir()) == []
 
 def test_ask_name_sin_envase():
