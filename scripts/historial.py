@@ -72,7 +72,10 @@ def open_history(repo: Path) -> tuple[Path | None, list[str]]:
     if local_prod_dir.exists():
         productos_files.extend(sorted(local_prod_dir.glob("*.parquet")))
 
-    if not precios_files and not productos_files:
+    kpis_file = repo / "data" / "reports" / "kpis_diarios.parquet"
+    has_kpis = kpis_file.exists()
+
+    if not precios_files and not productos_files and not has_kpis:
         if db_path.exists():
             db_path.unlink()
         return None, rejected
@@ -110,6 +113,14 @@ def open_history(repo: Path) -> tuple[Path | None, list[str]]:
                 ) as rn
                 FROM read_parquet([{prod_paths}], hive_partitioning=false, union_by_name=true)
             ) WHERE rn = 1
+            """
+        )
+
+    if has_kpis:
+        con.execute(
+            f"""
+            CREATE VIEW kpis_diarios AS
+            SELECT * FROM read_parquet('{kpis_file.as_posix()}')
             """
         )
 

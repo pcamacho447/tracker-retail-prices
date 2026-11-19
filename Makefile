@@ -1,4 +1,4 @@
-.PHONY: verify verify-rust verify-py gate release daily daily-dry-run install-timer tablas subido historial
+.PHONY: verify verify-rust verify-py gate release daily daily-dry-run install-timer tablas subido historial kpis kpis-backfill
 
 verify: verify-rust verify-py
 
@@ -33,6 +33,12 @@ subido:
 
 historial:
 	.venv/bin/python scripts/historial.py
+
+kpis:
+	.venv/bin/python scripts/kpis.py show --days 7
+
+kpis-backfill:
+	.venv/bin/python scripts/kpis.py backfill
 
 referencia-muestra:
 	.venv/bin/python -m scripts.referencia.muestreo --dt $(DT)

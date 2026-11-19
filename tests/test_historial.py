@@ -197,3 +197,54 @@ def test_open_history_skips_corrupt_package(tmp_path):
     precios_count = con.sql("SELECT count(*) FROM precios").fetchall()[0][0]
     # Only pkg1's 1 row is counted
     assert precios_count == 1
+
+
+def test_open_history_exposes_kpis_diarios_view_when_present(tmp_path):
+    import duckdb
+    import pyarrow as pa
+    import pyarrow.parquet as pq
+    from scripts.kpis import KPIS_DIARIOS_SCHEMA, kpis_path
+
+    repo = tmp_path
+    kpi_file = kpis_path(repo)
+    kpi_file.parent.mkdir(parents=True, exist_ok=True)
+
+    dummy_kpi = {
+        name: [None] for name in KPIS_DIARIOS_SCHEMA.names
+    }
+    dummy_kpi["dt"] = [date(2026, 11, 15)]
+    dummy_kpi["retailer"] = ["metro"]
+    dummy_kpi["duration_secs"] = [10.0]
+    dummy_kpi["run_clean"] = [True]
+
+    pq.write_table(
+        pa.Table.from_pydict(dummy_kpi, schema=KPIS_DIARIOS_SCHEMA),
+        kpi_file,
+        compression="zstd",
+    )
+
+    db_path, rejected = open_history(repo)
+    assert db_path is not None
+    assert rejected == []
+
+    con = duckdb.connect(str(db_path), read_only=True)
+    views = [row[0] for row in con.execute("SHOW TABLES").fetchall()]
+    assert "kpis_diarios" in views
+    cnt = con.execute("SELECT COUNT(*) FROM kpis_diarios").fetchone()[0]
+    assert cnt == 1
+
+
+def test_open_history_works_without_kpis_parquet(tmp_path):
+    repo = tmp_path
+    _write_test_precios(repo, date(2026, 11, 15), [{"sku_id": "1"}])
+
+    db_path, rejected = open_history(repo)
+    assert db_path is not None
+    assert rejected == []
+
+    import duckdb
+    con = duckdb.connect(str(db_path), read_only=True)
+    views = [row[0] for row in con.execute("SHOW TABLES").fetchall()]
+    assert "precios" in views
+    assert "kpis_diarios" not in views
+
