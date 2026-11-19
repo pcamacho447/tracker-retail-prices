@@ -40,6 +40,8 @@ pub struct RunMetrics {
     pub requests_ok: u64,
     pub requests_error: u64,
     pub avg_latency_ms: f64,
+    #[serde(default)]
+    pub p95_latency_ms: f64,
     pub mb_transferred: f64,
     pub total_duration_secs: f64,
     pub peak_ram_mb: f64,
@@ -90,6 +92,28 @@ impl RunMetrics {
         }
         let sum: f64 = latencies_ms.iter().sum();
         sum / latencies_ms.len() as f64
+    }
+
+    #[must_use]
+    #[allow(
+        clippy::cast_precision_loss,
+        clippy::cast_possible_truncation,
+        clippy::cast_sign_loss
+    )]
+    pub fn compute_p95_latency_ms(latencies_ms: &[f64]) -> f64 {
+        let mut valid: Vec<f64> = latencies_ms
+            .iter()
+            .copied()
+            .filter(|v| v.is_finite())
+            .collect();
+        if valid.is_empty() {
+            return 0.0;
+        }
+        valid.sort_by(f64::total_cmp);
+        let rank = ((valid.len() as f64 * 0.95).ceil() as usize)
+            .saturating_sub(1)
+            .min(valid.len() - 1);
+        valid[rank]
     }
 
     #[must_use]
@@ -177,6 +201,7 @@ mod tests {
             requests_ok: 2,
             requests_error: 0,
             avg_latency_ms: 150.0,
+            p95_latency_ms: 200.0,
             mb_transferred: 1.0,
             total_duration_secs: 1.25,
             peak_ram_mb: read_peak_ram_mb(),
@@ -192,5 +217,52 @@ mod tests {
         let raw = fs::read_to_string(&out_path).unwrap();
         let reloaded: RunMetrics = serde_json::from_str(&raw).unwrap();
         assert_eq!(reloaded, metrics);
+    }
+
+    #[test]
+    fn compute_p95_latency_ms_handles_empty_non_finite_and_nearest_rank() {
+        assert_eq!(RunMetrics::compute_p95_latency_ms(&[]), 0.0);
+        assert_eq!(
+            RunMetrics::compute_p95_latency_ms(&[f64::NAN, f64::INFINITY]),
+            0.0
+        );
+        assert!((RunMetrics::compute_p95_latency_ms(&[42.0]) - 42.0).abs() < 1e-9);
+        // 20 values: 10.0, 20.0, ..., 200.0 -> ceil(20 * 0.95) = 19th (1-based) = 190.0
+        let sample: Vec<f64> = (1..=20).map(|i| (i as f64) * 10.0).rev().collect();
+        assert!((RunMetrics::compute_p95_latency_ms(&sample) - 190.0).abs() < 1e-9);
+        // Ignores NaN/Inf among valid values
+        let with_bad = [100.0, f64::NAN, 500.0, f64::INFINITY, 200.0];
+        assert!((RunMetrics::compute_p95_latency_ms(&with_bad) - 500.0).abs() < 1e-9);
+    }
+
+    #[test]
+    fn run_metrics_deserializes_legacy_json_without_p95_latency_ms() {
+        let legacy = serde_json::json!({
+            "extraction_run_id": Uuid::new_v4(),
+            "retailer": "metro",
+            "extractor_version": "v1",
+            "bronze_contract_version": "2.0.0",
+            "categories": [],
+            "categories_detail": [],
+            "started_at": Utc::now(),
+            "finished_at": Utc::now(),
+            "business_date": "2026-11-15",
+            "requested_postal_code": null,
+            "status": "success",
+            "error": null,
+            "products_recovered": 10,
+            "skus_recovered": 10,
+            "pages_fetched": 1,
+            "duplicates_detected": 0,
+            "requests_ok": 1,
+            "requests_error": 0,
+            "avg_latency_ms": 120.0,
+            "mb_transferred": 0.5,
+            "total_duration_secs": 1.0,
+            "peak_ram_mb": 30.0,
+            "parquet_path": "part.parquet"
+        });
+        let parsed: RunMetrics = serde_json::from_value(legacy).unwrap();
+        assert_eq!(parsed.p95_latency_ms, 0.0);
     }
 }
