@@ -43,6 +43,7 @@ class StepResult:
     log_path: Path
     fallback_plan: bool = False
     blocked: bool = False
+    duration_secs: float = 0.0
 
 
 def lima_today(now: datetime | None = None) -> date:
@@ -180,7 +181,9 @@ def run_steps(
                     continue
 
         with log_path.open("a", encoding="utf-8") as log_file:
+            t0 = time.monotonic()
             res = runner(step.argv, cwd=repo, stdout=log_file, stderr=subprocess.STDOUT)
+            dur = time.monotonic() - t0
             attempts = 1
 
             if res.returncode != 0:
@@ -193,6 +196,7 @@ def run_steps(
                             log_path=log_path,
                             fallback_plan=False,
                             blocked=True,
+                            duration_secs=dur,
                         )
                     else:
                         # Parse target plan path from discover arguments
@@ -226,6 +230,7 @@ def run_steps(
                                 attempts=attempts,
                                 log_path=log_path,
                                 fallback_plan=True,
+                                duration_secs=dur,
                             )
                         else:
                             failed_discover.add(step.retailer)
@@ -234,6 +239,7 @@ def run_steps(
                                 attempts=attempts,
                                 log_path=log_path,
                                 fallback_plan=False,
+                                duration_secs=dur,
                             )
                 elif step.kind == "collect":
                     if res.returncode == BLOCKED_EXIT:
@@ -242,18 +248,22 @@ def run_steps(
                             attempts=attempts,
                             log_path=log_path,
                             blocked=True,
+                            duration_secs=dur,
                         )
                     else:
                         sleep(RETRY_DELAY_SECS)
+                        t_retry = time.monotonic()
                         res_retry = runner(
                             step.argv, cwd=repo, stdout=log_file, stderr=subprocess.STDOUT
                         )
+                        dur += (time.monotonic() - t_retry)
                         attempts = 2
                         results[key] = StepResult(
                             returncode=res_retry.returncode,
                             attempts=attempts,
                             log_path=log_path,
                             blocked=(res_retry.returncode == BLOCKED_EXIT),
+                            duration_secs=dur,
                         )
                 else:
                     results[key] = StepResult(
@@ -261,10 +271,11 @@ def run_steps(
                         attempts=attempts,
                         log_path=log_path,
                         blocked=(res.returncode == BLOCKED_EXIT),
+                        duration_secs=dur,
                     )
             else:
                 results[key] = StepResult(
-                    returncode=0, attempts=attempts, log_path=log_path
+                    returncode=0, attempts=attempts, log_path=log_path, duration_secs=dur
                 )
 
     return results
@@ -493,8 +504,11 @@ def finalize_day(repo: Path, today: date) -> dict[str, Any]:
         prune_raw,
     )
 
+    tables_secs = 0.0
     try:
+        t0_tab = time.monotonic()
         res = build_day_tables(repo, today)
+        tables_secs = time.monotonic() - t0_tab
         precios_rows = res["precios_rows"]
         productos_rows = res["productos_rows"]
     except Exception as e:
@@ -506,6 +520,8 @@ def finalize_day(repo: Path, today: date) -> dict[str, Any]:
             "pruned": [],
             "package_error": None,
             "prune_error": None,
+            "tables_secs": tables_secs,
+            "prune_secs": 0.0,
             "error": str(e),
         }
 
@@ -520,8 +536,11 @@ def finalize_day(repo: Path, today: date) -> dict[str, Any]:
 
     pruned_dates: list[str] = []
     prune_error: str | None = None
+    prune_secs = 0.0
     try:
+        t0_prune = time.monotonic()
         pruned = prune_raw(repo, today)
+        prune_secs = time.monotonic() - t0_prune
         pruned_dates = [d.isoformat() for d in pruned]
     except Exception as e:
         prune_error = str(e)
@@ -534,6 +553,8 @@ def finalize_day(repo: Path, today: date) -> dict[str, Any]:
         "pruned": pruned_dates,
         "package_error": package_error,
         "prune_error": prune_error,
+        "tables_secs": tables_secs,
+        "prune_secs": prune_secs,
         "error": None,
     }
 
@@ -631,6 +652,11 @@ def write_report(
     violations: list[str],
     step_results: dict[tuple[str, str], StepResult],
     tables: dict[str, Any] | None = None,
+    phase_timings: dict[str, float] | None = None,
+    disk_free_gib: float | None = None,
+    kpi_rows: list[dict[str, Any]] | None = None,
+    sla_7d: float | None = None,
+    kpi_error: str | None = None,
 ) -> tuple[Path, Path]:
     """Writes JSON and Markdown daily run reports."""
     report_dir.mkdir(parents=True, exist_ok=True)
@@ -649,6 +675,11 @@ def write_report(
         "step_results": serialized_steps,
         "tables": tables or {"status": "not_run"},
     }
+    if phase_timings is not None:
+        report_data["phase_timings"] = phase_timings
+    if disk_free_gib is not None:
+        report_data["disk_free_gib"] = disk_free_gib
+
     json_path.write_text(json.dumps(report_data, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
 
     tables_status = tables.get("status", "not_run") if tables else "not_run"
@@ -700,6 +731,24 @@ def write_report(
             md_lines.append(
                 f"| {r} | {s['distinct_products']:,} | {s['total_rows']:,} | {s['expected']:,} | {s['collected']:,} | {p_null} | {oos} | {decl_oos_str} |"
             )
+
+    # KPIs Section
+    if kpi_rows:
+        if str(repo_global := Path.cwd()) not in sys.path:
+            sys.path.insert(0, str(repo_global))
+        try:
+            from scripts.kpis import format_daily_kpis_markdown
+            md_lines.append("")
+            md_lines.extend(format_daily_kpis_markdown(kpi_rows, sla_7d=sla_7d))
+        except Exception:
+            pass
+    elif kpi_error:
+        md_lines.extend([
+            "",
+            "## KPIs de Ingeniería y Calidad",
+            "",
+            f"> [!WARNING] No fue posible registrar los KPIs diarios ({kpi_error}).",
+        ])
 
     md_lines.extend(["", "## Para subir a Drive", ""])
     packages = tables.get("packages", []) if tables else []
@@ -778,8 +827,15 @@ def main(
             print(f"- [{s.retailer}] ({s.kind}) {' '.join(s.argv)}")
         return 0
 
+    run_started_t = time.monotonic()
     log_dir = data_dir / "logs" / f"dt={today}"
     step_results = run_steps(steps, repo=repo, log_dir=log_dir, runner=runner, sleep=sleep)
+    collect_secs_total = sum(
+        res.duration_secs for (r, kind), res in step_results.items() if kind == "collect"
+    )
+    discover_secs_total = sum(
+        res.duration_secs for (r, kind), res in step_results.items() if kind == "discover"
+    )
 
     blocked_retailers = sorted({k[0] for k, res in step_results.items() if res.blocked})
     for r in blocked_retailers:
@@ -809,6 +865,18 @@ def main(
     tables = finalize_day(repo, today)
     for pkg in tables.get("packages", []):
         notify(f"Paquete {Path(pkg).name} listo para subir a Drive")
+
+    # Post-prune disk free GiB
+    post_free_gib = shutil.disk_usage(data_dir if data_dir.exists() else repo).free / (1024**3)
+    run_total_secs = time.monotonic() - run_started_t
+
+    phase_timings = {
+        "discover_secs": discover_secs_total,
+        "collect_secs": collect_secs_total,
+        "tables_secs": float(tables.get("tables_secs") or 0.0),
+        "prune_secs": float(tables.get("prune_secs") or 0.0),
+        "total_secs": run_total_secs,
+    }
 
     # Find previous report
     prev_dates: list[date] = []
@@ -841,8 +909,35 @@ def main(
         gate_violations,
         tables=tables,
     )
+
+    # Compute & record daily KPIs fail-safely
+    kpi_rows: list[dict[str, Any]] | None = None
+    kpi_error: str | None = None
+    sla_7d: float | None = None
+    try:
+        from scripts.kpis import compute_sla_days, record_day_kpis
+        _, kpi_rows = record_day_kpis(
+            repo,
+            today,
+            phase_timings=phase_timings,
+            disk_free_gib=post_free_gib,
+        )
+        sla_7d = compute_sla_days(repo, today, window_days=7)
+    except Exception as exc:
+        kpi_error = str(exc)
+
     write_report(
-        report_dir, today, summary, violations, step_results, tables=tables
+        report_dir,
+        today,
+        summary,
+        violations,
+        step_results,
+        tables=tables,
+        phase_timings=phase_timings,
+        disk_free_gib=post_free_gib,
+        kpi_rows=kpi_rows,
+        sla_7d=sla_7d,
+        kpi_error=kpi_error,
     )
 
     # 6. Clean old seen_hashes older than 7 days

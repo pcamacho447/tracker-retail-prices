@@ -989,3 +989,126 @@ def test_main_notifies_blocked_retailers(tmp_path: Path, monkeypatch: pytest.Mon
     assert any("wong" in n and "403/429" in n for n in notifications)
 
 
+def test_write_report_includes_kpis_section_and_phase_timings(tmp_path: Path) -> None:
+    report_dir = tmp_path / "reports"
+    today = date(2026, 11, 16)
+    summary = {
+        "metro": {
+            "expected": 10,
+            "collected": 10,
+            "distinct_products": 10,
+            "total_rows": 10,
+            "price_null_rate": 0.0,
+            "out_of_stock_rate": 0.0,
+        }
+    }
+    step_results = {
+        ("metro", "collect"): StepResult(
+            returncode=0, attempts=1, log_path=Path("log"), duration_secs=5.0
+        )
+    }
+    kpi_rows = [
+        {
+            "retailer": "metro",
+            "duration_secs": 5.0,
+            "skus_per_sec": 2.0,
+            "p95_latency_ms": 300.0,
+            "peak_ram_mb": 40.0,
+            "coverage_rate": 1.0,
+            "gtin_valid_rate": 0.9,
+            "sku_churn_new_rate": 0.05,
+            "price_inversion_rate": 0.0,
+        }
+    ]
+    phase_timings = {
+        "discover_secs": 1.0,
+        "collect_secs": 5.0,
+        "tables_secs": 0.5,
+        "prune_secs": 0.1,
+        "total_secs": 6.6,
+    }
+
+    j_path, md_path = write_report(
+        report_dir,
+        today,
+        summary,
+        violations=[],
+        step_results=step_results,
+        tables={"status": "ok", "precios_rows": 10, "productos_rows": 10},
+        phase_timings=phase_timings,
+        disk_free_gib=55.0,
+        kpi_rows=kpi_rows,
+        sla_7d=1.0,
+    )
+
+    data = json.loads(j_path.read_text(encoding="utf-8"))
+    assert data["phase_timings"]["total_secs"] == 6.6
+    assert data["disk_free_gib"] == 55.0
+
+    md_content = md_path.read_text(encoding="utf-8")
+    assert "## KPIs de Ingeniería y Calidad" in md_content
+    assert "**SLA Corrida Limpia (7 días):** `100.0%`" in md_content
+    assert "| metro | 5.0s | 2 SKU/s | 300ms | 40.0MB | 100.0% | 90.0% | 5.0% | 0.00% |" in md_content
+
+
+def test_daily_run_main_survives_kpi_recording_failure(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    binary = tmp_path / "rust-ingestor" / "target" / "release" / "ingestor"
+    binary.parent.mkdir(parents=True, exist_ok=True)
+    binary.touch()
+
+    # Create dummy bronze and catalog structures for clean run
+    today = date(2026, 11, 16)
+    monkeypatch.setattr("scripts.daily_run.lima_today", lambda now=None: today)
+
+    def mock_runner(argv, cwd, stdout, stderr):
+        return subprocess.CompletedProcess(argv, 0)
+
+    from scripts import kpis
+
+    def broken_record(*args, **kwargs):
+        raise RuntimeError("simulated kpi failure")
+
+    monkeypatch.setattr(kpis, "record_day_kpis", broken_record)
+
+    # Mock inspect_bronze audit & gate
+    monkeypatch.setattr("scripts.inspect_bronze.audit_bronze", lambda *a, **k: {})
+    monkeypatch.setattr("scripts.inspect_bronze.evaluate_gate", lambda *a, **k: [])
+    monkeypatch.setattr(
+        "scripts.daily_run.summarize_day",
+        lambda *a, **k: {
+            r: {
+                "expected": 1,
+                "collected": 1,
+                "distinct_products": 1,
+                "total_rows": 1,
+                "price_null_rate": 0.0,
+                "out_of_stock_rate": 0.0,
+                "queries": {},
+                "department_checks": [],
+            }
+            for r in ("plazavea", "metro", "wong", "tottus")
+        },
+    )
+    monkeypatch.setattr(
+        "scripts.daily_run.finalize_day",
+        lambda *a, **k: {
+            "status": "ok",
+            "precios_rows": 4,
+            "productos_rows": 4,
+            "packages": [],
+            "pruned": [],
+            "package_error": None,
+            "prune_error": None,
+        },
+    )
+
+    rc = main(["--repo", str(tmp_path)], runner=mock_runner)
+    assert rc == 0
+    rep_md = tmp_path / "data" / "reports" / f"daily-{today}.md"
+    assert rep_md.exists()
+    assert "No fue posible registrar los KPIs diarios" in rep_md.read_text(encoding="utf-8")
+
+
+
