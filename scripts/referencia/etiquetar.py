@@ -935,21 +935,33 @@ def main(argv: list[str] | None = None) -> int:
 
     if args.adjudicar:
         rev_path = fixtures_dir / "revision_pares.json"
-        if not rev_path.exists():
-            print("Primero termina la revisión: make revisar-pares.")
-            return 1
-        rev_data = json.loads(rev_path.read_text(encoding="utf-8"))
-        rev_items = rev_data.get("items", [])
-        missing_rev = [it["item_id"] for it in rev_items if it["item_id"] not in labels_rev]
-        if missing_rev:
-            print("Primero termina la revisión: make revisar-pares.")
+        ter_path = fixtures_dir / "tercera_pares.json"
+        if not rev_path.exists() or not ter_path.exists():
+            print("Primero termina la tercera revisión: make tercera-revision.")
             return 1
 
-        disagreements = [
-            it["item_id"]
-            for it in rev_items
-            if labels_pri.get(it["item_id"], {}).get("etiqueta") != labels_rev.get(it["item_id"], {}).get("etiqueta")
-        ]
+        rev_data = json.loads(rev_path.read_text(encoding="utf-8"))
+        ter_data = json.loads(ter_path.read_text(encoding="utf-8"))
+        labels_rev = load_labels(fixtures_dir / "etiquetas_pares_revision.jsonl")
+        labels_ter = load_labels(fixtures_dir / "etiquetas_pares_tercera.jsonl")
+
+        missing_rev = [it["item_id"] for it in rev_data.get("items", []) if it["item_id"] not in labels_rev]
+        missing_ter = [it["item_id"] for it in ter_data.get("items", []) if it["item_id"] not in labels_ter]
+        if missing_rev or missing_ter:
+            print("Primero termina la tercera revisión: make tercera-revision.")
+            return 1
+
+        from scripts.referencia.consolidar import grupos_y_respuestas
+
+        grupos = grupos_y_respuestas(fixtures_dir)
+        disagreements = []
+        for orig, g in grupos.items():
+            resps = g["respuestas"]
+            etiquetas_set = {r["etiqueta"] for r in resps}
+            if len(etiquetas_set) > 1:
+                disagreements.append(orig)
+
+        disagreements.sort(key=lambda orig: stable_key(f"decision|{orig}"))
         if not disagreements:
             print("No hay desacuerdos por adjudicar.")
             return 0
@@ -963,7 +975,7 @@ def main(argv: list[str] | None = None) -> int:
                         if line.strip():
                             it = json.loads(line)
                             all_items[it["item_id"]] = it
-        queue = [all_items[iid] for iid in disagreements if iid in all_items]
+        queue = [all_items[orig] for orig in disagreements if orig in all_items]
         l_path = fixtures_dir / "etiquetas_pares_adjudicacion.jsonl"
     elif args.revision:
         rev_path = fixtures_dir / "revision_pares.json"
@@ -1031,16 +1043,15 @@ def main(argv: list[str] | None = None) -> int:
             return 0
 
         if args.adjudicar:
-            print(f"\nAdjudicación {cur_idx}/{total_items} (etiquetados: {len(labels)})")
+            print(f"\nDecisión {cur_idx}/{total_items}")
             print(render_pair(cur_item))
-            rec1 = labels_pri[cur_item["item_id"]]
-            rec2 = labels_rev[cur_item["item_id"]]
-            print(
-                "\nRespondiste distinto las dos veces:\n"
-                f"  Primera vez: {resumen_respuesta(rec1)}\n"
-                f"  Segunda vez: {resumen_respuesta(rec2)}\n"
-                "Decide cuál vale.\n"
-            )
+            grp = grupos[cur_item["item_id"]]
+            print("Tus respuestas a este par no coinciden:")
+            for r_idx, r in enumerate(grp["respuestas"], 1):
+                print(f"  {r_idx}. {resumen_respuesta(r)}")
+            if len(grp["ids"]) > 1:
+                print("Este par te apareció dos veces sin que lo supieras.")
+            print("Decide cuál vale.\n")
             izq, der = palabras_por_lado(cur_item)
             url_a = cur_item.get("a", {}).get("product_url") or ""
             url_b = cur_item.get("b", {}).get("product_url") or ""
@@ -1082,19 +1093,43 @@ def main(argv: list[str] | None = None) -> int:
             break
 
         if res.get("_action") == "undo":
-            # Deshacer última etiqueta
-            active_ids = list(labels.keys())
-            if not active_ids:
-                print("No hay etiquetas para deshacer.")
+            if args.adjudicar:
+                ultimo_grupo = None
+                if l_path.exists():
+                    with l_path.open("r", encoding="utf-8") as f:
+                        for line in f:
+                            if line.strip():
+                                try:
+                                    rec = json.loads(line)
+                                except Exception:
+                                    continue
+                                if not rec.get("anulada") and rec.get("item_id") in labels:
+                                    ultimo_grupo = rec.get("grupo")
+                if not ultimo_grupo:
+                    print("No hay etiquetas para deshacer.")
+                    continue
+                now_ts = ahora().isoformat()
+                for gid in ultimo_grupo:
+                    append_label(l_path, {
+                        "item_id": gid,
+                        "anulada": True,
+                        "ts": now_ts,
+                    })
+                print(f"Decisión del grupo {ultimo_grupo} anulada.")
                 continue
-            last_id = active_ids[-1]
-            append_label(l_path, {
-                "item_id": last_id,
-                "anulada": True,
-                "ts": ahora().isoformat(),
-            })
-            print(f"Etiqueta de {last_id} anulada.")
-            continue
+            else:
+                active_ids = list(labels.keys())
+                if not active_ids:
+                    print("No hay etiquetas para deshacer.")
+                    continue
+                last_id = active_ids[-1]
+                append_label(l_path, {
+                    "item_id": last_id,
+                    "anulada": True,
+                    "ts": ahora().isoformat(),
+                })
+                print(f"Etiqueta de {last_id} anulada.")
+                continue
 
         if args.adjudicar:
             while True:
@@ -1106,14 +1141,31 @@ def main(argv: list[str] | None = None) -> int:
                 if nota_adj:
                     break
                 print("La nota es obligatoria.")
-            res["nota"] = nota_adj
-            res["primera"] = rec1.get("etiqueta")
-            res["segunda"] = rec2.get("etiqueta")
 
-        res["item_id"] = cur_item["item_id"]
-        append_label(l_path, res)
-        if args.kind == "pares":
+            nota_a = (res.get("nota") or "").strip()
+            if nota_a:
+                res["nota"] = f"{nota_a} · {nota_adj}"
+            else:
+                res["nota"] = nota_adj
+
+            ts_decision = ahora().isoformat()
+            res["ts"] = ts_decision
+            grp = grupos[cur_item["item_id"]]
+            res["grupo"] = list(grp["ids"])
+            res["respuestas"] = [
+                {"pasada": r["pasada"], "item_id": r["item_id"], "etiqueta": r["etiqueta"]}
+                for r in grp["respuestas"]
+            ]
+            for gid in grp["ids"]:
+                rec_gid = dict(res)
+                rec_gid["item_id"] = gid
+                append_label(l_path, rec_gid)
             print(f"\n{describe_pair_label(res)}\n")
+        else:
+            res["item_id"] = cur_item["item_id"]
+            append_label(l_path, res)
+            if args.kind == "pares":
+                print(f"\n{describe_pair_label(res)}\n")
 
     return 0
 
