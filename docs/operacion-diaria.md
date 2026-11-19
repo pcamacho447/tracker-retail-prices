@@ -144,6 +144,32 @@ A partir de la fase E1.7.3, el sistema ya no utiliza `rclone` ni almacena el JSO
    ```
    lo que genera `data/historial.duckdb` exponiendo las vistas `precios` y `productos`. Detalle completo de consultas en [tablas.md](tablas.md).
 
+### 5.3. KPIs Diarios de Ingeniería, Procesos y Calidad del Dato
+El orquestador persiste un histórico permanente de métricas en `data/reports/kpis_diarios.parquet` (1 fila por fecha y tienda), el cual **nunca es podado**:
+- **Ingeniería de Ingesta (Rust):** Duración, throughput real (`SKUs/s`), latencia media (`avg_latency_ms`), percentil 95 (`p95_latency_ms`), pico de memoria RAM (`peak_ram_mb`), tasa de error HTTP y descartes/duplicados.
+- **Procesos y Orquestación:** SLA de corridas limpias en ventana de 7/30 días, reintentos de `collect`, uso de plan de respaldo (`D7`), bloqueos (`D12`) y cronometraje de fases (`discover`, `collect`, `tables`, `prune`, `total`).
+- **Calidad del Dato (QA):** Cobertura por departamento (`collected / expected`), completitud de atributos (`% gtin` GS1 válido, `% brand`, `% measurement_unit`), penetración de ofertas con tarjeta (`% card_price`), churn diario de SKUs (% altas y bajas frente a ayer) e inversiones de precio (`selling_price > list_price`).
+- **Almacenamiento:** MB crudos en Bronze, MB de tabla `precios.parquet`, ratio de compresión/ahorro y espacio libre en disco post-poda.
+
+#### Comandos de Consulta y Backfill
+```bash
+# Ver resumen en terminal de los últimos 7 días:
+make kpis
+
+# Reconstruir o actualizar el histórico Parquet sobre reportes existentes:
+make kpis-backfill
+
+# Consultar métricas en SQL via DuckDB:
+make historial
+duckdb data/historial.duckdb -c "SELECT dt, retailer, duration_secs, skus_per_sec, p95_latency_ms, peak_ram_mb, coverage_rate, gtin_valid_rate FROM kpis_diarios ORDER BY dt DESC, retailer;"
+```
+
+> [!IMPORTANT]
+> Tras actualizar el código en `rust-ingestor/` con `p95_latency_ms`, es necesario compilar el binario release para producción ejecutando:
+> ```bash
+> make release
+> ```
+
 ---
 
 ## 6. Limitaciones Conocidas
