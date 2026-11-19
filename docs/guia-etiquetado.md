@@ -1,8 +1,8 @@
-# Guía de etiquetado del conjunto de referencia (versión 5)
+# Guía de etiquetado del conjunto de referencia (versión 6)
 
 Tus respuestas son la verdad contra la que se mide todo el sistema. Responde lo que es cierto, no lo que crees que el sistema diría. La herramienta no te muestra lo que piensa el sistema, a propósito.
 
-Cada respuesta se guarda al momento y puedes parar cuando quieras (`q`). Si te equivocas, `u` deshace la última. Cada sesión llega hasta 100 respuestas: después la herramienta se detiene para que descanses y, al volver, sigues donde quedaste.
+Cada respuesta se guarda al momento y puedes parar cuando quieras (`q`). Si te equivocas, `u` deshace la última. Después de 50 respuestas seguidas, la herramienta se detiene y no te deja seguir hasta media hora después de la última: es a propósito, porque con cansancio se responde por reflejo. Cuentan como seguidas las respuestas sin una pausa de media hora entre ellas.
 
 ## Pares: ¿es exactamente el mismo artículo?
 
@@ -30,17 +30,25 @@ No importan la redacción, el orden, las mayúsculas, las tildes ni las abreviat
 **Las palabras "solo en la izquierda / solo en la derecha"** salen del texto, no del sistema. Revisa cada una: ¿cambia el artículo (palta / coco, twopack) o es solo otra forma de escribirlo, o un dato que un lado no dice ("frasco")?
 
 **La segunda pregunta.** Si respondes `s` y quedan palabras de un solo lado que no son de unidades, medida ni marca, la herramienta te muestra las de cada lado y pregunta si alguna cambia el artículo. El envase también aparece cuando cada lado dice uno distinto (botella / caja).
-- `igual`: ninguna cambia; es el mismo artículo. Escribe la palabra completa.
 - `n`: alguna cambia; no es el mismo artículo. Luego marcas qué cambia.
 - `?`: no puedes saberlo. Luego marcas qué datos no pudiste confirmar.
+- Si ninguna cambia el artículo, escribe las palabras que te pide la herramienta: una de cada lado, la que más probablemente cambie el artículo (por ejemplo `jasmine jazmin`). Puedes escribirlas en cualquier orden, sin tildes ni mayúsculas. Si al escribirlas ves que dicen cosas distintas, responde `n`.
 
-Léela palabra por palabra: es la pregunta que atrapa los cambios de una sola palabra (multifrutas / mora, twopack).
+Léela palabra por palabra, no solo las que te pide escribir: es la pregunta que atrapa los cambios de una sola palabra (multifrutas / mora, fresa / naranja, shampoo / acondicionador, twopack).
 
 ## Segunda revisión de pares
 
 Vas a volver a ver algunos pares sin tu respuesta anterior: unos porque los respondiste muy rápido o con la segunda pregunta, y otros elegidos al azar. No sabrás cuál es cuál. Respóndelos como si fueran nuevos.
 
-Si tus dos respuestas no coinciden, al final verás las dos y decidirás cuál vale, con una nota que diga por qué. Ninguna respuesta se borra: todas quedan guardadas.
+Si tus respuestas no coinciden, lo decides al final (ver «Decisión final»).
+
+## Tercera revisión de pares
+
+Vas a ver otra vez, sin tus respuestas anteriores, todos los pares que alguna vez respondiste "es el mismo" mientras la herramienta mostraba palabras de un solo lado. Son los que más se equivocan cuando se responde rápido. Respóndelos como si fueran nuevos.
+
+## Decisión final
+
+Al terminar la tercera revisión, la herramienta te muestra los pares donde tus respuestas no coinciden, con todas tus respuestas en palabras. También te muestra los pares que te aparecieron dos veces sin que lo supieras y respondiste distinto. Decides cuál vale y escribes por qué. Ninguna respuesta se borra: todas quedan guardadas.
 
 ## Nombres: ¿qué dice el texto?
 

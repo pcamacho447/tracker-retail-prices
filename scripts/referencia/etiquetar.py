@@ -16,7 +16,7 @@ from typing import Any, Callable
 
 from scripts.referencia.muestreo import stable_key
 
-GUIA_VERSION = "5"
+GUIA_VERSION = "6"
 LIMITE_SESION = 100
 LIMA_TZ = timezone(timedelta(hours=-5))
 
