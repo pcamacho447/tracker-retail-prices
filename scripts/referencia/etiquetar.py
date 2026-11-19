@@ -913,11 +913,12 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--piloto", action="store_true", help="Etiquetar muestra piloto")
     parser.add_argument("--ronda", type=int, default=3, help="Ronda del piloto (1, 2, 3)")
     parser.add_argument("--revision", action="store_true", help="Modo de segunda revisión a ciegas")
+    parser.add_argument("--tercera", action="store_true", help="Modo de tercera revisión a ciegas")
     parser.add_argument("--adjudicar", action="store_true", help="Modo de adjudicación de desacuerdos")
     parser.add_argument("--fixtures", default="tests/fixtures/matching", help="Ruta a fixtures")
 
     args = parser.parse_args(argv)
-    if args.revision and args.kind == "nombres":
+    if (args.revision or args.tercera) and args.kind == "nombres":
         print("La revisión es solo de pares.")
         return 1
     if args.adjudicar and args.kind == "nombres":
@@ -981,6 +982,23 @@ def main(argv: list[str] | None = None) -> int:
                             all_items[it["item_id"]] = it
         queue = [all_items[it["item_id"]] for it in rev_data["items"] if it["item_id"] in all_items]
         l_path = fixtures_dir / "etiquetas_pares_revision.jsonl"
+    elif args.tercera:
+        ter_path = fixtures_dir / "tercera_pares.json"
+        if not ter_path.exists():
+            print(f"No existe {ter_path}.")
+            return 1
+        ter_data = json.loads(ter_path.read_text(encoding="utf-8"))
+        all_items = {}
+        for div in ("entrenamiento", "calibracion", "test"):
+            p = fixtures_dir / f"pares_{div}.jsonl"
+            if p.exists():
+                with p.open("r", encoding="utf-8") as f:
+                    for line in f:
+                        if line.strip():
+                            it = json.loads(line)
+                            all_items[it["item_id"]] = it
+        queue = [all_items[it["item_id"]] for it in ter_data["items"] if it["item_id"] in all_items]
+        l_path = fixtures_dir / "etiquetas_pares_tercera.jsonl"
     else:
         l_path = labels_path(fixtures_dir, args.kind, args.piloto, ronda=args.ronda)
         queue = load_queue(fixtures_dir, args.kind, args.piloto, ronda=args.ronda)
@@ -1030,6 +1048,14 @@ def main(argv: list[str] | None = None) -> int:
             res = ask_pair(input, palabras_izq=izq, palabras_der=der, links=links)
         elif args.revision:
             print(f"\nRevisión {cur_idx}/{total_items} (etiquetados: {len(labels)})")
+            print(render_pair(cur_item))
+            izq, der = palabras_por_lado(cur_item)
+            url_a = cur_item.get("a", {}).get("product_url") or ""
+            url_b = cur_item.get("b", {}).get("product_url") or ""
+            links = (url_a, url_b)
+            res = ask_pair(input, palabras_izq=izq, palabras_der=der, links=links)
+        elif args.tercera:
+            print(f"\nTercera revisión {cur_idx}/{total_items} (etiquetados: {len(labels)})")
             print(render_pair(cur_item))
             izq, der = palabras_por_lado(cur_item)
             url_a = cur_item.get("a", {}).get("product_url") or ""

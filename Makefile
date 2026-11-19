@@ -1,4 +1,4 @@
-.PHONY: verify verify-rust verify-py gate release daily daily-dry-run install-timer tablas subido historial kpis kpis-backfill
+.PHONY: verify verify-rust verify-py gate release daily daily-dry-run install-timer tablas subido historial kpis kpis-backfill tercera-revision
 
 verify: verify-rust verify-py
 
@@ -48,6 +48,9 @@ etiquetar-pares:
 
 revisar-pares:
 	.venv/bin/python -m scripts.referencia.etiquetar pares --revision
+
+tercera-revision:
+	.venv/bin/python -m scripts.referencia.etiquetar pares --tercera
 
 adjudicar-pares:
 	.venv/bin/python -m scripts.referencia.etiquetar pares --adjudicar

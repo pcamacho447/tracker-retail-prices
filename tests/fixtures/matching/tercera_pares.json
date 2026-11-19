@@ -1,0 +1,955 @@
+{
+  "sha256_primera_pasada": "805f41a33bf5ce68165411226776c6e18d474930fee7e5727753e614cc044171",
+  "sha256_revision": "34d9228c1609719326d074eb6d27b1501a7b1d9fc151e72b0ac08f33827581a1",
+  "regla": "Pares con palabras de un solo lado y al menos una respuesta 'es el mismo' (primera o revisión)",
+  "conteos": {
+    "total": 315
+  },
+  "items": [
+    {
+      "item_id": "R0113"
+    },
+    {
+      "item_id": "R0428"
+    },
+    {
+      "item_id": "R0625"
+    },
+    {
+      "item_id": "R0853"
+    },
+    {
+      "item_id": "R0949"
+    },
+    {
+      "item_id": "R0709"
+    },
+    {
+      "item_id": "R0574"
+    },
+    {
+      "item_id": "R0714"
+    },
+    {
+      "item_id": "R0627"
+    },
+    {
+      "item_id": "R0886"
+    },
+    {
+      "item_id": "R0511"
+    },
+    {
+      "item_id": "R1241"
+    },
+    {
+      "item_id": "R0277"
+    },
+    {
+      "item_id": "R0406"
+    },
+    {
+      "item_id": "R0246"
+    },
+    {
+      "item_id": "R0366"
+    },
+    {
+      "item_id": "R0108"
+    },
+    {
+      "item_id": "R1205"
+    },
+    {
+      "item_id": "R0976"
+    },
+    {
+      "item_id": "R0778"
+    },
+    {
+      "item_id": "R0376"
+    },
+    {
+      "item_id": "R1225"
+    },
+    {
+      "item_id": "R0831"
+    },
+    {
+      "item_id": "R1075"
+    },
+    {
+      "item_id": "R0089"
+    },
+    {
+      "item_id": "R1084"
+    },
+    {
+      "item_id": "R0613"
+    },
+    {
+      "item_id": "R1068"
+    },
+    {
+      "item_id": "R0680"
+    },
+    {
+      "item_id": "R1179"
+    },
+    {
+      "item_id": "R1224"
+    },
+    {
+      "item_id": "R0607"
+    },
+    {
+      "item_id": "R0507"
+    },
+    {
+      "item_id": "R0745"
+    },
+    {
+      "item_id": "R1134"
+    },
+    {
+      "item_id": "R0488"
+    },
+    {
+      "item_id": "R0309"
+    },
+    {
+      "item_id": "R0788"
+    },
+    {
+      "item_id": "R0694"
+    },
+    {
+      "item_id": "R0231"
+    },
+    {
+      "item_id": "R0734"
+    },
+    {
+      "item_id": "R0119"
+    },
+    {
+      "item_id": "R0272"
+    },
+    {
+      "item_id": "R1195"
+    },
+    {
+      "item_id": "R0383"
+    },
+    {
+      "item_id": "R0571"
+    },
+    {
+      "item_id": "R1010"
+    },
+    {
+      "item_id": "R0364"
+    },
+    {
+      "item_id": "R0566"
+    },
+    {
+      "item_id": "R0397"
+    },
+    {
+      "item_id": "R0324"
+    },
+    {
+      "item_id": "R1114"
+    },
+    {
+      "item_id": "R1063"
+    },
+    {
+      "item_id": "R1139"
+    },
+    {
+      "item_id": "R0341"
+    },
+    {
+      "item_id": "R1025"
+    },
+    {
+      "item_id": "R1095"
+    },
+    {
+      "item_id": "R0181"
+    },
+    {
+      "item_id": "R1232"
+    },
+    {
+      "item_id": "R0422"
+    },
+    {
+      "item_id": "R1147"
+    },
+    {
+      "item_id": "R0239"
+    },
+    {
+      "item_id": "R1096"
+    },
+    {
+      "item_id": "R1247"
+    },
+    {
+      "item_id": "R1165"
+    },
+    {
+      "item_id": "R1065"
+    },
+    {
+      "item_id": "R0064"
+    },
+    {
+      "item_id": "R0143"
+    },
+    {
+      "item_id": "R0807"
+    },
+    {
+      "item_id": "R0097"
+    },
+    {
+      "item_id": "R1115"
+    },
+    {
+      "item_id": "R1072"
+    },
+    {
+      "item_id": "R0970"
+    },
+    {
+      "item_id": "R0472"
+    },
+    {
+      "item_id": "R0768"
+    },
+    {
+      "item_id": "R0718"
+    },
+    {
+      "item_id": "R0411"
+    },
+    {
+      "item_id": "R0060"
+    },
+    {
+      "item_id": "R0992"
+    },
+    {
+      "item_id": "R0622"
+    },
+    {
+      "item_id": "R0948"
+    },
+    {
+      "item_id": "R0588"
+    },
+    {
+      "item_id": "R0340"
+    },
+    {
+      "item_id": "R1174"
+    },
+    {
+      "item_id": "R1168"
+    },
+    {
+      "item_id": "R0572"
+    },
+    {
+      "item_id": "R1186"
+    },
+    {
+      "item_id": "R0573"
+    },
+    {
+      "item_id": "R0389"
+    },
+    {
+      "item_id": "R1037"
+    },
+    {
+      "item_id": "R0556"
+    },
+    {
+      "item_id": "R0338"
+    },
+    {
+      "item_id": "R0871"
+    },
+    {
+      "item_id": "R0040"
+    },
+    {
+      "item_id": "R1206"
+    },
+    {
+      "item_id": "R1086"
+    },
+    {
+      "item_id": "R0319"
+    },
+    {
+      "item_id": "R0226"
+    },
+    {
+      "item_id": "R0154"
+    },
+    {
+      "item_id": "R1133"
+    },
+    {
+      "item_id": "R0782"
+    },
+    {
+      "item_id": "R0996"
+    },
+    {
+      "item_id": "R0093"
+    },
+    {
+      "item_id": "R0230"
+    },
+    {
+      "item_id": "R0909"
+    },
+    {
+      "item_id": "R0563"
+    },
+    {
+      "item_id": "R0463"
+    },
+    {
+      "item_id": "R0939"
+    },
+    {
+      "item_id": "R1157"
+    },
+    {
+      "item_id": "R0486"
+    },
+    {
+      "item_id": "R0989"
+    },
+    {
+      "item_id": "R1250"
+    },
+    {
+      "item_id": "R1045"
+    },
+    {
+      "item_id": "R0144"
+    },
+    {
+      "item_id": "R0260"
+    },
+    {
+      "item_id": "R0828"
+    },
+    {
+      "item_id": "R0666"
+    },
+    {
+      "item_id": "R1229"
+    },
+    {
+      "item_id": "R0944"
+    },
+    {
+      "item_id": "R0713"
+    },
+    {
+      "item_id": "R0433"
+    },
+    {
+      "item_id": "R0822"
+    },
+    {
+      "item_id": "R0974"
+    },
+    {
+      "item_id": "R0300"
+    },
+    {
+      "item_id": "R0156"
+    },
+    {
+      "item_id": "R0583"
+    },
+    {
+      "item_id": "R0115"
+    },
+    {
+      "item_id": "R0165"
+    },
+    {
+      "item_id": "R1148"
+    },
+    {
+      "item_id": "R0786"
+    },
+    {
+      "item_id": "R1051"
+    },
+    {
+      "item_id": "R0848"
+    },
+    {
+      "item_id": "R0185"
+    },
+    {
+      "item_id": "R0101"
+    },
+    {
+      "item_id": "R1085"
+    },
+    {
+      "item_id": "R1107"
+    },
+    {
+      "item_id": "R0544"
+    },
+    {
+      "item_id": "R0003"
+    },
+    {
+      "item_id": "R0077"
+    },
+    {
+      "item_id": "R0414"
+    },
+    {
+      "item_id": "R1199"
+    },
+    {
+      "item_id": "R0840"
+    },
+    {
+      "item_id": "R1078"
+    },
+    {
+      "item_id": "R0062"
+    },
+    {
+      "item_id": "R1215"
+    },
+    {
+      "item_id": "R0692"
+    },
+    {
+      "item_id": "R0781"
+    },
+    {
+      "item_id": "R0750"
+    },
+    {
+      "item_id": "R1106"
+    },
+    {
+      "item_id": "R0072"
+    },
+    {
+      "item_id": "R1011"
+    },
+    {
+      "item_id": "R0584"
+    },
+    {
+      "item_id": "R1153"
+    },
+    {
+      "item_id": "R0984"
+    },
+    {
+      "item_id": "R0910"
+    },
+    {
+      "item_id": "R0180"
+    },
+    {
+      "item_id": "R0044"
+    },
+    {
+      "item_id": "R0232"
+    },
+    {
+      "item_id": "R0589"
+    },
+    {
+      "item_id": "R0534"
+    },
+    {
+      "item_id": "R0126"
+    },
+    {
+      "item_id": "R0870"
+    },
+    {
+      "item_id": "R0701"
+    },
+    {
+      "item_id": "R0823"
+    },
+    {
+      "item_id": "R1143"
+    },
+    {
+      "item_id": "R0335"
+    },
+    {
+      "item_id": "R1243"
+    },
+    {
+      "item_id": "R1257"
+    },
+    {
+      "item_id": "R0233"
+    },
+    {
+      "item_id": "R0643"
+    },
+    {
+      "item_id": "R0897"
+    },
+    {
+      "item_id": "R1189"
+    },
+    {
+      "item_id": "R1053"
+    },
+    {
+      "item_id": "R0528"
+    },
+    {
+      "item_id": "R0603"
+    },
+    {
+      "item_id": "R0602"
+    },
+    {
+      "item_id": "R0217"
+    },
+    {
+      "item_id": "R1173"
+    },
+    {
+      "item_id": "R0354"
+    },
+    {
+      "item_id": "R0368"
+    },
+    {
+      "item_id": "R1005"
+    },
+    {
+      "item_id": "R1258"
+    },
+    {
+      "item_id": "R1033"
+    },
+    {
+      "item_id": "R0986"
+    },
+    {
+      "item_id": "R0708"
+    },
+    {
+      "item_id": "R1120"
+    },
+    {
+      "item_id": "R0980"
+    },
+    {
+      "item_id": "R1060"
+    },
+    {
+      "item_id": "R0561"
+    },
+    {
+      "item_id": "R0255"
+    },
+    {
+      "item_id": "R0425"
+    },
+    {
+      "item_id": "R0569"
+    },
+    {
+      "item_id": "R0609"
+    },
+    {
+      "item_id": "R0629"
+    },
+    {
+      "item_id": "R0565"
+    },
+    {
+      "item_id": "R0682"
+    },
+    {
+      "item_id": "R0306"
+    },
+    {
+      "item_id": "R0674"
+    },
+    {
+      "item_id": "R0349"
+    },
+    {
+      "item_id": "R0207"
+    },
+    {
+      "item_id": "R0417"
+    },
+    {
+      "item_id": "R0237"
+    },
+    {
+      "item_id": "R0813"
+    },
+    {
+      "item_id": "R0416"
+    },
+    {
+      "item_id": "R0147"
+    },
+    {
+      "item_id": "R1022"
+    },
+    {
+      "item_id": "R0952"
+    },
+    {
+      "item_id": "R0449"
+    },
+    {
+      "item_id": "R0359"
+    },
+    {
+      "item_id": "R0516"
+    },
+    {
+      "item_id": "R0491"
+    },
+    {
+      "item_id": "R0723"
+    },
+    {
+      "item_id": "R0022"
+    },
+    {
+      "item_id": "R0860"
+    },
+    {
+      "item_id": "R1137"
+    },
+    {
+      "item_id": "R1213"
+    },
+    {
+      "item_id": "R0510"
+    },
+    {
+      "item_id": "R0503"
+    },
+    {
+      "item_id": "R0938"
+    },
+    {
+      "item_id": "R0268"
+    },
+    {
+      "item_id": "R0699"
+    },
+    {
+      "item_id": "R1056"
+    },
+    {
+      "item_id": "R1132"
+    },
+    {
+      "item_id": "R0837"
+    },
+    {
+      "item_id": "R0887"
+    },
+    {
+      "item_id": "R0746"
+    },
+    {
+      "item_id": "R0409"
+    },
+    {
+      "item_id": "R0492"
+    },
+    {
+      "item_id": "R1233"
+    },
+    {
+      "item_id": "R0756"
+    },
+    {
+      "item_id": "R0929"
+    },
+    {
+      "item_id": "R0393"
+    },
+    {
+      "item_id": "R0598"
+    },
+    {
+      "item_id": "R0327"
+    },
+    {
+      "item_id": "R0082"
+    },
+    {
+      "item_id": "R0243"
+    },
+    {
+      "item_id": "R0770"
+    },
+    {
+      "item_id": "R0993"
+    },
+    {
+      "item_id": "R0391"
+    },
+    {
+      "item_id": "R0843"
+    },
+    {
+      "item_id": "R0658"
+    },
+    {
+      "item_id": "R0026"
+    },
+    {
+      "item_id": "R1221"
+    },
+    {
+      "item_id": "R1007"
+    },
+    {
+      "item_id": "R0841"
+    },
+    {
+      "item_id": "R0618"
+    },
+    {
+      "item_id": "R1176"
+    },
+    {
+      "item_id": "R0879"
+    },
+    {
+      "item_id": "R0550"
+    },
+    {
+      "item_id": "R1242"
+    },
+    {
+      "item_id": "R0738"
+    },
+    {
+      "item_id": "R1073"
+    },
+    {
+      "item_id": "R0203"
+    },
+    {
+      "item_id": "R1089"
+    },
+    {
+      "item_id": "R0188"
+    },
+    {
+      "item_id": "R0496"
+    },
+    {
+      "item_id": "R0443"
+    },
+    {
+      "item_id": "R1238"
+    },
+    {
+      "item_id": "R0737"
+    },
+    {
+      "item_id": "R0962"
+    },
+    {
+      "item_id": "R0208"
+    },
+    {
+      "item_id": "R1079"
+    },
+    {
+      "item_id": "R0517"
+    },
+    {
+      "item_id": "R0836"
+    },
+    {
+      "item_id": "R0158"
+    },
+    {
+      "item_id": "R0945"
+    },
+    {
+      "item_id": "R0925"
+    },
+    {
+      "item_id": "R0801"
+    },
+    {
+      "item_id": "R0696"
+    },
+    {
+      "item_id": "R0362"
+    },
+    {
+      "item_id": "R0576"
+    },
+    {
+      "item_id": "R0161"
+    },
+    {
+      "item_id": "R0616"
+    },
+    {
+      "item_id": "R0197"
+    },
+    {
+      "item_id": "R0958"
+    },
+    {
+      "item_id": "R1067"
+    },
+    {
+      "item_id": "R0176"
+    },
+    {
+      "item_id": "R0559"
+    },
+    {
+      "item_id": "R0706"
+    },
+    {
+      "item_id": "R0955"
+    },
+    {
+      "item_id": "R0712"
+    },
+    {
+      "item_id": "R0459"
+    },
+    {
+      "item_id": "R0641"
+    },
+    {
+      "item_id": "R0055"
+    },
+    {
+      "item_id": "R0271"
+    },
+    {
+      "item_id": "R0741"
+    },
+    {
+      "item_id": "R0633"
+    },
+    {
+      "item_id": "R0212"
+    },
+    {
+      "item_id": "R0711"
+    },
+    {
+      "item_id": "R0740"
+    },
+    {
+      "item_id": "R0206"
+    },
+    {
+      "item_id": "R0927"
+    },
+    {
+      "item_id": "R0775"
+    },
+    {
+      "item_id": "R0604"
+    },
+    {
+      "item_id": "R1042"
+    },
+    {
+      "item_id": "R0178"
+    },
+    {
+      "item_id": "R0152"
+    },
+    {
+      "item_id": "R1021"
+    },
+    {
+      "item_id": "R0518"
+    },
+    {
+      "item_id": "R0345"
+    },
+    {
+      "item_id": "R0653"
+    },
+    {
+      "item_id": "R1141"
+    },
+    {
+      "item_id": "R1003"
+    },
+    {
+      "item_id": "R0464"
+    },
+    {
+      "item_id": "R0765"
+    },
+    {
+      "item_id": "R0818"
+    },
+    {
+      "item_id": "R0200"
+    },
+    {
+      "item_id": "R0904"
+    },
+    {
+      "item_id": "R0878"
+    },
+    {
+      "item_id": "R1254"
+    },
+    {
+      "item_id": "R0109"
+    },
+    {
+      "item_id": "R0081"
+    },
+    {
+      "item_id": "R1030"
+    },
+    {
+      "item_id": "R0956"
+    },
+    {
+      "item_id": "R0096"
+    }
+  ]
+}
