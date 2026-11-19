@@ -1,5 +1,6 @@
 import json
 import sys
+from datetime import datetime, timedelta
 from pathlib import Path
 import pytest
 
@@ -9,6 +10,7 @@ if str(ROOT_DIR) not in sys.path:
 
 from scripts.referencia.etiquetar import (
     GUIA_VERSION,
+    LIMA_TZ,
     load_queue,
     labels_path,
     load_labels,
@@ -395,12 +397,13 @@ def test_parse_razones():
     assert parse_razones("") is None
 
 def test_ask_pair_segunda_pregunta_confirma():
-    inputs = iter(["s", "igual"])
+    inputs = iter(["s", "fresa"])
     res = ask_pair(lambda p: next(inputs), palabras=["mora", "fresa"])
     assert res is not None
     assert res["etiqueta"] == "MATCH"
-    assert res["confirmacion"] == "ninguna"
+    assert res["confirmacion"] == "escrita"
     assert res["palabras_revisadas"] == ["mora", "fresa"]
+    assert res["palabras_escritas"] == ["fresa"]
     assert res["atributos"] == []
 
 def test_ask_pair_segunda_pregunta_corrige():
@@ -515,49 +518,96 @@ def test_palabras_por_lado_envase_distinto():
     }
     assert palabras_por_lado(it4) == (["multifrutas"], ["mora"])
 
-def test_segunda_pregunta_exige_igual():
-    inputs1 = iter(["s", "1", "igual"])
-    res1 = ask_pair(lambda p: next(inputs1), palabras_izq=["multifrutas"], palabras_der=["mora"])
-    assert res1 is not None
-    assert res1["etiqueta"] == "MATCH"
-    assert res1["confirmacion"] == "ninguna"
+def test_palabras_para_escribir():
+    from scripts.referencia.etiquetar import palabras_para_escribir
+    assert palabras_para_escribir(["fresa"], ["naranja"]) == ["fresa", "naranja"]
+    assert palabras_para_escribir(["shampoo"], ["acondicionador", "milenaria"]) == ["shampoo", "acondicionador"]
+    assert palabras_para_escribir(["fresco", "despertar"], ["frescura", "lavanda"]) == ["despertar", "lavanda"]
+    assert palabras_para_escribir(["gatos", "pavo"], ["gato", "adulto", "megamix"]) == ["pavo", "megamix"]
+    assert palabras_para_escribir(["aromatizante", "refill"], ["twopack", "repuesto"]) == ["aromatizante", "twopack"]
+    assert palabras_para_escribir(["molido", "3.5"], []) == ["3.5"]
+    assert palabras_para_escribir([], ["hojas"]) == ["hojas"]
+    assert palabras_para_escribir(["gatos"], ["gato"]) == ["gatos", "gato"]
 
-    inputs2 = iter(["s", "IGUAL"])
+def test_segunda_pregunta_exige_palabras(capsys):
+    inputs = iter(["s", "igual", "mora", "MORA multifrutas"])
+    res = ask_pair(lambda p: next(inputs), palabras_izq=["multifrutas"], palabras_der=["mora"])
+    captured = capsys.readouterr().out
+    assert res is not None
+    assert res["etiqueta"] == "MATCH"
+    assert res["confirmacion"] == "escrita"
+    assert res["palabras_escritas"] == ["multifrutas", "mora"]
+    assert "Si ninguna cambia, escribe: multifrutas mora" in captured
+    assert captured.count("Para decir que es el mismo, escribe: multifrutas mora. Si alguna cambia el artículo, responde n; si no sabes, ?.") == 2
+
+    inputs2 = iter(["s", "n", "2"])
     res2 = ask_pair(lambda p: next(inputs2), palabras_izq=["multifrutas"], palabras_der=["mora"])
     assert res2 is not None
-    assert res2["etiqueta"] == "MATCH"
-    assert res2["confirmacion"] == "ninguna"
+    assert res2["etiqueta"] == "NON_MATCH"
+    assert res2["confirmacion"] == "alguna"
 
-    inputs3 = iter(["s", "n", "2"])
+    inputs3 = iter(["s", "?", "2"])
     res3 = ask_pair(lambda p: next(inputs3), palabras_izq=["multifrutas"], palabras_der=["mora"])
     assert res3 is not None
-    assert res3["etiqueta"] == "NON_MATCH"
-    assert res3["atributos"] == ["variante"]
-    assert res3["confirmacion"] == "alguna"
+    assert res3["etiqueta"] == "UNCERTAIN"
+    assert res3["confirmacion"] == "duda"
 
-    inputs4 = iter(["s", "?", "2"])
+    inputs4 = iter(["s", "v", "n", "2"])
     res4 = ask_pair(lambda p: next(inputs4), palabras_izq=["multifrutas"], palabras_der=["mora"])
     assert res4 is not None
-    assert res4["etiqueta"] == "UNCERTAIN"
-    assert res4["atributos"] == ["variante"]
-    assert res4["confirmacion"] == "duda"
+    assert res4["etiqueta"] == "NON_MATCH"
+    assert res4["confirmacion"] is None
 
-    inputs5 = iter(["s", "2", "v", "n", "2"])
-    res5 = ask_pair(lambda p: next(inputs5), palabras_izq=["multifrutas"], palabras_der=["mora"])
-    assert res5 is not None
-    assert res5["etiqueta"] == "NON_MATCH"
-    assert res5["confirmacion"] is None
+def test_segunda_pregunta_acepta_tildes():
+    inputs = iter(["s", "Jazmín  jasmine"])
+    res = ask_pair(lambda p: next(inputs), palabras_izq=["jazmin"], palabras_der=["jasmine"])
+    assert res is not None
+    assert res["etiqueta"] == "MATCH"
+    assert res["confirmacion"] == "escrita"
 
-def test_segunda_pregunta_muestra_lados(capsys):
-    inputs = iter(["s", "igual"])
-    ask_pair(lambda p: next(inputs), palabras_izq=["multifrutas"], palabras_der=["mora"])
-    out = capsys.readouterr().out
-    assert "Solo en la izquierda: multifrutas" in out
-    assert "Solo en la derecha:   mora" in out
+def test_respuestas_seguidas(tmp_path):
+    from scripts.referencia.etiquetar import respuestas_seguidas
+    fx = tmp_path / "fixtures"
+    fx.mkdir()
+    base_t = datetime(2026, 11, 18, 10, 0, tzinfo=LIMA_TZ)
 
-def test_pausa_cada_100(tmp_path, monkeypatch, capsys):
+    lines1 = [
+        json.dumps({"item_id": f"R{i:04d}", "ts": (base_t + timedelta(minutes=i)).isoformat()})
+        for i in range(50)
+    ]
+    (fx / "etiquetas_pares.jsonl").write_text("\n".join(lines1) + "\n")
+    ultimo1 = base_t + timedelta(minutes=49)
+
+    c, u = respuestas_seguidas(fx, ultimo1 + timedelta(minutes=5))
+    assert c == 50
+    assert u == ultimo1
+
+    c2, u2 = respuestas_seguidas(fx, ultimo1 + timedelta(minutes=30))
+    assert c2 == 0
+    assert u2 == ultimo1
+
+    t_after_pause = ultimo1 + timedelta(minutes=40)
+    lines2 = [
+        json.dumps({"item_id": f"R{i:04d}", "ts": (t_after_pause + timedelta(minutes=i)).isoformat()})
+        for i in range(20)
+    ]
+    ultimo2 = t_after_pause + timedelta(minutes=19)
+    (fx / "etiquetas_pares_revision.jsonl").write_text("\n".join(lines2) + "\n")
+
+    c3, u3 = respuestas_seguidas(fx, ultimo2 + timedelta(minutes=5))
+    assert c3 == 20
+    assert u3 == ultimo2
+
+    (fx / "etiquetas_pares_tercera.jsonl").write_text(
+        json.dumps({"item_id": "R9999", "ts": ultimo2.isoformat()}) + "\n" +
+        json.dumps({"item_id": "R8888", "anulada": True, "ts": (ultimo2 + timedelta(minutes=1)).isoformat()}) + "\n"
+    )
+    c4, u4 = respuestas_seguidas(fx, ultimo2 + timedelta(minutes=5))
+    assert c4 == 20
+    assert u4 == ultimo2
+
+def test_pausa_obligatoria(tmp_path, monkeypatch, capsys):
     import scripts.referencia.etiquetar as eq
-    monkeypatch.setattr(eq, "LIMITE_SESION", 2)
     fx = tmp_path / "fixtures"
     fx.mkdir()
     items = [
@@ -565,14 +615,40 @@ def test_pausa_cada_100(tmp_path, monkeypatch, capsys):
         for i in range(1, 4)
     ]
     (fx / "pares_entrenamiento.jsonl").write_text("\n".join(json.dumps(it) for it in items) + "\n")
-    inputs = iter(["s", "s", "s"])
+
+    base_t = datetime(2026, 11, 18, 10, 0, tzinfo=LIMA_TZ)
+    lines = [
+        json.dumps({"item_id": f"REV{i:04d}", "ts": (base_t + timedelta(minutes=i)).isoformat()})
+        for i in range(49)
+    ]
+    (fx / "etiquetas_pares_revision.jsonl").write_text("\n".join(lines) + "\n")
+
+    current_time = base_t + timedelta(minutes=49)
+    monkeypatch.setattr(eq, "ahora", lambda: current_time)
+    inputs = iter(["s", "s"])
     monkeypatch.setattr("builtins.input", lambda prompt="": next(inputs))
+
     rc = eq.main(["pares", "--fixtures", str(fx)])
     assert rc == 0
-    labels = eq.load_labels(fx / "etiquetas_pares.jsonl")
-    assert len(labels) == 2
     captured = capsys.readouterr().out
-    assert "Llevas 2 respuestas en esta sesión" in captured
+    assert "Ya respondiste 50 seguidas" in captured
+    assert "Puedes seguir desde las" in captured
+    labels = eq.load_labels(fx / "etiquetas_pares.jsonl")
+    assert len(labels) == 1
+
+    rc2 = eq.main(["pares", "--fixtures", str(fx)])
+    assert rc2 == 0
+    captured2 = capsys.readouterr().out
+    assert "Ya respondiste 50 seguidas" in captured2
+    assert len(eq.load_labels(fx / "etiquetas_pares.jsonl")) == 1
+
+    current_time = current_time + timedelta(minutes=31)
+    monkeypatch.setattr("builtins.input", lambda prompt="": "q")
+    rc3 = eq.main(["pares", "--fixtures", str(fx)])
+    assert rc3 == 0
+    captured3 = capsys.readouterr().out
+    assert "Ya respondiste 50 seguidas" not in captured3
+    assert "Pares 2/3" in captured3
 
 def test_numero_en_nombre():
     from scripts.referencia.etiquetar import numero_en_nombre

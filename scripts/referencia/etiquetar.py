@@ -17,8 +17,14 @@ from typing import Any, Callable
 from scripts.referencia.muestreo import stable_key
 
 GUIA_VERSION = "6"
-LIMITE_SESION = 100
+LIMITE_BLOQUE = 50
+PAUSA_MINUTOS = 30
 LIMA_TZ = timezone(timedelta(hours=-5))
+
+
+def ahora() -> datetime:
+    """Devuelve la fecha/hora actual en hora de Lima."""
+    return datetime.now(LIMA_TZ)
 
 STOP_WORDS = {"de", "del", "la", "las", "el", "los", "con", "para", "en", "y", "a"}
 
@@ -173,6 +179,63 @@ def load_labels(path: Path) -> dict[str, dict[str, Any]]:
     return labels
 
 
+def respuestas_seguidas(fixtures: Path, momento: datetime) -> tuple[int, datetime | None]:
+    """Calcula cuántas respuestas seguidas (sin pausa >= 30 min) se han guardado."""
+    archivos = (
+        "etiquetas_pares.jsonl",
+        "etiquetas_pares_revision.jsonl",
+        "etiquetas_pares_tercera.jsonl",
+        "etiquetas_pares_adjudicacion.jsonl",
+        "etiquetas_nombres.jsonl",
+    )
+    timestamps: set[datetime] = set()
+    for nom in archivos:
+        p = fixtures / nom
+        if not p.exists():
+            continue
+        with p.open("r", encoding="utf-8") as f:
+            for line in f:
+                if not line.strip():
+                    continue
+                try:
+                    rec = json.loads(line)
+                except Exception:
+                    continue
+                if rec.get("anulada"):
+                    continue
+                ts_str = rec.get("ts")
+                if ts_str:
+                    try:
+                        ts_dt = datetime.fromisoformat(ts_str)
+                        if ts_dt.tzinfo is None:
+                            ts_dt = ts_dt.replace(tzinfo=LIMA_TZ)
+                        else:
+                            ts_dt = ts_dt.astimezone(LIMA_TZ)
+                        timestamps.add(ts_dt)
+                    except Exception:
+                        pass
+
+    if not timestamps:
+        return 0, None
+
+    sorted_ts = sorted(timestamps)
+    ultimo = sorted_ts[-1]
+
+    # Si momento está a 30 min o más del último, devuelve (0, último)
+    if (momento - ultimo) >= timedelta(minutes=PAUSA_MINUTOS):
+        return 0, ultimo
+
+    # Cuenta hacia atrás desde el último mientras la distancia entre dos consecutivos sea menor de 30 min
+    cuenta = 1
+    for i in range(len(sorted_ts) - 1, 0, -1):
+        if (sorted_ts[i] - sorted_ts[i - 1]) < timedelta(minutes=PAUSA_MINUTOS):
+            cuenta += 1
+        else:
+            break
+
+    return cuenta, ultimo
+
+
 def append_label(path: Path, record: dict[str, Any]) -> None:
     """Agrega una línea JSON y hace flush + os.fsync."""
     path.parent.mkdir(parents=True, exist_ok=True)
@@ -303,6 +366,32 @@ def palabras_a_confirmar(item: dict[str, Any]) -> list[str]:
         if w not in seen:
             seen.add(w)
             res.append(w)
+    return res
+
+
+def _matches_4(w: str, other_words: list[str]) -> bool:
+    if len(w) < 4:
+        return False
+    pref = w[:4]
+    return any(len(u) >= 4 and u[:4] == pref for u in other_words)
+
+
+def _pick_word(words: list[str], other_words: list[str]) -> str:
+    filtered = [w for w in words if not _matches_4(w, other_words)]
+    cands = filtered if filtered else list(words)
+    with_digit_or_pack = [w for w in cands if any(c.isdigit() for c in w) or "pack" in w]
+    if with_digit_or_pack:
+        return with_digit_or_pack[0]
+    return max(cands, key=len)
+
+
+def palabras_para_escribir(izq: list[str], der: list[str]) -> list[str]:
+    """Elige una palabra de cada lado para que el usuario confirme."""
+    res = []
+    if izq:
+        res.append(_pick_word(izq, der))
+    if der:
+        res.append(_pick_word(der, izq))
     return res
 
 
@@ -487,10 +576,11 @@ def ask_pair(
                     "atributos": parsed,
                     "palabras_revisadas": pal_rev,
                     "confirmacion": conf,
+                    "palabras_escritas": None,
                     "vio_links": vio_links,
                     "nota": nota,
                     "etiquetador": "propietario",
-                    "ts": datetime.now(LIMA_TZ).isoformat(),
+                    "ts": ahora().isoformat(),
                     "segundos": segundos,
                     "version_guia": GUIA_VERSION,
                 }
@@ -536,14 +626,16 @@ def ask_pair(
             if palabras_revisadas:
                 izq_str = " · ".join(pal_izq) if pal_izq else "(ninguna)"
                 der_str = " · ".join(pal_der) if pal_der else "(ninguna)"
+                pal_pedidas = palabras_para_escribir(pal_izq, pal_der)
+                pedidas_str = " ".join(pal_pedidas)
                 prompt_segunda = (
                     "Estas palabras aparecen solo en un lado:\n"
                     f"  Solo en la izquierda: {izq_str}\n"
                     f"  Solo en la derecha:   {der_str}\n"
                     "¿Alguna cambia el artículo (sabor, aroma, versión, tamaño, unidades, envase)?\n"
-                    "  igual  Ninguna cambia: es el mismo artículo (escribe la palabra completa)\n"
-                    "  n      Sí, alguna cambia: no es el mismo artículo\n"
-                    "  ?      No puedo saberlo\n"
+                    "  n  Sí, alguna cambia: no es el mismo artículo\n"
+                    "  ?  No puedo saberlo\n"
+                    f"  Si ninguna cambia, escribe: {pedidas_str}\n"
                     "  (v: volver a la pregunta anterior)"
                 )
                 volver_main = False
@@ -556,18 +648,21 @@ def ask_pair(
                     if ans2.lower() == "v":
                         volver_main = True
                         break
-                    if ans2.lower() == "igual":
+                    tokens_ans = set(tokenize_side(ans2))
+                    tokens_ped = set(tokenize_side(pedidas_str))
+                    if tokens_ans == tokens_ped and len(tokens_ans) > 0:
                         segundos = round(time.time() - t0, 2)
                         return {
                             "etiqueta": "MATCH",
                             "atributo": None,
                             "atributos": [],
                             "palabras_revisadas": list(palabras_revisadas),
-                            "confirmacion": "ninguna",
+                            "confirmacion": "escrita",
+                            "palabras_escritas": list(pal_pedidas),
                             "vio_links": vio_links,
                             "nota": nota,
                             "etiquetador": "propietario",
-                            "ts": datetime.now(LIMA_TZ).isoformat(),
+                            "ts": ahora().isoformat(),
                             "segundos": segundos,
                             "version_guia": GUIA_VERSION,
                         }
@@ -583,7 +678,7 @@ def ask_pair(
                             volver_main = True
                             break
                         return res_reasons
-                    print("Responde con la palabra igual, con n o con ?.")
+                    print(f"Para decir que es el mismo, escribe: {pedidas_str}. Si alguna cambia el artículo, responde n; si no sabes, ?.")
                 if volver_main:
                     continue
             else:
@@ -594,10 +689,11 @@ def ask_pair(
                     "atributos": [],
                     "palabras_revisadas": None,
                     "confirmacion": None,
+                    "palabras_escritas": None,
                     "vio_links": vio_links,
                     "nota": nota,
                     "etiquetador": "propietario",
-                    "ts": datetime.now(LIMA_TZ).isoformat(),
+                    "ts": ahora().isoformat(),
                     "segundos": segundos,
                     "version_guia": GUIA_VERSION,
                 }
@@ -792,7 +888,7 @@ def ask_name(
                 "marca": marca_val,
                 "nota": nota,
                 "etiquetador": "propietario",
-                "ts": datetime.now(LIMA_TZ).isoformat(),
+                "ts": ahora().isoformat(),
                 "segundos": segundos,
                 "version_guia": GUIA_VERSION,
             }
@@ -894,7 +990,6 @@ def main(argv: list[str] | None = None) -> int:
         return 1
 
     total_items = len(queue)
-    saved_in_session = 0
 
     while True:
         labels = load_labels(l_path)
@@ -910,6 +1005,12 @@ def main(argv: list[str] | None = None) -> int:
         if not cur_item:
             print(f"¡Etiquetado de {args.kind} completado ({len(labels)}/{total_items})!")
             break
+
+        cuenta, ultimo = respuestas_seguidas(fixtures_dir, ahora())
+        if cuenta >= LIMITE_BLOQUE and ultimo is not None:
+            reanudacion = (ultimo + timedelta(minutes=PAUSA_MINUTOS)).astimezone(LIMA_TZ).strftime("%H:%M")
+            print(f"Ya respondiste {LIMITE_BLOQUE} seguidas. Descansa media hora: todo quedó guardado. Puedes seguir desde las {reanudacion}.")
+            return 0
 
         if args.adjudicar:
             print(f"\nAdjudicación {cur_idx}/{total_items} (etiquetados: {len(labels)})")
@@ -964,7 +1065,7 @@ def main(argv: list[str] | None = None) -> int:
             append_label(l_path, {
                 "item_id": last_id,
                 "anulada": True,
-                "ts": datetime.now(LIMA_TZ).isoformat(),
+                "ts": ahora().isoformat(),
             })
             print(f"Etiqueta de {last_id} anulada.")
             continue
@@ -985,13 +1086,8 @@ def main(argv: list[str] | None = None) -> int:
 
         res["item_id"] = cur_item["item_id"]
         append_label(l_path, res)
-        saved_in_session += 1
         if args.kind == "pares":
             print(f"\n{describe_pair_label(res)}\n")
-
-        if saved_in_session >= LIMITE_SESION:
-            print(f"\nLlevas {LIMITE_SESION} respuestas en esta sesión. Descansa un rato: todo quedó guardado. Para seguir, vuelve a escribir el mismo comando.")
-            return 0
 
     return 0
 
