@@ -67,5 +67,9 @@ referencia-piloto:
 referencia-rendimiento:
 	.venv/bin/python -m scripts.referencia.evaluar --rendimiento --dt $(DT)
 
+referencia-verificar:
+	.venv/bin/python -m scripts.referencia.evaluar --verificar
+
+
 
 

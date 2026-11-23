@@ -787,4 +787,24 @@ def test_pilot_report_never_measures_the_model(populated_fixtures):
         assert forbidden not in rep
 
 
+def test_verificar_no_escribe_ni_mide(populated_fixtures, capsys):
+    fixtures = populated_fixtures
+    out_dir = fixtures / "out_verif"
+    before_files = sorted(p.name for p in fixtures.iterdir())
+    rc = main(["--verificar", "--fixtures", str(fixtures), "--out", str(out_dir)])
+    assert rc == 0
+    after_files = sorted(p.name for p in fixtures.iterdir())
+    assert before_files == after_files
+    assert not out_dir.exists()
+    captured = capsys.readouterr().out
+    assert "sello: OK" in captured
+    assert "ids desconocidos: 0" in captured
+    assert "zonas:" in captured
+    assert "pares pendientes" in captured
+    assert "nombres etiquetados" in captured
+    for forbidden in ("A1", "A2", "AUC", "precisión", "precision"):
+        assert forbidden not in captured
+
+
+
 

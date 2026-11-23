@@ -1428,6 +1428,12 @@ def pilot_report(fixtures: Path, ronda: int = 3) -> dict[str, Any]:
         res["forzado_por_campo"] = dict(forzado_por_campo)
     return res
 
+def _fmt_ci(ci: list[float] | tuple[float, float]) -> str:
+    if not ci or len(ci) < 2:
+        return "[0.0%, 100.0%]"
+    return f"[{ci[0] * 100:.1f}%, {ci[1] * 100:.1f}%]"
+
+
 def write_report(metrics: dict[str, Any], out_dir: Path) -> Path:
     out_dir.mkdir(parents=True, exist_ok=True)
     today = datetime.now(LIMA_TZ).strftime("%Y-%m-%d")
@@ -1438,10 +1444,165 @@ def write_report(metrics: dict[str, Any], out_dir: Path) -> Path:
     with out_json.open("w", encoding="utf-8") as f:
         json.dump(metrics, f, indent=2, sort_keys=True)
 
+    a1 = metrics.get("A1", {})
+    a2 = metrics.get("A2", {})
+    f1 = metrics.get("F1", {})
+    fc = metrics.get("falsos_conflictos", {})
+    rb = metrics.get("recall_blocking", {})
+    cv = metrics.get("cobertura_vetos", {})
+    ra = metrics.get("regla_ausencia", {})
+    aucs = metrics.get("ordenadores_auc", {})
+    fs_info = metrics.get("fellegi_sunter", {})
+    cons = metrics.get("consistencia", {})
+
+    lines: list[str] = [
+        f"# Métricas de Referencia — División: `{div}`",
+        "",
+        f"- **Fecha:** {today}",
+        f"- **Línea base:** `{metrics.get('baseline', BASELINE_VERSION)}`",
+        "",
+        "## Resumen de Criterios",
+        "",
+        "| Criterio | Subcriterio | Casos / Efectivo | Errores | Estimación | Wilson 95% | Dictamen |",
+        "|---|---|---:|---:|---:|---|---|\n",
+    ]
+
+    # A1
+    a1_err = a1.get("pares_non_match_aprobados", sum((a1.get("errores_por_atributo") or {}).values()))
+    lines.append(f"| **A1** | Cero NON_MATCH en N1/N2 | — | {a1_err} | — | — | **{a1.get('dictamen', 'N/A')}** |")
+
+    # A2 por nivel
+    for lvl in ("N1", "N2"):
+        info = (a2.get("niveles") or {}).get(lvl, {})
+        est = info.get("estricta", {})
+        pond = est.get("ponderada", {})
+        sp = est.get("sin_pesos", {})
+        n_ev = info.get("n_evaluados", sp.get("n", 0))
+        n_eff = info.get("n_efectivo", pond.get("n_efectivo", 0.0))
+        err_sp = sp.get("errores", 0)
+        p_w = info.get("p_ponderada", pond.get("p", 0.0))
+        ci_w = _fmt_ci(pond.get("wilson_95", [0.0, 1.0]))
+        verd = info.get("veredicto", "N/A")
+        lines.append(f"| **A2** | Nivel `{lvl}` (ponderada estricta) | {n_ev} / {n_eff:.1f} | {err_sp} | {p_w * 100:.2f}% | {ci_w} | **{verd}** |")
+
+    # B1 por atributo
+    f1_attrs = f1.get("por_atributo") or {}
+    for attr_k in ("marca", "unidades", "contenido_total", "unidad_medida", "presentacion"):
+        ainfo = f1_attrs.get(attr_k, {})
+        if "acierto" in ainfo:
+            n_a = ainfo.get("n", 0)
+            err_a = ainfo.get("errores", 0)
+            p_a = ainfo["acierto"].get("p", 0.0)
+            ci_a = _fmt_ci(ainfo["acierto"].get("wilson_95", [0.0, 1.0]))
+            verd_a = ainfo.get("veredicto", "N/A")
+            lines.append(f"| **B1** | F1 `{attr_k}` | {n_a} | {err_a} | {p_a * 100:.2f}% | {ci_a} | **{verd_a}** |")
+        else:
+            lines.append(f"| **B1** | F1 `{attr_k}` | 0 | — | {ainfo.get('estado', 'no medido')} | — | **{ainfo.get('veredicto', 'EVIDENCIA INSUFICIENTE')}** |")
+
+    # B2 falsos conflictos
+    if fc:
+        n_m = fc.get("n_match", 0)
+        k_fc = fc.get("con_algun_conflicto", 0)
+        p_fc = (fc.get("sin_pesos") or {}).get("p", 0.0)
+        ci_fc = _fmt_ci((fc.get("sin_pesos") or {}).get("wilson_95", [0.0, 1.0]))
+        lines.append(f"| **B2** | Falsos conflictos en MATCH | {n_m} | {k_fc} | {p_fc * 100:.2f}% | {ci_fc} | **{fc.get('veredicto', 'N/A')}** |")
+
+    # B3 recall blocking
+    if rb:
+        n_rb = rb.get("n_match_z1_z2", 0)
+        k_rb = rb.get("en_blocking", 0)
+        p_rb = (rb.get("ponderada") or {}).get("p", 0.0)
+        ci_rb = _fmt_ci((rb.get("ponderada") or {}).get("wilson_95", [0.0, 1.0]))
+        lines.append(f"| **B3** | Recall del blocking (Z1/Z2 ponderado) | {n_rb} | {n_rb - k_rb} | {p_rb * 100:.2f}% | {ci_rb} | **{rb.get('veredicto', 'N/A')}** |")
+
+    lines.extend([
+        "",
+        "## Precisión por Nivel Automático (A2)",
+        "",
+        "| Nivel | Variante | Modo | Casos / n_eff | Aciertos | Errores | Precisión | Wilson 95% |",
+        "|---|---|---|---:|---:|---:|---:|---|",
+    ])
+    for lvl in ("N1", "N2"):
+        info = (a2.get("niveles") or {}).get(lvl, {})
+        for var_k, var_label in (("estricta", "Estricta (UNC=error)"), ("sin_uncertain", "Sin UNCERTAIN")):
+            vblock = info.get(var_k) or {}
+            sp = vblock.get("sin_pesos") or {}
+            pw = vblock.get("ponderada") or {}
+            if sp:
+                lines.append(
+                    f"| `{lvl}` | {var_label} | Sin pesos | {sp.get('n', 0)} | {sp.get('aciertos', 0)} | {sp.get('errores', 0)} | {sp.get('p', 0.0) * 100:.2f}% | {_fmt_ci(sp.get('wilson_95', [0.0, 1.0]))} |"
+                )
+            if pw:
+                lines.append(
+                    f"| `{lvl}` | {var_label} | Ponderada | {pw.get('n_efectivo', 0.0):.1f} | — | — | {pw.get('p', 0.0) * 100:.2f}% | {_fmt_ci(pw.get('wilson_95', [0.0, 1.0]))} |"
+                )
+
+    if f1_attrs:
+        lines.extend([
+            "",
+            "## Extracción de Nombres (F1 / B1)",
+            "",
+            "| Atributo | Casos | Aciertos | Errores | Acierto (Wilson 95%) | Cobertura | Afirmado Incorrecto | Dictamen |",
+            "|---|---:|---:|---:|---|---:|---:|---|",
+        ])
+        for attr_k in ("marca", "unidades", "contenido_total", "unidad_medida"):
+            ainfo = f1_attrs.get(attr_k) or {}
+            if "acierto" in ainfo:
+                ac = ainfo["acierto"]
+                cob = ainfo.get("cobertura") or {}
+                inc = ainfo.get("afirmado_incorrecto") or {}
+                lines.append(
+                    f"| `{attr_k}` | {ainfo.get('n', 0)} | {ainfo.get('aciertos', 0)} | {ainfo.get('errores', 0)} | {ac.get('p', 0.0) * 100:.2f}% {_fmt_ci(ac.get('wilson_95', []))} | {cob.get('p', 0.0) * 100:.1f}% | {inc.get('p', 0.0) * 100:.2f}% | **{ainfo.get('veredicto', 'N/A')}** |"
+                )
+
+    if fc and fc.get("por_candado"):
+        lines.extend([
+            "",
+            "## Falsos Conflictos en Pares MATCH (B2) y Cobertura de Vetos",
+            "",
+            "| Candado | MATCH Totales | En Conflicto (`c`) | Fracción | Wilson 95% |",
+            "|---|---:|---:|---:|---|",
+        ])
+        for g_k, g_info in (fc.get("por_candado") or {}).items():
+            lines.append(
+                f"| `{g_k}` | {g_info.get('n_match', 0)} | {g_info.get('en_conflicto', 0)} | {g_info.get('p', 0.0) * 100:.2f}% | {_fmt_ci(g_info.get('wilson_95', []))} |"
+            )
+
+    if cv:
+        lines.extend([
+            "",
+            "| Atributo NON_MATCH | Candado | Casos NON_MATCH | Vetados (`c`) | Cobertura | Wilson 95% |",
+            "|---|---|---:|---:|---:|---|",
+        ])
+        for attr_k, cinfo in cv.items():
+            lines.append(
+                f"| `{attr_k}` | `{cinfo.get('candado')}` | {cinfo.get('n_non_match', 0)} | {cinfo.get('detectados_en_c', 0)} | {cinfo.get('p', 0.0) * 100:.2f}% | {_fmt_ci(cinfo.get('wilson_95', []))} |"
+            )
+
+    if aucs or fs_info or ra or cons:
+        lines.extend([
+            "",
+            "## Ordenadores (AUC en Z3–Z6), Fellegi-Sunter y Consistencia",
+            "",
+            f"- **AUC Z3–Z6** (MATCH={aucs.get('n_match_z3_z6', 0)}, NON_MATCH={aucs.get('n_non_match_z3_z6', 0)}): "
+            f"`tfidf`={aucs.get('tfidf', 0.0):.4f} · `jw`={aucs.get('jw', 0.0):.4f} · `jac`={aucs.get('jac', 0.0):.4f} · `fs`={aucs.get('fs', 0.0):.4f}",
+            f"- **Umbral Fellegi-Sunter (calibración):** `{fs_info.get('umbral_calibracion', 'sin umbral')}`",
+            f"- **Regla de la ausencia (algún candado `u`):** total={ra.get('total_con_algun_u', 0)} → {ra.get('distribucion', {})}",
+            f"- **Consistencia a ciegas (primera pasada pares):** repeticiones={cons.get('n_repeticiones', 0)} · kappa={cons.get('kappa', 0.0):.4f}",
+        ])
+
+    lines.extend([
+        "",
+        "## JSON Completo",
+        "",
+        "```json",
+        json.dumps(metrics, indent=2, sort_keys=True),
+        "```",
+        "",
+    ])
+
     with out_md.open("w", encoding="utf-8") as f:
-        f.write(f"# Métricas de Referencia - División: {div}\n\n")
-        f.write(f"Fecha: {today}\n\n")
-        f.write("```json\n" + json.dumps(metrics, indent=2) + "\n```\n")
+        f.write("\n".join(lines))
 
     return out_md
 
@@ -1502,6 +1663,7 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--piloto", action="store_true", help="Generar informe piloto")
     parser.add_argument("--ronda", type=int, choices=[1, 2, 3], default=3, help="Ronda del piloto (1, 2 o 3)")
     parser.add_argument("--rendimiento", action="store_true", help="Medir rendimiento de extracción y universo")
+    parser.add_argument("--verificar", action="store_true", help="Ejecutar comprobaciones previas sin calcular métricas")
     parser.add_argument("--dt", default="2026-11-15", help="Fecha para rendimiento")
     parser.add_argument("--fixtures", default="tests/fixtures/matching", help="Ruta a fixtures")
     parser.add_argument("--out", default="docs/referencia", help="Ruta de salida para reportes")
@@ -1510,6 +1672,10 @@ def main(argv: list[str] | None = None) -> int:
 
     fixtures_dir = Path(args.fixtures)
     out_dir = Path(args.out)
+
+    if args.verificar:
+        verificar(fixtures_dir)
+        return 0
 
     if args.rendimiento:
         run_rendimiento(Path("."), args.dt)
