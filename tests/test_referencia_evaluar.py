@@ -492,3 +492,299 @@ def test_veto_usa_candados_recalculados(populated_fixtures):
     assert decide_v0(merged) == "veto"
 
 
+def test_uncertain_counts_as_error_in_strict_precision(populated_fixtures):
+    fixtures = populated_fixtures
+    p_train = [json.loads(line) for line in (fixtures / "pares_entrenamiento.jsonl").read_text().splitlines() if line.strip()]
+    z1_pairs = [p for p in p_train if p["zona"] == "Z1" and not p.get("rep_of") and not any(q.get("rep_of") == p["item_id"] for q in p_train)]
+    target_unc = z1_pairs[0]["item_id"]
+
+    with (fixtures / "etiquetas_pares.jsonl").open("w", encoding="utf-8") as f:
+        for p in p_train:
+            etq = "UNCERTAIN" if p["item_id"] == target_unc else "MATCH"
+            f.write(json.dumps({"item_id": p["item_id"], "etiqueta": etq, "atributos": ["contenido"] if etq == "UNCERTAIN" else [], "ts": "2026-11-18T10:00:00-05:00"}) + "\n")
+
+    res = evaluate(fixtures, "entrenamiento")
+    n1 = res["A2"]["niveles"]["N1"]
+    assert n1["estricta"]["sin_pesos"]["p"] < 1.0
+    assert n1["sin_uncertain"]["sin_pesos"]["p"] == 1.0
+    assert res["A1"]["uncertain_aprobados"]["total"] == 1
+
+
+def test_precision_sin_uncertain_y_sin_pesos(populated_fixtures):
+    fixtures = populated_fixtures
+    p_train = [json.loads(line) for line in (fixtures / "pares_entrenamiento.jsonl").read_text().splitlines() if line.strip()]
+    with (fixtures / "etiquetas_pares.jsonl").open("w", encoding="utf-8") as f:
+        for p in p_train:
+            f.write(json.dumps({"item_id": p["item_id"], "etiqueta": "MATCH", "atributos": [], "ts": "2026-11-18T10:00:00-05:00"}) + "\n")
+
+    res = evaluate(fixtures, "entrenamiento")
+    for lvl in ("N1", "N2"):
+        info = res["A2"]["niveles"][lvl]
+        assert "estricta" in info and "sin_uncertain" in info
+        assert "sin_pesos" in info["estricta"] and "ponderada" in info["estricta"]
+        assert "por_pareja" in info and "por_categoria" in info
+
+
+def test_a1_flags_any_auto_approved_non_match(populated_fixtures):
+    fixtures = populated_fixtures
+    p_train = [json.loads(line) for line in (fixtures / "pares_entrenamiento.jsonl").read_text().splitlines() if line.strip()]
+    z1_pairs = [p for p in p_train if p["zona"] == "Z1" and not p.get("rep_of") and not any(q.get("rep_of") == p["item_id"] for q in p_train)]
+    target_nm = z1_pairs[0]["item_id"]
+
+    with (fixtures / "etiquetas_pares.jsonl").open("w", encoding="utf-8") as f:
+        for p in p_train:
+            etq = "NON_MATCH" if p["item_id"] == target_nm else "MATCH"
+            f.write(json.dumps({"item_id": p["item_id"], "etiqueta": etq, "atributos": ["variante"] if etq == "NON_MATCH" else [], "ts": "2026-11-18T10:00:00-05:00"}) + "\n")
+
+    res = evaluate(fixtures, "entrenamiento")
+    assert res["A1"]["dictamen"] == "NO CUMPLE"
+    assert res["A1"]["errores_por_atributo"]["variante"] == 1
+
+
+def test_falsos_conflictos_y_cobertura_de_vetos(populated_fixtures):
+    fixtures = populated_fixtures
+    p_train = [json.loads(line) for line in (fixtures / "pares_entrenamiento.jsonl").read_text().splitlines() if line.strip()]
+    with (fixtures / "etiquetas_pares.jsonl").open("w", encoding="utf-8") as f:
+        for i, p in enumerate(p_train):
+            if i == 0:
+                f.write(json.dumps({"item_id": p["item_id"], "etiqueta": "NON_MATCH", "atributos": ["contenido"], "ts": "2026-11-18T10:00:00-05:00"}) + "\n")
+            else:
+                f.write(json.dumps({"item_id": p["item_id"], "etiqueta": "MATCH", "atributos": [], "ts": "2026-11-18T10:00:00-05:00"}) + "\n")
+
+    res = evaluate(fixtures, "entrenamiento")
+    assert "falsos_conflictos" in res
+    assert "por_candado" in res["falsos_conflictos"]
+    assert "cobertura_vetos" in res
+    assert "contenido" in res["cobertura_vetos"]
+    assert "regla_ausencia" in res
+    assert "recall_blocking" in res
+    assert "ordenadores_auc" in res
+    assert "fellegi_sunter" in res
+    assert "distribucion_etiquetas" in res
+
+
+def test_fs_uses_only_training(populated_fixtures):
+    fixtures = populated_fixtures
+    p_train = [json.loads(line) for line in (fixtures / "pares_entrenamiento.jsonl").read_text().splitlines() if line.strip()]
+    p_cal = [json.loads(line) for line in (fixtures / "pares_calibracion.jsonl").read_text().splitlines() if line.strip()]
+
+    with (fixtures / "etiquetas_pares.jsonl").open("w", encoding="utf-8") as f:
+        for i, p in enumerate(p_train):
+            etq = "MATCH" if i % 2 == 0 else "NON_MATCH"
+            f.write(json.dumps({"item_id": p["item_id"], "etiqueta": etq, "atributos": [], "ts": "2026-11-18T10:00:00-05:00"}) + "\n")
+        for p in p_cal:
+            f.write(json.dumps({"item_id": p["item_id"], "etiqueta": "MATCH", "atributos": [], "ts": "2026-11-18T10:00:00-05:00"}) + "\n")
+
+    res1 = evaluate(fixtures, "entrenamiento")
+    w1 = res1["fellegi_sunter"]["pesos"]
+    assert "tfidf_bin" in w1
+
+    # Cambiar todas las etiquetas de calibración a NON_MATCH no cambia los pesos de fit_fs
+    with (fixtures / "etiquetas_pares.jsonl").open("w", encoding="utf-8") as f:
+        for i, p in enumerate(p_train):
+            etq = "MATCH" if i % 2 == 0 else "NON_MATCH"
+            f.write(json.dumps({"item_id": p["item_id"], "etiqueta": etq, "atributos": [], "ts": "2026-11-18T10:00:00-05:00"}) + "\n")
+        for p in p_cal:
+            f.write(json.dumps({"item_id": p["item_id"], "etiqueta": "NON_MATCH", "atributos": ["variante"], "ts": "2026-11-18T10:00:00-05:00"}) + "\n")
+
+    res2 = evaluate(fixtures, "entrenamiento")
+    w2 = res2["fellegi_sunter"]["pesos"]
+    assert w1 == w2
+
+
+def test_fs_umbral_o_sin_umbral(populated_fixtures):
+    fixtures = populated_fixtures
+    p_train = [json.loads(line) for line in (fixtures / "pares_entrenamiento.jsonl").read_text().splitlines() if line.strip()]
+    with (fixtures / "etiquetas_pares.jsonl").open("w", encoding="utf-8") as f:
+        for p in p_train:
+            f.write(json.dumps({"item_id": p["item_id"], "etiqueta": "MATCH", "atributos": [], "ts": "2026-11-18T10:00:00-05:00"}) + "\n")
+
+    res = evaluate(fixtures, "entrenamiento")
+    assert res["fellegi_sunter"]["umbral_calibracion"] == "sin umbral" or isinstance(res["fellegi_sunter"]["umbral_calibracion"], float)
+
+
+def test_f1_contenido_cada_o_total(populated_fixtures):
+    from scripts.referencia.evaluar import evaluar_f1
+    items = [
+        {
+            "item_id": "N_CADA",
+            "tienda": "plazavea",
+            "producto": {
+                "retailer": "plazavea",
+                "sku_id": "s1",
+                "mkt": False,
+                "raw_name": "Agua sin Gas SAN LUIS Botella 750ml Paquete 6un",
+                "brand": "SAN LUIS",
+                "departamento": "Bebidas",
+                "category_path": "/Bebidas",
+                "product_url": "http://x",
+                "gtin": None,
+                "gtin_interno": False,
+                "measurement_unit": "un",
+            },
+        },
+        {
+            "item_id": "N_TOTAL",
+            "tienda": "tottus",
+            "producto": {
+                "retailer": "tottus",
+                "sku_id": "s2",
+                "mkt": False,
+                "raw_name": "Te Negro HERBI Pack 100 Und 120 g",
+                "brand": "HERBI",
+                "departamento": "Abarrotes",
+                "category_path": "/Abarrotes",
+                "product_url": "http://y",
+                "gtin": None,
+                "gtin_interno": False,
+                "measurement_unit": "un",
+            },
+        },
+    ]
+    labels = {
+        "N_CADA": {
+            "item_id": "N_CADA",
+            "combo": False,
+            "al_peso": False,
+            "unidades": 6,
+            "contenido_valor": 750.0,
+            "contenido_unidad": "ml",
+            "contenido_es": "c",
+            "marca": "SAN LUIS",
+        },
+        "N_TOTAL": {
+            "item_id": "N_TOTAL",
+            "combo": False,
+            "al_peso": False,
+            "unidades": 100,
+            "contenido_valor": 120.0,
+            "contenido_unidad": "g",
+            "contenido_es": "t",
+            "marca": "HERBI",
+        },
+    }
+    f1 = evaluar_f1(items, labels)
+    # En N_CADA: etiqueta = 6 * 750 = 4500 ml; v0: c_qty=750, n_pack=6 -> 4500 ml (acierto)
+    # En N_TOTAL: etiqueta = 120 g (total); v0: c_qty=120, n_pack=100 -> 12000 g (desacuerdo en contenido_total, acierto en contenido_por_entrada si se compara c_qty, veamos)
+    assert f1["por_atributo"]["marca"]["aciertos"] == 2
+    assert f1["por_atributo"]["unidades"]["aciertos"] == 2
+    assert f1["por_atributo"]["unidad_medida"]["aciertos"] == 2
+    assert f1["por_atributo"]["contenido_total"]["aciertos"] == 1
+
+
+def test_f1_combo_y_al_peso_excluidos():
+    from scripts.referencia.evaluar import evaluar_f1
+    items = [
+        {
+            "item_id": "N_COMBO",
+            "tienda": "plazavea",
+            "producto": {
+                "retailer": "plazavea",
+                "sku_id": "sc",
+                "mkt": False,
+                "raw_name": "Pack Shampoo + Acondicionador PANTENE 400ml",
+                "brand": "PANTENE",
+                "departamento": "Higiene",
+                "category_path": "/Higiene",
+                "product_url": "http://x",
+                "gtin": None,
+                "gtin_interno": False,
+                "measurement_unit": "un",
+            },
+        },
+        {
+            "item_id": "N_PESO",
+            "tienda": "metro",
+            "producto": {
+                "retailer": "metro",
+                "sku_id": "sp",
+                "mkt": False,
+                "raw_name": "Corazon de Pollo x kg",
+                "brand": None,
+                "departamento": "Carnes",
+                "category_path": "/Carnes",
+                "product_url": "http://y",
+                "gtin": None,
+                "gtin_interno": False,
+                "measurement_unit": "kg",
+            },
+        },
+    ]
+    labels = {
+        "N_COMBO": {
+            "item_id": "N_COMBO",
+            "combo": True,
+            "al_peso": None,
+            "unidades": None,
+            "contenido_valor": None,
+            "contenido_unidad": None,
+            "contenido_es": None,
+            "marca": "PANTENE",
+        },
+        "N_PESO": {
+            "item_id": "N_PESO",
+            "combo": False,
+            "al_peso": True,
+            "unidades": None,
+            "contenido_valor": None,
+            "contenido_unidad": None,
+            "contenido_es": None,
+            "marca": None,
+        },
+    }
+    f1 = evaluar_f1(items, labels)
+    assert f1["por_atributo"]["marca"]["n"] == 2
+    assert f1["por_atributo"]["unidades"]["n"] == 0
+    assert f1["por_atributo"]["contenido_total"]["n"] == 0
+    assert f1["distribucion_combo"]["true"] == 1
+    assert f1["distribucion_al_peso"]["true"] == 1
+
+
+def test_f1_desconocido_igual_desconocido_es_acierto():
+    from scripts.referencia.evaluar import evaluar_f1
+    items = [
+        {
+            "item_id": "N_DESC",
+            "tienda": "wong",
+            "producto": {
+                "retailer": "wong",
+                "sku_id": "sd",
+                "mkt": False,
+                "raw_name": "Escoba Clasica",
+                "brand": None,
+                "departamento": "Limpieza",
+                "category_path": "/Limpieza",
+                "product_url": "http://z",
+                "gtin": None,
+                "gtin_interno": False,
+                "measurement_unit": "un",
+            },
+        },
+    ]
+    labels = {
+        "N_DESC": {
+            "item_id": "N_DESC",
+            "combo": False,
+            "al_peso": False,
+            "unidades": 1,
+            "contenido_valor": None,
+            "contenido_unidad": None,
+            "contenido_es": None,
+            "marca": None,
+        },
+    }
+    f1 = evaluar_f1(items, labels)
+    assert f1["por_atributo"]["marca"]["aciertos"] == 1
+    assert f1["por_atributo"]["contenido_total"]["aciertos"] == 1
+    assert f1["por_atributo"]["unidad_medida"]["aciertos"] == 1
+    assert f1["por_atributo"]["presentacion"]["veredicto"] == "EVIDENCIA INSUFICIENTE"
+
+
+def test_pilot_report_never_measures_the_model(populated_fixtures):
+    fixtures = populated_fixtures
+    rep = pilot_report(fixtures, ronda=3)
+    for forbidden in ("precision", "recall", "auc", "dictamen", "A1", "A2", "F1"):
+        assert forbidden not in rep
+
+
+

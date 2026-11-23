@@ -58,32 +58,69 @@ def decide_v0(row: dict[str, Any]) -> str:
     return "no_match"
 
 
+def tfidf_bin(val: float | None) -> str:
+    v = float(val or 0.0)
+    if v < 0.4:
+        return "<0.4"
+    if v < 0.6:
+        return "0.4"
+    if v < 0.8:
+        return "0.6"
+    if v < 0.9:
+        return "0.8"
+    return "0.9"
+
+
+FS_ATTRS = ("g_marca", "g_contenido", "g_pack", "g_nucleo", "g_envase", "g_cabeza", "tfidf_bin")
+
+
 def fit_fs(rows: list[dict[str, Any]]) -> dict[str, dict[str, float]]:
-    """Estima pesos de Fellegi-Sunter solo con pares de entrenamiento sin UNCERTAIN."""
-    # Filtrar solo MATCH y NON_MATCH
+    """Estima pesos de Fellegi-Sunter solo con pares de entrenamiento sin UNCERTAIN.
+
+    Normaliza w_i = (1 / pi_i) a media 1 sobre los pares de entrenamiento.
+    """
     train_rows = [r for r in rows if r.get("etiqueta") in ("MATCH", "NON_MATCH")]
     if not train_rows:
         return {}
 
-    w_match_total = sum(1.0 / r["pi"] for r in train_rows if r["etiqueta"] == "MATCH")
-    w_non_match_total = sum(1.0 / r["pi"] for r in train_rows if r["etiqueta"] == "NON_MATCH")
+    raw_w = [1.0 / float(r.get("pi") or 1.0) for r in train_rows]
+    mean_w = (sum(raw_w) / len(raw_w)) if raw_w else 1.0
+    norm_factor = mean_w if mean_w > 0 else 1.0
 
-    attrs = ["g_marca", "g_contenido", "g_pack", "g_nucleo", "g_envase", "g_cabeza"]
+    annotated: list[tuple[dict[str, Any], float]] = []
+    for r, rw in zip(train_rows, raw_w):
+        rc = dict(r)
+        if "tfidf_bin" not in rc:
+            rc["tfidf_bin"] = tfidf_bin(rc.get("tfidf"))
+        annotated.append((rc, rw / norm_factor))
+
+    w_match_total = sum(w for rc, w in annotated if rc["etiqueta"] == "MATCH")
+    w_non_match_total = sum(w for rc, w in annotated if rc["etiqueta"] == "NON_MATCH")
 
     weights: dict[str, dict[str, float]] = {}
 
-    for attr in attrs:
-        levels = set(r.get(attr) for r in train_rows if r.get(attr) is not None)
+    for attr in FS_ATTRS:
+        levels = sorted(set(str(rc.get(attr)) for rc, _ in annotated if rc.get(attr) is not None))
         L = len(levels) or 1
         weights[attr] = {}
         for lvl in levels:
-            w_m_l = sum(1.0 / r["pi"] for r in train_rows if r["etiqueta"] == "MATCH" and r.get(attr) == lvl)
-            w_u_l = sum(1.0 / r["pi"] for r in train_rows if r["etiqueta"] == "NON_MATCH" and r.get(attr) == lvl)
+            w_m_l = sum(w for rc, w in annotated if rc["etiqueta"] == "MATCH" and str(rc.get(attr)) == lvl)
+            w_u_l = sum(w for rc, w in annotated if rc["etiqueta"] == "NON_MATCH" and str(rc.get(attr)) == lvl)
             m_l = (w_m_l + 0.5) / (w_match_total + 0.5 * L) if w_match_total > 0 else 0.5
             u_l = (w_u_l + 0.5) / (w_non_match_total + 0.5 * L) if w_non_match_total > 0 else 0.5
-            weights[attr][lvl] = math.log2(m_l / u_l)
+            weights[attr][lvl] = round(math.log2(m_l / u_l), 6)
 
     return weights
+
+
+def score_fs_row(row: dict[str, Any], weights: dict[str, dict[str, float]]) -> float:
+    total = 0.0
+    t_bin = row.get("tfidf_bin") or tfidf_bin(row.get("tfidf"))
+    for attr in FS_ATTRS:
+        val = t_bin if attr == "tfidf_bin" else row.get(attr)
+        if val is not None and attr in weights:
+            total += weights[attr].get(str(val), 0.0)
+    return round(total, 6)
 
 
 def verify_fixtures_integrity(fixtures: Path) -> None:
@@ -392,7 +429,7 @@ def _norm_content_total(rec: dict[str, Any]) -> tuple[float | None, str | None]:
     else:
         base_u, factor = FACT[u_clean]
     total = float(val) * factor
-    if rec.get("contenido_es") == "c" and rec.get("unidades") is not None:
+    if rec.get("contenido_es") in ("c", "cada", "unidad") and rec.get("unidades") is not None:
         total *= float(rec["unidades"])
     return round(total, 3), base_u
 
@@ -592,6 +629,272 @@ def compute_blind_consistency(fixtures: Path) -> dict[str, Any]:
     }
 
 
+def _precision_block(pairs_subset: list[dict[str, Any]], exclude_uncertain: bool = False) -> dict[str, Any]:
+    filtered = [
+        p for p in pairs_subset
+        if p.get("etiqueta") != "SIN_ETIQUETA"
+        and (not exclude_uncertain or p.get("etiqueta") != "UNCERTAIN")
+    ]
+    n = len(filtered)
+    hits = [p["etiqueta"] == "MATCH" for p in filtered]
+    k_ok_raw = sum(1 for h in hits if h)
+    errores_raw = n - k_ok_raw
+    p_raw = (k_ok_raw / n) if n > 0 else 0.0
+    lo_raw, hi_raw = wilson(k_ok_raw, n)
+
+    weights = [1.0 / float(p.get("pi") or 1.0) for p in filtered]
+    p_w, n_eff = weighted_proportion(hits, weights)
+    k_ok_eff = p_w * n_eff
+    lo_w, hi_w = wilson(k_ok_eff, n_eff)
+    verdict = precision_verdict(k_ok_eff, n_eff)
+
+    return {
+        "sin_pesos": {
+            "n": n,
+            "aciertos": k_ok_raw,
+            "errores": errores_raw,
+            "p": p_raw,
+            "wilson_95": [lo_raw, hi_raw],
+        },
+        "ponderada": {
+            "n_evaluados": n,
+            "n_efectivo": n_eff,
+            "p": p_w,
+            "wilson_95": [lo_w, hi_w],
+            "veredicto": verdict,
+        },
+    }
+
+
+def evaluar_f1(names: list[dict[str, Any]], labels_nombres: dict[str, dict[str, Any]]) -> dict[str, Any]:
+    """Evalúa F1 (extracción de nombres) con el registro de la guía 6."""
+    labeled_items = [n for n in names if n["item_id"] in labels_nombres]
+    if not labeled_items:
+        empty_attr = {
+            "n": 0,
+            "aciertos": 0,
+            "errores": 0,
+            "acierto": {"p": 0.0, "wilson_95": [0.0, 1.0]},
+            "cobertura": {"n_conocidos": 0, "afirmados": 0, "p": 0.0, "wilson_95": [0.0, 1.0]},
+            "afirmado_incorrecto": {"n": 0, "incorrectos": 0, "p": 0.0, "wilson_95": [0.0, 1.0]},
+            "umbral_b1": 0.98,
+            "veredicto": "EVIDENCIA INSUFICIENTE",
+        }
+        return {
+            "n_etiquetados": 0,
+            "n_total": len(names),
+            "por_atributo": {
+                "marca": dict(empty_attr, umbral_b1=0.98),
+                "unidades": dict(empty_attr, umbral_b1=0.97),
+                "contenido_total": dict(empty_attr, umbral_b1=0.98),
+                "unidad_medida": dict(empty_attr, umbral_b1=0.98),
+                "presentacion": {
+                    "estado": "no medido: la etiqueta no la pone el propietario",
+                    "umbral_b1": 0.95,
+                    "veredicto": "EVIDENCIA INSUFICIENTE",
+                },
+            },
+            "por_tienda": {},
+            "distribucion_combo": {"true": 0, "false": 0},
+            "distribucion_al_peso": {"true": 0, "false": 0, "null": 0},
+        }
+
+    schema_overrides = {
+        "item_id": pl.String,
+        "retailer": pl.String,
+        "sku_id": pl.String,
+        "mkt": pl.Boolean,
+        "departamento": pl.String,
+        "raw_name": pl.String,
+        "brand": pl.String,
+        "category_path": pl.String,
+        "gtin": pl.String,
+        "gtin_interno": pl.Boolean,
+        "measurement_unit": pl.String,
+        "product_url": pl.String,
+    }
+    prod_rows = []
+    for n in labeled_items:
+        pr = n.get("producto", {})
+        prod_rows.append({
+            "item_id": str(n["item_id"]),
+            "retailer": str(pr.get("retailer") or n.get("tienda") or ""),
+            "sku_id": str(pr.get("sku_id") or n["item_id"]),
+            "mkt": bool(pr.get("mkt", False)),
+            "departamento": pr.get("departamento"),
+            "raw_name": pr.get("raw_name") or "",
+            "brand": pr.get("brand"),
+            "category_path": pr.get("category_path"),
+            "gtin": pr.get("gtin"),
+            "gtin_interno": bool(pr.get("gtin_interno", False)),
+            "measurement_unit": pr.get("measurement_unit"),
+            "product_url": pr.get("product_url"),
+        })
+
+    df_extracted = extract_v0(pl.DataFrame(prod_rows, schema=schema_overrides).lazy()).collect()
+    ext_by_id = {row["item_id"]: row for row in df_extracted.to_dicts()}
+
+    dist_combo = {"true": 0, "false": 0}
+    dist_peso = {"true": 0, "false": 0, "null": 0}
+
+    # Evaluar cada ítem para cada atributo elegible
+    # Tuplas: (item_id, tienda, lbl_known: bool, v0_known: bool, is_equal: bool)
+    eval_records: dict[str, list[tuple[str, str, bool, bool, bool]]] = {
+        "marca": [],
+        "unidades": [],
+        "contenido_total": [],
+        "unidad_medida": [],
+    }
+
+    for n in labeled_items:
+        iid = n["item_id"]
+        tienda = str(n.get("tienda") or n.get("producto", {}).get("retailer") or "desconocida")
+        lbl = labels_nombres[iid]
+        ext = ext_by_id[iid]
+
+        is_combo = bool(lbl.get("combo") is True)
+        is_peso = bool(lbl.get("al_peso") is True)
+
+        if is_combo:
+            dist_combo["true"] += 1
+        else:
+            dist_combo["false"] += 1
+
+        if lbl.get("al_peso") is True:
+            dist_peso["true"] += 1
+        elif lbl.get("al_peso") is False:
+            dist_peso["false"] += 1
+        else:
+            dist_peso["null"] += 1
+
+        # 1. Marca: aplica a todos (incluidos combos y al peso)
+        lbl_brand = _norm_brand_key(lbl.get("marca"))
+        v0_brand = ext.get("brand_key") or None
+        if v0_brand == "":
+            v0_brand = None
+        eq_brand = (lbl_brand == v0_brand)
+        eval_records["marca"].append((iid, tienda, lbl_brand is not None, v0_brand is not None, eq_brand))
+
+        # Exclusiones: combos solo cuentan para marca; productos al peso solo para marca
+        if is_combo or is_peso:
+            continue
+
+        # 2. Unidades: n_pack si hay c_qty; si no, piezas o n_pack
+        lbl_unid = lbl.get("unidades")
+        if ext.get("c_qty") is not None:
+            v0_unid = ext.get("n_pack")
+        else:
+            v0_unid = ext.get("piezas") if ext.get("piezas") is not None else ext.get("n_pack")
+        # Nota: en v0 sin c_qty ni pack_stated ni cnt, piezas y n_pack son None, aunque en la tienda un producto suelto sin número explícito es 1 unidad cuando no tiene número.
+        # Pero evaluamos exactamente la regla de la tabla del plan: `n_pack` si hay `c_qty`; si no, `piezas` o `n_pack`.
+        eq_unid = (lbl_unid == v0_unid)
+        eval_records["unidades"].append((iid, tienda, lbl_unid is not None, v0_unid is not None, eq_unid))
+
+        # 3. Contenido total y 4. Unidad de medida
+        lbl_tot, lbl_unit = _norm_content_total(lbl)
+        v0_c_qty = ext.get("c_qty")
+        v0_n_pack = ext.get("n_pack")
+        v0_c_unit = ext.get("c_unit")
+        if v0_c_qty is not None:
+            mult_pack = float(v0_n_pack) if v0_n_pack is not None else 1.0
+            v0_tot = round(float(v0_c_qty) * mult_pack, 3)
+        else:
+            v0_tot = None
+
+        if lbl_tot is None and v0_tot is None:
+            eq_tot = True
+        elif lbl_tot is not None and v0_tot is not None:
+            eq_tot = abs(lbl_tot - v0_tot) <= 0.001 * max(abs(lbl_tot), abs(v0_tot), 1.0)
+        else:
+            eq_tot = False
+
+        eval_records["contenido_total"].append((iid, tienda, lbl_tot is not None, v0_tot is not None, eq_tot))
+
+        eq_unit = (lbl_unit == v0_c_unit)
+        eval_records["unidad_medida"].append((iid, tienda, lbl_unit is not None, v0_c_unit is not None, eq_unit))
+
+    thresholds = {
+        "marca": 0.98,
+        "unidades": 0.97,
+        "contenido_total": 0.98,
+        "unidad_medida": 0.98,
+    }
+
+    def summarize_records(recs: list[tuple[str, str, bool, bool, bool]], umbral: float) -> dict[str, Any]:
+        n = len(recs)
+        aciertos = sum(1 for _, _, _, _, eq in recs if eq)
+        errores = n - aciertos
+        p_ac = (aciertos / n) if n > 0 else 0.0
+        lo_ac, hi_ac = wilson(aciertos, n)
+
+        conocidos = [r for r in recs if r[2]]
+        n_con = len(conocidos)
+        afirmados_en_con = sum(1 for _, _, _, v0_k, _ in conocidos if v0_k)
+        p_cob = (afirmados_en_con / n_con) if n_con > 0 else 0.0
+        lo_cob, hi_cob = wilson(afirmados_en_con, n_con)
+
+        # afirmado incorrecto: la v0 afirma algo distinto de la etiqueta, o afirma algo cuando la etiqueta es desconocida
+        afirmados_incorrectos = sum(1 for _, _, _, v0_k, eq in recs if v0_k and not eq)
+        p_inc = (afirmados_incorrectos / n) if n > 0 else 0.0
+        lo_inc, hi_inc = wilson(afirmados_incorrectos, n)
+
+        if n == 0:
+            verdict = "EVIDENCIA INSUFICIENTE"
+        elif p_ac < umbral or p_inc > 0.01:
+            verdict = "NO CUMPLE"
+        elif lo_ac < umbral - 0.03:
+            verdict = "EVIDENCIA INSUFICIENTE"
+        else:
+            verdict = "CUMPLE"
+
+        return {
+            "n": n,
+            "aciertos": aciertos,
+            "errores": errores,
+            "acierto": {"p": p_ac, "wilson_95": [lo_ac, hi_ac]},
+            "cobertura": {
+                "n_conocidos": n_con,
+                "afirmados": afirmados_en_con,
+                "p": p_cob,
+                "wilson_95": [lo_cob, hi_cob],
+            },
+            "afirmado_incorrecto": {
+                "n": n,
+                "incorrectos": afirmados_incorrectos,
+                "p": p_inc,
+                "wilson_95": [lo_inc, hi_inc],
+            },
+            "umbral_b1": umbral,
+            "veredicto": verdict,
+        }
+
+    por_atributo: dict[str, Any] = {}
+    for attr, umbral in thresholds.items():
+        por_atributo[attr] = summarize_records(eval_records[attr], umbral)
+    por_atributo["presentacion"] = {
+        "estado": "no medido: la etiqueta no la pone el propietario",
+        "umbral_b1": 0.95,
+        "veredicto": "EVIDENCIA INSUFICIENTE",
+    }
+
+    tiendas = sorted({r[1] for recs in eval_records.values() for r in recs})
+    por_tienda: dict[str, Any] = {}
+    for t in tiendas:
+        por_tienda[t] = {}
+        for attr, umbral in thresholds.items():
+            t_recs = [r for r in eval_records[attr] if r[1] == t]
+            por_tienda[t][attr] = summarize_records(t_recs, umbral)
+
+    return {
+        "n_etiquetados": len(labeled_items),
+        "n_total": len(names),
+        "por_atributo": por_atributo,
+        "por_tienda": por_tienda,
+        "distribucion_combo": dist_combo,
+        "distribucion_al_peso": dist_peso,
+    }
+
+
 def evaluate(fixtures: Path, division: str) -> dict[str, Any]:
     """Evalúa la división dada."""
     verify_fixtures_integrity(fixtures)
@@ -606,6 +909,27 @@ def evaluate(fixtures: Path, division: str) -> dict[str, Any]:
     pairs_by_div, _ = _load_all_pairs_and_verify_zones(fixtures)
     pairs = pairs_by_div.get(division, [])
 
+    # Anotar etiquetas vigentes y decisión v0 en todas las divisiones (para FS en entrenamiento y umbral en calibración)
+    for div_key, div_pairs in pairs_by_div.items():
+        for p in div_pairs:
+            v = vigentes_pares.get(
+                p["item_id"],
+                {"etiqueta": None, "atributos": [], "fuente": "pendiente", "motivo_pendiente": "falta_respuesta"},
+            )
+            fuente = v.get("fuente", "pendiente")
+            if fuente == "pendiente" or v.get("etiqueta") is None:
+                p["etiqueta"] = "SIN_ETIQUETA"
+                p["atributos_error"] = []
+                p["fuente_etiqueta"] = "pendiente"
+                p["motivo_pendiente"] = v.get("motivo_pendiente") or "falta_respuesta"
+            else:
+                p["etiqueta"] = v["etiqueta"]
+                p["atributos_error"] = list(v.get("atributos") or [])
+                p["fuente_etiqueta"] = fuente
+                p["motivo_pendiente"] = None
+            p["decision_v0"] = decide_v0(p)
+            p["tfidf_bin"] = tfidf_bin(p.get("tfidf"))
+
     # Cargar nombres de la división
     names_file = fixtures / f"nombres_{division}.jsonl"
     names = []
@@ -619,20 +943,11 @@ def evaluate(fixtures: Path, division: str) -> dict[str, Any]:
     pendientes_count: dict[str, int] = {"falta_respuesta": 0, "desacuerdo": 0}
 
     for p in pairs:
-        v = vigentes_pares.get(p["item_id"], {"etiqueta": None, "atributos": [], "fuente": "pendiente", "motivo_pendiente": "falta_respuesta"})
-        fuente = v.get("fuente", "pendiente")
+        fuente = p["fuente_etiqueta"]
         fuentes_count[fuente] = fuentes_count.get(fuente, 0) + 1
-        if fuente == "pendiente" or v.get("etiqueta") is None:
-            mot = v.get("motivo_pendiente") or "falta_respuesta"
+        if fuente == "pendiente":
+            mot = p.get("motivo_pendiente") or "falta_respuesta"
             pendientes_count[mot] = pendientes_count.get(mot, 0) + 1
-            p["etiqueta"] = "SIN_ETIQUETA"
-            p["atributos_error"] = []
-            p["fuente_etiqueta"] = "pendiente"
-        else:
-            p["etiqueta"] = v["etiqueta"]
-            attrs = v.get("atributos") or []
-            p["atributos_error"] = list(attrs)
-            p["fuente_etiqueta"] = fuente
 
     # Si es test, verificar que no falte ninguna etiqueta ni haya pendientes
     if division == "test":
@@ -643,46 +958,68 @@ def evaluate(fixtures: Path, division: str) -> dict[str, Any]:
                 f"Error: Faltan etiquetas o hay pendientes en test. Pares pendientes: {len(missing_p)}, Nombres sin etiqueta: {len(missing_n)}"
             )
 
-    # Anotar decisión v0
-    for p in pairs:
-        p["decision_v0"] = decide_v0(p)
+    labeled_pairs = [p for p in pairs if p["etiqueta"] != "SIN_ETIQUETA"]
 
-    # 1. Métrica A1: pares NON_MATCH con decisión N1 o N2 (cuenta una vez por cada atributo)
-    a1_errors = defaultdict(list)
+    # 1. Métrica A1: pares NON_MATCH con decisión N1 o N2 (cuenta una vez por cada atributo) + UNCERTAIN aprobados aparte
+    a1_errors: dict[str, list[str]] = defaultdict(list)
     a1_total_pares = 0
-    for p in pairs:
-        if p["decision_v0"] in ("N1", "N2") and p.get("etiqueta") == "NON_MATCH":
-            a1_total_pares += 1
-            attrs = p.get("atributos_error") or []
-            if not attrs:
-                a1_errors["desconocido"].append(p["item_id"])
-            else:
-                for attr in attrs:
-                    a1_errors[attr].append(p["item_id"])
+    uncertain_aprobados_por_attr: dict[str, int] = defaultdict(int)
+    uncertain_aprobados_total = 0
+    for p in labeled_pairs:
+        if p["decision_v0"] in ("N1", "N2"):
+            if p.get("etiqueta") == "NON_MATCH":
+                a1_total_pares += 1
+                attrs = p.get("atributos_error") or []
+                if not attrs:
+                    a1_errors["desconocido"].append(p["item_id"])
+                else:
+                    for attr in attrs:
+                        a1_errors[attr].append(p["item_id"])
+            elif p.get("etiqueta") == "UNCERTAIN":
+                uncertain_aprobados_total += 1
+                attrs = p.get("atributos_error") or []
+                if not attrs:
+                    uncertain_aprobados_por_attr["desconocido"] += 1
+                else:
+                    for attr in attrs:
+                        uncertain_aprobados_por_attr[attr] += 1
 
     a1_dictamen = "CUMPLE" if a1_total_pares == 0 else "NO CUMPLE"
 
-    # 2. Métrica A2: Precisión de N1 y N2
-    # Estricta: solo MATCH es acierto
-    # No estricta: excluye UNCERTAIN
-    results_a2 = {}
+    # 2. Métrica A2: Precisión de N1 y N2 (estricta y sin UNCERTAIN; sin pesos y ponderada; por pareja y categoría)
+    results_a2: dict[str, Any] = {}
     for nivel, zona in (("N1", "Z1"), ("N2", "Z3")):
-        nivel_pairs = [p for p in pairs if p.get("zona") == zona and p.get("decision_v0") == nivel and p.get("etiqueta") != "SIN_ETIQUETA"]
-        hits_strict = [p["etiqueta"] == "MATCH" for p in nivel_pairs]
-        weights = [1.0 / p["pi"] for p in nivel_pairs]
+        nivel_pairs = [p for p in labeled_pairs if p.get("zona") == zona and p.get("decision_v0") == nivel]
+        estricta = _precision_block(nivel_pairs, exclude_uncertain=False)
+        sin_unc = _precision_block(nivel_pairs, exclude_uncertain=True)
 
-        p_strict, n_eff = weighted_proportion(hits_strict, weights)
-        k_ok = p_strict * n_eff
-        verdict = precision_verdict(k_ok, n_eff)
+        por_pareja: dict[str, Any] = {}
+        for par in sorted({str(p.get("pareja")) for p in nivel_pairs}):
+            sub = [p for p in nivel_pairs if str(p.get("pareja")) == par]
+            por_pareja[par] = {
+                "estricta": _precision_block(sub, exclude_uncertain=False),
+                "sin_uncertain": _precision_block(sub, exclude_uncertain=True),
+            }
+
+        por_categoria: dict[str, Any] = {}
+        for cat in sorted({str(p.get("categoria")) for p in nivel_pairs}):
+            sub = [p for p in nivel_pairs if str(p.get("categoria")) == cat]
+            por_categoria[cat] = {
+                "estricta": _precision_block(sub, exclude_uncertain=False),
+                "sin_uncertain": _precision_block(sub, exclude_uncertain=True),
+            }
 
         results_a2[nivel] = {
             "n_evaluados": len(nivel_pairs),
-            "p_ponderada": p_strict,
-            "n_efectivo": n_eff,
-            "veredicto": verdict,
+            "p_ponderada": estricta["ponderada"]["p"],
+            "n_efectivo": estricta["ponderada"]["n_efectivo"],
+            "veredicto": estricta["ponderada"]["veredicto"],
+            "estricta": estricta,
+            "sin_uncertain": sin_unc,
+            "por_pareja": por_pareja,
+            "por_categoria": por_categoria,
         }
 
-    # Dictamen general A2
     dictamen_a2 = "CUMPLE"
     for lvl in ("N1", "N2"):
         v = results_a2[lvl]["veredicto"]
@@ -692,21 +1029,242 @@ def evaluate(fixtures: Path, division: str) -> dict[str, Any]:
         if v == "EVIDENCIA INSUFICIENTE":
             dictamen_a2 = "EVIDENCIA INSUFICIENTE"
 
-    # 3. Consistencia a ciegas sobre todas las divisiones
+    # 3. Falsos conflictos (B2): de los pares MATCH, la fracción con algún candado en 'c', por candado
+    candados_criticos = ("g_marca", "g_contenido", "g_pack", "g_envase")
+    match_pairs = [p for p in labeled_pairs if p["etiqueta"] == "MATCH"]
+    n_match = len(match_pairs)
+    any_c_hits = [any(p.get(g) == "c" for g in candados_criticos) for p in match_pairs]
+    k_any_c = sum(1 for h in any_c_hits if h)
+    lo_fc, hi_fc = wilson(k_any_c, n_match)
+    w_match = [1.0 / float(p.get("pi") or 1.0) for p in match_pairs]
+    p_fc_w, neff_fc_w = weighted_proportion(any_c_hits, w_match)
+    lo_fc_w, hi_fc_w = wilson(p_fc_w * neff_fc_w, neff_fc_w)
+
+    fc_por_candado: dict[str, Any] = {}
+    for g in ("g_marca", "g_contenido", "g_pack", "g_envase", "g_cabeza"):
+        k_g = sum(1 for p in match_pairs if p.get(g) == "c")
+        lo_g, hi_g = wilson(k_g, n_match)
+        fc_por_candado[g] = {
+            "n_match": n_match,
+            "en_conflicto": k_g,
+            "p": (k_g / n_match) if n_match else 0.0,
+            "wilson_95": [lo_g, hi_g],
+        }
+
+    falsos_conflictos = {
+        "n_match": n_match,
+        "con_algun_conflicto": k_any_c,
+        "sin_pesos": {"p": (k_any_c / n_match) if n_match else 0.0, "wilson_95": [lo_fc, hi_fc]},
+        "ponderada": {"p": p_fc_w, "n_efectivo": neff_fc_w, "wilson_95": [lo_fc_w, hi_fc_w]},
+        "por_candado": fc_por_candado,
+        "umbral_b2": 0.03,
+        "veredicto": (
+            "EVIDENCIA INSUFICIENTE"
+            if n_match == 0
+            else ("CUMPLE" if (k_any_c / n_match) <= 0.03 else "NO CUMPLE")
+        ),
+    }
+
+    # 4. Cobertura de vetos: de los NON_MATCH por contenido, pack o presentacion, fracción con candado en 'c'
+    veto_map = {
+        "contenido": "g_contenido",
+        "pack": "g_pack",
+        "presentacion": "g_envase",
+    }
+    cobertura_vetos: dict[str, Any] = {}
+    for attr_name, g_col in veto_map.items():
+        nm_attr = [
+            p for p in labeled_pairs
+            if p["etiqueta"] == "NON_MATCH" and attr_name in (p.get("atributos_error") or [])
+        ]
+        n_nm = len(nm_attr)
+        k_veto = sum(1 for p in nm_attr if p.get(g_col) == "c")
+        lo_v, hi_v = wilson(k_veto, n_nm)
+        cobertura_vetos[attr_name] = {
+            "candado": g_col,
+            "n_non_match": n_nm,
+            "detectados_en_c": k_veto,
+            "p": (k_veto / n_nm) if n_nm else 0.0,
+            "wilson_95": [lo_v, hi_v],
+        }
+
+    # 5. Regla de la ausencia: de los pares con algún candado 'u', distribución de etiquetas
+    u_pairs = [p for p in labeled_pairs if any(p.get(g) == "u" for g in candados_criticos)]
+    u_dist = Counter(p["etiqueta"] for p in u_pairs)
+    u_por_candado: dict[str, dict[str, int]] = {}
+    for g in candados_criticos:
+        sub_u = [p for p in labeled_pairs if p.get(g) == "u"]
+        c_u = Counter(p["etiqueta"] for p in sub_u)
+        u_por_candado[g] = {
+            "total": len(sub_u),
+            "MATCH": c_u.get("MATCH", 0),
+            "NON_MATCH": c_u.get("NON_MATCH", 0),
+            "UNCERTAIN": c_u.get("UNCERTAIN", 0),
+        }
+    regla_ausencia = {
+        "total_con_algun_u": len(u_pairs),
+        "distribucion": {
+            "MATCH": u_dist.get("MATCH", 0),
+            "NON_MATCH": u_dist.get("NON_MATCH", 0),
+            "UNCERTAIN": u_dist.get("UNCERTAIN", 0),
+        },
+        "por_candado": u_por_candado,
+    }
+
+    # 6. Recall del blocking (B3): de los MATCH de Z1 y Z2, fracción ponderada con en_blocking
+    z12_match = [p for p in labeled_pairs if p.get("zona") in ("Z1", "Z2") and p["etiqueta"] == "MATCH"]
+    n_z12 = len(z12_match)
+    hits_blk = [bool(p.get("en_blocking")) for p in z12_match]
+    k_blk = sum(1 for h in hits_blk if h)
+    lo_blk, hi_blk = wilson(k_blk, n_z12)
+    w_z12 = [1.0 / float(p.get("pi") or 1.0) for p in z12_match]
+    p_blk_w, neff_blk = weighted_proportion(hits_blk, w_z12)
+    lo_blk_w, hi_blk_w = wilson(p_blk_w * neff_blk, neff_blk)
+    recall_blocking = {
+        "n_match_z1_z2": n_z12,
+        "en_blocking": k_blk,
+        "sin_pesos": {"p": (k_blk / n_z12) if n_z12 else 0.0, "wilson_95": [lo_blk, hi_blk]},
+        "ponderada": {"p": p_blk_w, "n_efectivo": neff_blk, "wilson_95": [lo_blk_w, hi_blk_w]},
+        "umbral_b3": 0.98,
+        "veredicto": (
+            "EVIDENCIA INSUFICIENTE"
+            if n_z12 == 0
+            else ("CUMPLE" if p_blk_w >= 0.98 else "NO CUMPLE")
+        ),
+    }
+
+    # 7. Fellegi-Sunter (pesos solo de entrenamiento; umbral en calibración)
+    train_labeled = [p for p in pairs_by_div.get("entrenamiento", []) if p.get("etiqueta") in ("MATCH", "NON_MATCH")]
+    fs_weights = fit_fs(train_labeled)
+
+    for div_pairs in pairs_by_div.values():
+        for p in div_pairs:
+            p["fs_score"] = score_fs_row(p, fs_weights)
+
+    # Umbral en calibración: menor peso t tal que entre los pares sin veto con peso >= t,
+    # el límite inferior de Wilson de la precisión estricta sea >= 0.97
+    cal_candidates = [
+        p for p in pairs_by_div.get("calibracion", [])
+        if p.get("etiqueta") != "SIN_ETIQUETA" and p.get("decision_v0") != "veto"
+    ]
+    thresholds_cand = sorted({float(p["fs_score"]) for p in cal_candidates})
+    chosen_threshold: float | str = "sin umbral"
+    for t in thresholds_cand:
+        above = [p for p in cal_candidates if float(p["fs_score"]) >= t]
+        if not above:
+            continue
+        k_ok_t = sum(1 for p in above if p["etiqueta"] == "MATCH")
+        lo_t, _ = wilson(k_ok_t, len(above))
+        if lo_t >= 0.97:
+            chosen_threshold = t
+            break
+
+    if isinstance(chosen_threshold, float):
+        div_above = [
+            p for p in labeled_pairs
+            if p.get("decision_v0") != "veto" and float(p["fs_score"]) >= chosen_threshold
+        ]
+        prec_en_umbral = _precision_block(div_above, exclude_uncertain=False)
+    else:
+        prec_en_umbral = None
+
+    fellegi_sunter = {
+        "n_entrenamiento_usados": len(train_labeled),
+        "pesos": fs_weights,
+        "umbral_calibracion": chosen_threshold,
+        "desempeno_en_umbral": prec_en_umbral,
+    }
+
+    # 8. Ordenadores: AUC de tfidf, jw, jac y puntaje FS en Z3 a Z6, MATCH contra NON_MATCH
+    z36_pos = [p for p in labeled_pairs if p.get("zona") in ("Z3", "Z4", "Z5", "Z6") and p["etiqueta"] == "MATCH"]
+    z36_neg = [p for p in labeled_pairs if p.get("zona") in ("Z3", "Z4", "Z5", "Z6") and p["etiqueta"] == "NON_MATCH"]
+    ordenadores_auc = {
+        "n_match_z3_z6": len(z36_pos),
+        "n_non_match_z3_z6": len(z36_neg),
+        "tfidf": auc([float(p.get("tfidf", 0.0)) for p in z36_pos], [float(p.get("tfidf", 0.0)) for p in z36_neg]),
+        "jw": auc([float(p.get("jw", 0.0)) for p in z36_pos], [float(p.get("jw", 0.0)) for p in z36_neg]),
+        "jac": auc([float(p.get("jac", 0.0)) for p in z36_pos], [float(p.get("jac", 0.0)) for p in z36_neg]),
+        "fs": auc([float(p.get("fs_score", 0.0)) for p in z36_pos], [float(p.get("fs_score", 0.0)) for p in z36_neg]),
+    }
+
+    # 9. Distribución de etiquetas por zona, pareja y categoría, con atributos de UNCERTAIN y NON_MATCH
+    def _dist_breakdown(group_key: str) -> dict[str, Any]:
+        groups = sorted({str(p.get(group_key)) for p in labeled_pairs})
+        out_g: dict[str, Any] = {}
+        for gval in groups:
+            sub = [p for p in labeled_pairs if str(p.get(group_key)) == gval]
+            c_etq = Counter(p["etiqueta"] for p in sub)
+            attr_nm: Counter[str] = Counter()
+            attr_unc: Counter[str] = Counter()
+            for p in sub:
+                if p["etiqueta"] == "NON_MATCH":
+                    for a in p.get("atributos_error") or ["desconocido"]:
+                        attr_nm[a] += 1
+                elif p["etiqueta"] == "UNCERTAIN":
+                    for a in p.get("atributos_error") or ["desconocido"]:
+                        attr_unc[a] += 1
+            out_g[gval] = {
+                "total": len(sub),
+                "MATCH": c_etq.get("MATCH", 0),
+                "NON_MATCH": c_etq.get("NON_MATCH", 0),
+                "UNCERTAIN": c_etq.get("UNCERTAIN", 0),
+                "atributos_non_match": dict(attr_nm),
+                "atributos_uncertain": dict(attr_unc),
+            }
+        return out_g
+
+    c_total = Counter(p["etiqueta"] for p in labeled_pairs)
+    unc_attrs_total: Counter[str] = Counter()
+    for p in labeled_pairs:
+        if p["etiqueta"] == "UNCERTAIN":
+            for a in p.get("atributos_error") or ["desconocido"]:
+                unc_attrs_total[a] += 1
+
+    distribucion_etiquetas = {
+        "total": {
+            "n": len(labeled_pairs),
+            "MATCH": c_total.get("MATCH", 0),
+            "NON_MATCH": c_total.get("NON_MATCH", 0),
+            "UNCERTAIN": c_total.get("UNCERTAIN", 0),
+            "atributos_uncertain": dict(unc_attrs_total),
+        },
+        "por_zona": _dist_breakdown("zona"),
+        "por_pareja": _dist_breakdown("pareja"),
+        "por_categoria": _dist_breakdown("categoria"),
+    }
+
+    # 10. F1 (nombres)
+    f1_metrics = evaluar_f1(names, labels_nombres)
+
+    # 11. Consistencia a ciegas sobre todas las divisiones
     consistencia = compute_blind_consistency(fixtures)
 
     return {
         "division": division,
+        "baseline": BASELINE_VERSION,
         "fuentes": fuentes_count,
         "pendientes": pendientes_count,
         "A1": {
             "dictamen": a1_dictamen,
+            "pares_non_match_aprobados": a1_total_pares,
             "errores_por_atributo": {k: len(v) for k, v in a1_errors.items()},
+            "uncertain_aprobados": {
+                "total": uncertain_aprobados_total,
+                "por_atributo": dict(uncertain_aprobados_por_attr),
+            },
         },
         "A2": {
             "dictamen": dictamen_a2,
             "niveles": results_a2,
         },
+        "F1": f1_metrics,
+        "falsos_conflictos": falsos_conflictos,
+        "cobertura_vetos": cobertura_vetos,
+        "regla_ausencia": regla_ausencia,
+        "recall_blocking": recall_blocking,
+        "ordenadores_auc": ordenadores_auc,
+        "fellegi_sunter": fellegi_sunter,
+        "distribucion_etiquetas": distribucion_etiquetas,
         "consistencia": consistencia,
     }
 
