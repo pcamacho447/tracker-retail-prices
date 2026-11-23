@@ -405,3 +405,90 @@ def test_registro_test_hashea_todas_las_fuentes(populated_fixtures):
     assert isinstance(rec["sha256_etiquetas"], dict)
     assert set(rec["sha256_etiquetas"].keys()) == expected_keys
 
+
+def test_rasgos_recalculados_dan_la_zona_guardada(populated_fixtures):
+    from scripts.referencia.evaluar import rasgos_de_pares
+    fixtures = populated_fixtures
+    items = []
+    for d in ("entrenamiento", "calibracion", "test"):
+        for line in (fixtures / f"pares_{d}.jsonl").read_text(encoding="utf-8").splitlines():
+            if line.strip():
+                items.append(json.loads(line))
+    rasgos = rasgos_de_pares(fixtures, items)
+    assert len(rasgos) == len(items)
+    for it in items:
+        r = rasgos[it["item_id"]]
+        assert r["zona"] == it["zona"]
+        for k in ("g_marca", "g_contenido", "g_pack", "g_nucleo", "g_envase", "g_cabeza", "tfidf", "jw", "jac", "comparte_codigo", "en_blocking"):
+            assert k in r
+
+
+def test_zone_recomputation_matches(populated_fixtures):
+    from scripts.referencia.muestreo import compute_file_sha256
+    fixtures = populated_fixtures
+    p_train_path = fixtures / "pares_entrenamiento.jsonl"
+    lines = [json.loads(line) for line in p_train_path.read_text(encoding="utf-8").splitlines() if line.strip()]
+    # Alterar raw_name y gtin para que un par Z1 deje de ser Z1
+    target = next(p for p in lines if p["zona"] == "Z1")
+    target["a"]["gtin"] = None
+    target["a"]["raw_name"] = "Producto completamente diferente 999ml"
+    with p_train_path.open("w", encoding="utf-8") as f:
+        for p in lines:
+            f.write(json.dumps(p) + "\n")
+    # Actualizar sello.json en tmp_path para pasar verify_fixtures_integrity
+    sello = json.loads((fixtures / "sello.json").read_text(encoding="utf-8"))
+    sello["archivos"]["pares_entrenamiento.jsonl"] = compute_file_sha256(p_train_path)
+    (fixtures / "sello.json").write_text(json.dumps(sello), encoding="utf-8")
+
+    with pytest.raises(SystemExit):
+        evaluate(fixtures, "entrenamiento")
+
+
+def test_veto_usa_candados_recalculados(populated_fixtures):
+    from scripts.referencia.evaluar import rasgos_de_pares
+    fixtures = populated_fixtures
+    # Crear par Z5 sintético con contenido en conflicto (1kg vs 500g) y sin código común
+    item_z5 = {
+        "item_id": "SYN_Z5",
+        "rep_of": None,
+        "orden": 0,
+        "division": "entrenamiento",
+        "zona": "Z5",
+        "pareja": "plazavea-cencosud",
+        "categoria": "alimentos",
+        "pi": 0.5,
+        "a": {
+            "retailer": "plazavea",
+            "sku_id": "syn_a",
+            "mkt": False,
+            "raw_name": "Arroz Extra Costeno Bolsa 1kg",
+            "brand": "Costeno",
+            "departamento": "Abarrotes",
+            "category_path": "/Abarrotes",
+            "product_url": "http://example.com/a",
+            "gtin": None,
+            "gtin_interno": False,
+            "measurement_unit": "un",
+        },
+        "b": {
+            "retailer": "metro",
+            "sku_id": "syn_b",
+            "mkt": False,
+            "raw_name": "Arroz Extra Costeno Bolsa 500g",
+            "brand": "Costeno",
+            "departamento": "Abarrotes",
+            "category_path": "/Abarrotes",
+            "product_url": "http://example.com/b",
+            "gtin": None,
+            "gtin_interno": False,
+            "measurement_unit": "un",
+        },
+    }
+    rasgos = rasgos_de_pares(fixtures, [item_z5])
+    r = rasgos["SYN_Z5"]
+    assert r["g_contenido"] == "c"
+    assert r["zona"] == "Z5"
+    merged = {**item_z5, **r}
+    assert decide_v0(merged) == "veto"
+
+

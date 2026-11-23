@@ -17,7 +17,7 @@ from typing import Any
 import duckdb
 import polars as pl
 
-from scripts.referencia.baseline_v0 import BASELINE_VERSION, load_day, extract_v0, FACT
+from scripts.referencia.baseline_v0 import BASELINE_VERSION, load_day, extract_v0, FACT, macro_categoria
 from scripts.referencia.consolidar import etiquetas_vigentes
 from scripts.referencia.estadistica import (
     wilson,
@@ -102,6 +102,256 @@ def verify_fixtures_integrity(fixtures: Path) -> None:
         actual_hash = compute_file_sha256(fp)
         if actual_hash != expected_hash:
             raise SystemExit(f"Error: Hash de {fn} no coincide con sello.json.")
+
+
+def rasgos_de_pares(fixtures: Path, items: list[dict[str, Any]]) -> dict[str, dict[str, Any]]:
+    """Recalcula desde el texto g_*, tfidf, jw, jac, comparte_codigo, en_blocking y zona."""
+    if not items:
+        return {}
+
+    idf_path = fixtures / "idf_v0.json"
+    idf: dict[str, float] = {}
+    if idf_path.exists():
+        idf = json.loads(idf_path.read_text(encoding="utf-8"))
+
+    # Recolectar SKU únicos por (retailer, sku_id)
+    sku_map: dict[tuple[str, str], dict[str, Any]] = {}
+    for it in items:
+        for side_key in ("a", "b"):
+            side = it[side_key]
+            key = (str(side["retailer"]), str(side["sku_id"]))
+            if key not in sku_map:
+                sku_map[key] = {
+                    "retailer": str(side["retailer"]),
+                    "sku_id": str(side["sku_id"]),
+                    "mkt": bool(side.get("mkt", False)),
+                    "departamento": side.get("departamento"),
+                    "raw_name": side.get("raw_name") or "",
+                    "brand": side.get("brand"),
+                    "category_path": side.get("category_path"),
+                    "gtin": side.get("gtin"),
+                    "gtin_interno": bool(side.get("gtin_interno", False)),
+                    "measurement_unit": side.get("measurement_unit"),
+                    "product_url": side.get("product_url"),
+                    "macro": macro_categoria(side.get("departamento")),
+                }
+
+    schema_overrides = {
+        "retailer": pl.String,
+        "sku_id": pl.String,
+        "mkt": pl.Boolean,
+        "departamento": pl.String,
+        "raw_name": pl.String,
+        "brand": pl.String,
+        "category_path": pl.String,
+        "gtin": pl.String,
+        "gtin_interno": pl.Boolean,
+        "measurement_unit": pl.String,
+        "product_url": pl.String,
+        "macro": pl.String,
+    }
+    df_skus = pl.DataFrame(list(sku_map.values()), schema=schema_overrides)
+    feats = extract_v0(df_skus.lazy()).collect()
+
+    con = duckdb.connect()
+    load_features(con, feats)
+
+    # Crear idf_tbl que score_pairs necesita
+    if idf:
+        df_idf = pl.DataFrame(
+            [{"gram": str(g), "w": float(w)} for g, w in idf.items()],
+            schema={"gram": pl.String, "w": pl.Float64},
+        )
+        con.register("idf_view", df_idf)
+        con.execute("create or replace table idf_tbl as select gram, w from idf_view")
+        con.unregister("idf_view")
+    else:
+        con.execute("create or replace table idf_tbl (gram varchar, w double)")
+
+    # Mapear (retailer, sku_id) -> id en tabla f
+    id_rows = con.sql("select retailer, sku_id, id from f").fetchall()
+    sku_to_fid: dict[tuple[str, str], int] = {(str(r), str(s)): int(fid) for r, s, fid in id_rows}
+
+    pair_rows = []
+    for it in items:
+        aid = sku_to_fid[(str(it["a"]["retailer"]), str(it["a"]["sku_id"]))]
+        bid = sku_to_fid[(str(it["b"]["retailer"]), str(it["b"]["sku_id"]))]
+        pair_rows.append({"a_id": aid, "b_id": bid})
+
+    df_pairs = pl.DataFrame(pair_rows, schema={"a_id": pl.Int64, "b_id": pl.Int64}).unique()
+    con.register("pairs_view", df_pairs)
+    con.execute("create or replace table eval_pairs as select a_id, b_id from pairs_view")
+    con.unregister("pairs_view")
+
+    score_pairs(con, "eval_pairs", idf)
+
+    cols = [
+        "a_id",
+        "b_id",
+        "g_marca",
+        "g_contenido",
+        "g_pack",
+        "g_nucleo",
+        "g_envase",
+        "g_cabeza",
+        "tfidf",
+        "jw",
+        "jac",
+        "comparte_codigo",
+        "en_blocking",
+        "zona",
+    ]
+    scored_rows = con.sql(f"select {', '.join(cols)} from eval_pairs_s").fetchall()
+    scored_by_ab: dict[tuple[int, int], dict[str, Any]] = {}
+    for row in scored_rows:
+        ab = (int(row[0]), int(row[1]))
+        scored_by_ab[ab] = {
+            "g_marca": row[2],
+            "g_contenido": row[3],
+            "g_pack": row[4],
+            "g_nucleo": row[5],
+            "g_envase": row[6],
+            "g_cabeza": row[7],
+            "tfidf": float(row[8]),
+            "jw": float(row[9]),
+            "jac": float(row[10]),
+            "comparte_codigo": bool(row[11]),
+            "en_blocking": bool(row[12]),
+            "zona": row[13],
+        }
+
+    out: dict[str, dict[str, Any]] = {}
+    for it in items:
+        aid = sku_to_fid[(str(it["a"]["retailer"]), str(it["a"]["sku_id"]))]
+        bid = sku_to_fid[(str(it["b"]["retailer"]), str(it["b"]["sku_id"]))]
+        out[it["item_id"]] = dict(scored_by_ab[(aid, bid)])
+    return out
+
+
+def _load_all_pairs_and_verify_zones(fixtures: Path) -> tuple[dict[str, list[dict[str, Any]]], dict[str, dict[str, Any]]]:
+    """Carga todos los pares de las 3 divisiones, recalcula rasgos y aborta si alguna zona difiere."""
+    by_div: dict[str, list[dict[str, Any]]] = {}
+    all_items: list[dict[str, Any]] = []
+    for d in ("entrenamiento", "calibracion", "test"):
+        pf = fixtures / f"pares_{d}.jsonl"
+        div_items: list[dict[str, Any]] = []
+        if pf.exists():
+            with pf.open("r", encoding="utf-8") as f:
+                for line in f:
+                    if line.strip():
+                        it = json.loads(line)
+                        div_items.append(it)
+                        all_items.append(it)
+        by_div[d] = div_items
+
+    rasgos = rasgos_de_pares(fixtures, all_items)
+    mismatches: Counter[tuple[str, str]] = Counter()
+    for it in all_items:
+        iid = it["item_id"]
+        z_saved = it.get("zona")
+        z_calc = rasgos[iid]["zona"]
+        if z_saved != z_calc:
+            mismatches[(str(z_saved), str(z_calc))] += 1
+
+    if mismatches:
+        total_m = sum(mismatches.values())
+        detail = ", ".join(f"{zs}->{zc}: {cnt}" for (zs, zc), cnt in sorted(mismatches.items()))
+        raise SystemExit(f"Error: Zona recalculada difiere de la guardada en {total_m} pares ({detail}).")
+
+    for d_items in by_div.values():
+        for it in d_items:
+            r = rasgos[it["item_id"]]
+            for k, v in r.items():
+                if k != "zona":
+                    it[k] = v
+
+    return by_div, rasgos
+
+
+def verificar(fixtures: Path) -> dict[str, Any]:
+    """Ejecuta todas las comprobaciones previas sin calcular métricas de precisión ni escribir nada."""
+    verify_fixtures_integrity(fixtures)
+    verify_unknown_label_ids(fixtures)
+
+    all_items: list[dict[str, Any]] = []
+    pairs_by_div: dict[str, list[dict[str, Any]]] = {}
+    names_by_div: dict[str, list[dict[str, Any]]] = {}
+    for d in ("entrenamiento", "calibracion", "test"):
+        pf = fixtures / f"pares_{d}.jsonl"
+        p_list: list[dict[str, Any]] = []
+        if pf.exists():
+            with pf.open("r", encoding="utf-8") as f:
+                for line in f:
+                    if line.strip():
+                        it = json.loads(line)
+                        p_list.append(it)
+                        all_items.append(it)
+        pairs_by_div[d] = p_list
+
+        nf = fixtures / f"nombres_{d}.jsonl"
+        n_list: list[dict[str, Any]] = []
+        if nf.exists():
+            with nf.open("r", encoding="utf-8") as f:
+                for line in f:
+                    if line.strip():
+                        n_list.append(json.loads(line))
+        names_by_div[d] = n_list
+
+    rasgos = rasgos_de_pares(fixtures, all_items)
+    iguales = 0
+    distintas = 0
+    mismatches: Counter[tuple[str, str]] = Counter()
+    for it in all_items:
+        z_s = it.get("zona")
+        z_c = rasgos[it["item_id"]]["zona"]
+        if z_s == z_c:
+            iguales += 1
+        else:
+            distintas += 1
+            mismatches[(str(z_s), str(z_c))] += 1
+
+    if distintas > 0:
+        detail = ", ".join(f"{zs}->{zc}: {cnt}" for (zs, zc), cnt in sorted(mismatches.items()))
+        raise SystemExit(f"Error: zonas: {iguales} iguales, {distintas} distintas ({detail})")
+
+    vig = etiquetas_vigentes(fixtures)
+    labels_nom = load_labels(fixtures / "etiquetas_nombres.jsonl")
+
+    pendientes_por_div: dict[str, dict[str, int]] = {}
+    nombres_por_div: dict[str, dict[str, int]] = {}
+    for d in ("entrenamiento", "calibracion", "test"):
+        falta = 0
+        desac = 0
+        for p in pairs_by_div[d]:
+            v = vig.get(p["item_id"], {})
+            if v.get("fuente") == "pendiente" or v.get("etiqueta") is None:
+                if v.get("motivo_pendiente") == "desacuerdo":
+                    desac += 1
+                else:
+                    falta += 1
+        pendientes_por_div[d] = {"total": falta + desac, "falta_respuesta": falta, "desacuerdo": desac}
+
+        n_tot = len(names_by_div[d])
+        n_etq = sum(1 for n in names_by_div[d] if n["item_id"] in labels_nom)
+        nombres_por_div[d] = {"etiquetados": n_etq, "total": n_tot}
+
+    print("sello: OK")
+    print("ids desconocidos: 0")
+    print(f"zonas: {iguales} iguales, {distintas} distintas")
+    for d in ("entrenamiento", "calibracion", "test"):
+        pd = pendientes_por_div[d]
+        print(f"pares pendientes {d}: {pd['total']} (falta_respuesta: {pd['falta_respuesta']}, desacuerdo: {pd['desacuerdo']})")
+    for d in ("entrenamiento", "calibracion", "test"):
+        nd = nombres_por_div[d]
+        print(f"nombres etiquetados {d}: {nd['etiquetados']}/{nd['total']}")
+
+    return {
+        "sello": "OK",
+        "ids_desconocidos": 0,
+        "zonas": {"iguales": iguales, "distintas": distintas},
+        "pares_pendientes": pendientes_por_div,
+        "nombres_etiquetados": nombres_por_div,
+    }
 
 
 PAIR_LABEL_FILES = (
@@ -352,13 +602,9 @@ def evaluate(fixtures: Path, division: str) -> dict[str, Any]:
     labels_n_p = fixtures / "etiquetas_nombres.jsonl"
     labels_nombres = load_labels(labels_n_p)
 
-    # Cargar pares de la división
-    pairs_file = fixtures / f"pares_{division}.jsonl"
-    pairs = []
-    with pairs_file.open("r", encoding="utf-8") as f:
-        for line in f:
-            if line.strip():
-                pairs.append(json.loads(line))
+    # Cargar pares de las tres divisiones con rasgos recalculados y verificar zonas
+    pairs_by_div, _ = _load_all_pairs_and_verify_zones(fixtures)
+    pairs = pairs_by_div.get(division, [])
 
     # Cargar nombres de la división
     names_file = fixtures / f"nombres_{division}.jsonl"
