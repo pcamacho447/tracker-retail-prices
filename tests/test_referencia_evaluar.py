@@ -241,3 +241,167 @@ def test_test_run_is_logged(populated_fixtures):
     assert len(lines) == 1
     record = json.loads(lines[0])
     assert record["motivo"] == "test logging"
+
+
+def test_evalua_con_etiqueta_vigente(populated_fixtures):
+    fixtures = populated_fixtures
+    p_train = [json.loads(line) for line in (fixtures / "pares_entrenamiento.jsonl").read_text().splitlines() if line.strip()]
+    target = next(p for p in p_train if p["zona"] in ("Z1", "Z3"))
+
+    # Primera pasada: todos MATCH
+    with (fixtures / "etiquetas_pares.jsonl").open("w", encoding="utf-8") as f:
+        for p in p_train:
+            f.write(json.dumps({"item_id": p["item_id"], "etiqueta": "MATCH", "atributos": [], "ts": "2026-11-18T10:00:00-05:00"}) + "\n")
+
+    # Adjudicación cambia target a NON_MATCH con atributo variante
+    with (fixtures / "etiquetas_pares_adjudicacion.jsonl").open("w", encoding="utf-8") as f:
+        f.write(json.dumps({"item_id": target["item_id"], "etiqueta": "NON_MATCH", "atributos": ["variante"], "ts": "2026-11-22T10:00:00-05:00"}) + "\n")
+
+    res = evaluate(fixtures, "entrenamiento")
+    assert res["A1"]["dictamen"] == "NO CUMPLE"
+    assert res["A1"]["errores_por_atributo"].get("variante") == 1
+    assert res["fuentes"]["adjudicacion"] == 1
+
+
+def test_atributos_lista_cuenta_cada_uno(populated_fixtures):
+    fixtures = populated_fixtures
+    p_train = [json.loads(line) for line in (fixtures / "pares_entrenamiento.jsonl").read_text().splitlines() if line.strip()]
+    target = next(p for p in p_train if p["zona"] == "Z1" and not p.get("rep_of"))
+    target_ids = {p["item_id"] for p in p_train if p["item_id"] == target["item_id"] or p.get("rep_of") == target["item_id"]}
+    # Si alguno está en la repetición, tomamos un par sin repetición en entrenamiento
+    target = next(
+        p for p in p_train
+        if p["zona"] == "Z1"
+        and not p.get("rep_of")
+        and not any(q.get("rep_of") == p["item_id"] for q in p_train)
+    )
+
+    with (fixtures / "etiquetas_pares.jsonl").open("w", encoding="utf-8") as f:
+        for p in p_train:
+            if p["item_id"] == target["item_id"]:
+                f.write(json.dumps({"item_id": p["item_id"], "etiqueta": "NON_MATCH", "atributos": ["contenido", "presentacion"], "ts": "2026-11-18T10:00:00-05:00"}) + "\n")
+            else:
+                f.write(json.dumps({"item_id": p["item_id"], "etiqueta": "MATCH", "atributos": [], "ts": "2026-11-18T10:00:00-05:00"}) + "\n")
+
+    res = evaluate(fixtures, "entrenamiento")
+    assert res["A1"]["dictamen"] == "NO CUMPLE"
+    assert res["A1"]["errores_por_atributo"].get("contenido") == 1
+    assert res["A1"]["errores_por_atributo"].get("presentacion") == 1
+
+
+def test_pendientes_fuera_de_metricas_y_test_se_niega(populated_fixtures):
+    fixtures = populated_fixtures
+    p_train = [json.loads(line) for line in (fixtures / "pares_entrenamiento.jsonl").read_text().splitlines() if line.strip()]
+    p_test = [json.loads(line) for line in (fixtures / "pares_test.jsonl").read_text().splitlines() if line.strip()]
+    n_test = [json.loads(line) for line in (fixtures / "nombres_test.jsonl").read_text().splitlines() if line.strip()]
+
+    # Dejar 1 par de entrenamiento sin respuesta (falta_respuesta) y 1 en desacuerdo con revisión
+    t_missing = p_train[0]["item_id"]
+    t_disagree = p_train[1]["item_id"]
+    test_disagree = p_test[0]["item_id"]
+
+    with (fixtures / "revision_pares.json").open("w", encoding="utf-8") as f:
+        json.dump({"items": [{"item_id": t_disagree}, {"item_id": test_disagree}]}, f)
+
+    with (fixtures / "etiquetas_pares.jsonl").open("w", encoding="utf-8") as f:
+        for p in p_train[1:]:
+            f.write(json.dumps({"item_id": p["item_id"], "etiqueta": "MATCH", "atributos": [], "ts": "2026-11-18T10:00:00-05:00"}) + "\n")
+        for p in p_test:
+            f.write(json.dumps({"item_id": p["item_id"], "etiqueta": "MATCH", "atributos": [], "ts": "2026-11-18T10:00:00-05:00"}) + "\n")
+
+    with (fixtures / "etiquetas_pares_revision.jsonl").open("w", encoding="utf-8") as f:
+        f.write(json.dumps({"item_id": t_disagree, "etiqueta": "NON_MATCH", "atributos": ["variante"], "ts": "2026-11-19T10:00:00-05:00"}) + "\n")
+        f.write(json.dumps({"item_id": test_disagree, "etiqueta": "NON_MATCH", "atributos": ["variante"], "ts": "2026-11-19T10:00:00-05:00"}) + "\n")
+
+    with (fixtures / "etiquetas_nombres.jsonl").open("w", encoding="utf-8") as f:
+        for n in n_test:
+            f.write(json.dumps({"item_id": n["item_id"], "combo": False, "al_peso": False, "unidades": 1, "contenido_valor": 1000.0, "contenido_unidad": "g", "contenido_es": None, "marca": "M"}) + "\n")
+
+    res_train = evaluate(fixtures, "entrenamiento")
+    assert res_train["pendientes"]["falta_respuesta"] >= 1
+    assert res_train["pendientes"]["desacuerdo"] >= 1
+    assert res_train["fuentes"]["pendiente"] == res_train["pendientes"]["falta_respuesta"] + res_train["pendientes"]["desacuerdo"]
+
+    # En test se niega con código != 0 y no escribe informe
+    out_dir = fixtures / "out_test"
+    with pytest.raises(SystemExit):
+        main(["--division", "test", "--fixtures", str(fixtures), "--out", str(out_dir)])
+    assert not out_dir.exists()
+
+
+def test_consistencia_usa_primera_pasada(populated_fixtures):
+    fixtures = populated_fixtures
+    all_pairs = []
+    for d in ("entrenamiento", "calibracion", "test"):
+        for line in (fixtures / f"pares_{d}.jsonl").read_text().splitlines():
+            if line.strip():
+                all_pairs.append(json.loads(line))
+
+    reps = [p for p in all_pairs if p.get("rep_of")]
+    assert len(reps) > 0
+    rep0 = reps[0]
+    orig0_id = rep0["rep_of"]
+
+    # En primera pasada: rep0 y su original difieren; pero en adjudicación ambos son MATCH
+    with (fixtures / "etiquetas_pares.jsonl").open("w", encoding="utf-8") as f:
+        for p in all_pairs:
+            etq = "NON_MATCH" if p["item_id"] == rep0["item_id"] else "MATCH"
+            f.write(json.dumps({"item_id": p["item_id"], "etiqueta": etq, "atributos": [], "ts": "2026-11-18T10:00:00-05:00"}) + "\n")
+
+    with (fixtures / "etiquetas_pares_adjudicacion.jsonl").open("w", encoding="utf-8") as f:
+        for iid in (orig0_id, rep0["item_id"]):
+            f.write(json.dumps({"item_id": iid, "etiqueta": "MATCH", "atributos": [], "ts": "2026-11-22T10:00:00-05:00"}) + "\n")
+
+    res = evaluate(fixtures, "entrenamiento")
+    assert res["consistencia"]["pares"]["acuerdo"] < 1.0
+
+
+def test_id_desconocido_en_adjudicacion_aborta(populated_fixtures):
+    fixtures = populated_fixtures
+    (fixtures / "etiquetas_pares_adjudicacion.jsonl").write_text(
+        json.dumps({"item_id": "ID_INEXISTENTE", "etiqueta": "MATCH"}) + "\n",
+        encoding="utf-8",
+    )
+    with pytest.raises(SystemExit):
+        evaluate(fixtures, "entrenamiento")
+
+
+def test_registro_test_hashea_todas_las_fuentes(populated_fixtures):
+    fixtures = populated_fixtures
+    all_pairs = []
+    for d in ("entrenamiento", "calibracion", "test"):
+        for line in (fixtures / f"pares_{d}.jsonl").read_text().splitlines():
+            if line.strip():
+                all_pairs.append(json.loads(line))
+
+    with (fixtures / "etiquetas_pares.jsonl").open("w", encoding="utf-8") as f:
+        for p in all_pairs:
+            f.write(json.dumps({"item_id": p["item_id"], "etiqueta": "MATCH", "atributos": [], "ts": "2026-11-18T10:00:00-05:00"}) + "\n")
+
+    for fn in ("etiquetas_pares_revision.jsonl", "etiquetas_pares_tercera.jsonl", "etiquetas_pares_adjudicacion.jsonl"):
+        (fixtures / fn).write_text("", encoding="utf-8")
+    for fn in ("revision_pares.json", "tercera_pares.json"):
+        (fixtures / fn).write_text(json.dumps({"items": []}), encoding="utf-8")
+
+    with (fixtures / "etiquetas_nombres.jsonl").open("w", encoding="utf-8") as f:
+        for line in (fixtures / "nombres_test.jsonl").read_text().splitlines():
+            if line.strip():
+                it = json.loads(line)
+                f.write(json.dumps({"item_id": it["item_id"], "combo": False, "al_peso": False, "unidades": 1, "contenido_valor": 1000.0, "contenido_unidad": "g", "contenido_es": None, "marca": "M"}) + "\n")
+
+    rc = main(["--division", "test", "--motivo", "hito test", "--fixtures", str(fixtures), "--out", str(fixtures / "out")])
+    assert rc == 0
+    reg_lines = (fixtures / "registro_test.jsonl").read_text(encoding="utf-8").strip().splitlines()
+    rec = json.loads(reg_lines[-1])
+    expected_keys = {
+        "etiquetas_pares.jsonl",
+        "etiquetas_pares_revision.jsonl",
+        "etiquetas_pares_tercera.jsonl",
+        "etiquetas_pares_adjudicacion.jsonl",
+        "etiquetas_nombres.jsonl",
+        "revision_pares.json",
+        "tercera_pares.json",
+    }
+    assert isinstance(rec["sha256_etiquetas"], dict)
+    assert set(rec["sha256_etiquetas"].keys()) == expected_keys
+
