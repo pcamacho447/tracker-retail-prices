@@ -1,0 +1,569 @@
+"""Extractor v1 de atributos críticos, estados (ok/desconocido/ambiguo) y cobertura léxica."""
+
+from __future__ import annotations
+
+import re
+import unicodedata
+from typing import Any
+
+import polars as pl
+
+from scripts.matching import RulesBundle, load_rules
+
+_RE_DEC = re.compile(r"(\d)[.,](\d)")
+_RE_NON_ALNUM_PLUS = re.compile(r"[^a-z0-9_+]+")
+_RE_NON_ALNUM = re.compile(r"[^a-z0-9_]+")
+_RE_SPACES = re.compile(r"\s+")
+_RE_DIM_3D = re.compile(r"\b\d+(?:\.\d+)?\s*x\s*\d+(?:\.\d+)?(?:\s*x\s*\d+(?:\.\d+)?)?\s*(?:cm|mm|m|mts?|metros?)\b")
+_RE_DIM_MM = re.compile(r"\b\d+(?:\.\d+)?\s*mm\b")
+_RE_FPS_PLUS = re.compile(r"\b(?:fps|spf|nad|advance|b|vitamina|omega)\s*\d*\+", re.IGNORECASE)
+_RE_PLUS_SEP = re.compile(r"(?:\s+\+\s+|\s+\+[a-z0-9])")
+
+
+def norm_text(text: str | None) -> str:
+    """Normaliza a minúsculas sin tildes, preserva decimales y colapsa espacios."""
+    if not text:
+        return ""
+    s = unicodedata.normalize("NFKD", str(text).lower())
+    s = "".join(ch for ch in s if unicodedata.category(ch) != "Mn")
+    s = _RE_DEC.sub(r"\1_\2", s)
+    s = _RE_NON_ALNUM.sub(" ", s)
+    s = s.replace("_", ".")
+    return _RE_SPACES.sub(" ", s).strip()
+
+
+def norm_text_with_plus(text: str | None) -> str:
+    """Normaliza preservando el símbolo '+' para detectar combos."""
+    if not text:
+        return ""
+    s = unicodedata.normalize("NFKD", str(text).lower())
+    s = "".join(ch for ch in s if unicodedata.category(ch) != "Mn")
+    s = _RE_DEC.sub(r"\1_\2", s)
+    s = _RE_NON_ALNUM_PLUS.sub(" ", s)
+    s = s.replace("_", ".")
+    return _RE_SPACES.sub(" ", s).strip()
+
+
+def brand_key_norm(brand: str | None) -> str:
+    return norm_text(brand).replace(" ", "")
+
+
+class CompiledRules:
+    """Regex y tablas precompiladas desde RulesBundle para extracción rápida."""
+
+    def __init__(self, bundle: RulesBundle):
+        self.bundle = bundle
+        u = bundle.unidades
+        e = bundle.envases
+        m = bundle.marcas
+        v = bundle.variantes
+
+        self.contenido_map: dict[str, tuple[str, float]] = {
+            k: (val[0], float(val[1])) for k, val in u["contenido"].items()
+        }
+        self.longitud_map: dict[str, tuple[str, float]] = {
+            k: (val[0], float(val[1])) for k, val in u.get("longitud", {}).items()
+        }
+        self.contextos_longitud = tuple(u.get("contextos_longitud_valida", []))
+        self.contextos_descartar_oz = tuple(u.get("contextos_descartar_oz", []))
+        self.pack_palabras: dict[str, int] = {k: int(val) for k, val in u["pack_palabras"].items()}
+        self.pack_palabras_re: list[tuple[re.Pattern[str], int, str]] = [
+            (re.compile(rf"\b{re.escape(w)}\b"), n, w)
+            for w, n in sorted(self.pack_palabras.items(), key=lambda kv: -len(kv[0]))
+        ]
+
+        # Unidades de peso/volumen y longitud
+        cont_units = sorted(self.contenido_map.keys(), key=len, reverse=True)
+        long_units = sorted(self.longitud_map.keys(), key=len, reverse=True)
+        all_mv = "|".join(re.escape(x) for x in cont_units)
+        all_lv = "|".join(re.escape(x) for x in long_units)
+        cu_list = sorted(set(norm_text(x) for x in u["conteo_unidades"] if norm_text(x)), key=len, reverse=True)
+        cu_pat = "|".join(re.escape(x) for x in cu_list)
+
+        num = r"(\d+(?:\.\d+)?)"
+        self.re_mult = re.compile(rf"\b(\d+)\s*x\s*{num}\s*({all_mv})\b")
+        self.re_content = re.compile(rf"\b{num}\s*({all_mv})\b")
+        self.re_longitud = re.compile(rf"\b{num}\s*({all_lv})\b") if long_units else None
+        self.re_count = re.compile(rf"\b(\d+)\s*({cu_pat})\b")
+        self.re_packn = re.compile(
+            r"\b(?:pack|paquete)\s*(?:x\s*|de\s+)?(\d+)\b|\b(\d+)\s*pack\b|\bx\s*(\d+)\b"
+        )
+        self.re_al_peso = [re.compile(p) for p in u.get("al_peso_patrones", [])]
+        self.no_es_unidad = frozenset(norm_text(x) for x in u.get("no_es_unidad", []))
+        self.combo_palabras = frozenset(norm_text(x) for x in u.get("combo_palabras", []))
+
+        # Envases
+        self.envase_patterns: list[tuple[str, re.Pattern[str], set[str]]] = []
+        self.envase_tokens: set[str] = set()
+        for cls_name, words in e["clases"].items():
+            norm_words = [norm_text(w) for w in words if norm_text(w)]
+            pat = re.compile(r"\b(?:" + "|".join(re.escape(w) for w in sorted(norm_words, key=len, reverse=True)) + r")\b")
+            toks = {t for w in norm_words for t in w.split()}
+            self.envase_patterns.append((cls_name, pat, toks))
+            self.envase_tokens.update(toks)
+        self.envase_genericos = frozenset(norm_text(w) for w in e.get("genericos", []))
+
+        # Marcas
+        self.marcas_genericas = frozenset(brand_key_norm(w) for w in m.get("genericas", []))
+        self.marcas_alias: dict[str, str] = {brand_key_norm(k): brand_key_norm(v) for k, v in m.get("alias", {}).items()}
+        self.marcas_submarcas: dict[str, str] = {brand_key_norm(k): brand_key_norm(v) for k, v in m.get("submarcas", {}).items()}
+
+        # Stopwords y variantes
+        self.stopwords = frozenset(norm_text(w) for w in bundle.stopwords if norm_text(w))
+        self.sinonimos_token: dict[str, str] = {
+            norm_text(k): norm_text(val) for k, val in v.get("sinonimos_token", {}).items()
+        }
+        self.variantes_criticas = frozenset(norm_text(w) for w in v.get("variantes_criticas", []))
+
+        # Palabras clave que indican peso total (bolsitas, cápsulas, galletas en pack)
+        self.total_hint_tokens = frozenset({
+            "te", "infusion", "infusiones", "manzanilla", "anis", "hierba",
+            "filtrante", "filtrantes", "sobre", "sobres", "bolsita", "bolsitas",
+            "tableta", "tabletas", "capsula", "capsulas", "gomita", "gomitas",
+            "caramelo", "caramelos", "chupetin", "chupetines", "galleta", "galletas",
+            "panal", "panales", "toallita", "toallitas", "sachet", "sachets",
+        })
+        self.each_hint_envases = frozenset({"botella", "lata", "frasco", "pote", "vaso", "barra", "tubo"})
+
+
+def _detect_combo(raw_name: str, name_plus: str, name_norm: str, compiled: CompiledRules) -> bool:
+    """Detecta si el nombre junta productos distintos (combo)."""
+    if re.search(r"\bcombo\b", name_norm):
+        return True
+    # Quitar falsos positivos de '+' pegado (FPS50+, Advance+, NAD+, 50+)
+    cleaned = _RE_FPS_PLUS.sub(" ", name_plus)
+    # '+' como separador de artículos (espacio antes y después, o antes y palabra)
+    if "+" in cleaned:
+        # Verificar que hay contenido alfanumérico significativo a ambos lados del '+'
+        parts = [p.strip() for p in cleaned.split("+") if p.strip()]
+        if len(parts) >= 2:
+            right = parts[1]
+            # Evitar falsos positivos de un solo número suelto tipo "15kg + 1.5kg" solo si es bono?
+            # En entrenamiento RN371 "Bolsa 15Kg + 1.5Kg" FUE etiquetado combo=True, y "+ regalo", "+ esponja", "+ 1 repuesto" también.
+            # Evitar solo si '+' era sufijo sin nada tras él (ya filtrado por len(parts)>=2)
+            # Evitar "3+" o "50+" cuando el '+' estaba pegado a un dígito/letra y no precedido por espacio
+            if re.search(r"\s\+\s|\s\+[a-z0-9]", cleaned):
+                return True
+    # "Pack Shampoo y Acondicionador" / "Kit ... Shampoo ... Acondicionador"
+    if re.search(r"\b(?:pack|kit)\b", name_norm):
+        if re.search(r"\bshampoo\b.*\bacondicionador\b|\bacondicionador\b.*\bshampoo\b", name_norm):
+            return True
+        if re.search(r"\b(?:regalo|gratis|shaker|pastillero|portabolsas)\b", name_norm):
+            return True
+    if re.search(r"\b(?:regalo|gratis)\b", name_norm) and re.search(r"\b(?:pastillero|shaker|esponja|vaso|copa|taza)\b", name_norm):
+        return True
+    # Dos productos con sus propias medidas unidos por " y " (ej. "CHANCA PIEDRA 500MG Y MACA NEGRA 500MG")
+    if re.search(r"\d+\s*(?:mg|g|gr|kg|ml|l)\s+y\s+[a-z]+.*\d+\s*(?:mg|g|gr|kg|ml|l)", name_norm):
+        return True
+    return False
+
+
+def _detect_al_peso(name_norm: str, measurement_unit: str | None, has_packaged_weight: bool, compiled: CompiledRules) -> bool:
+    for pat in compiled.re_al_peso:
+        if pat.search(name_norm):
+            return True
+    if (measurement_unit or "").strip().lower() == "kg" and not has_packaged_weight:
+        return True
+    return False
+
+
+def _dedupe_repeated_title(name_norm: str) -> str:
+    """Algunos títulos de Plaza Vea repiten el texto dos veces seguidas; evita duplicar medidas."""
+    toks = name_norm.split()
+    n = len(toks)
+    if n >= 6 and n % 2 == 0 and toks[: n // 2] == toks[n // 2 :]:
+        return " ".join(toks[: n // 2])
+    return name_norm
+
+
+def extract_record_v1(
+    raw_name: str | None,
+    brand: str | None,
+    measurement_unit: str | None = None,
+    compiled: CompiledRules | None = None,
+) -> dict[str, Any]:
+    """Extrae atributos estructurados, estados y cobertura léxica de un producto."""
+    if compiled is None:
+        compiled = CompiledRules(load_rules())
+
+    raw_s = raw_name or ""
+    nn_raw = norm_text(raw_s)
+    nn = _dedupe_repeated_title(nn_raw)
+    n_plus = norm_text_with_plus(raw_s)
+    bn = norm_text(brand)
+    bk_raw = bn.replace(" ", "")
+
+    # 1. Marca
+    if not bk_raw or bk_raw in compiled.marcas_genericas:
+        # Intento conservador de rescate de marca cuando el catálogo dice "GENÉRICO" y el nombre trae " - MARCA" al final
+        rescued = None
+        m_suffix = re.search(r"\s[-–—]\s([A-Za-zÁÉÍÓÚÑáéíóúñ0-9& ]{2,25})\s*$", raw_s.strip())
+        if m_suffix:
+            cand = norm_text(m_suffix.group(1))
+            cand_k = cand.replace(" ", "")
+            if cand_k and cand_k not in compiled.marcas_genericas and not cand_k.isdigit() and len(cand.split()) <= 2:
+                # evitar colores/tallas sueltos como "MORADO" o "NEGRO"
+                if cand not in compiled.variantes_criticas:
+                    rescued = cand_k
+        if rescued:
+            marca_norm = compiled.marcas_alias.get(rescued, rescued)
+            marca_estado = "ok"
+        else:
+            marca_norm = None
+            marca_estado = "desconocido"
+    else:
+        marca_norm = compiled.marcas_alias.get(bk_raw, bk_raw)
+        marca_estado = "ok"
+
+    marca_madre = compiled.marcas_submarcas.get(marca_norm, marca_norm) if marca_norm else None
+
+    # 2. Combo
+    is_combo = _detect_combo(raw_s, n_plus, nn, compiled)
+
+    # 3. Limpiar dimensiones físicas (30x45cm, 99x99x99mm) antes de extraer contenido y pack
+    nn_nodim = _RE_DIM_3D.sub(" ", nn)
+    nn_nodim = _RE_DIM_MM.sub(" ", nn_nodim)
+    # También ignorar "18 cm" o longitudes sueltas salvo en contextos de longitud válida (hilo dental, papel aluminio, etc.)
+    allow_longitud = any(ctx in nn for ctx in compiled.contextos_longitud)
+    if not allow_longitud and compiled.re_longitud is not None:
+        nn_nodim = compiled.re_longitud.sub(" ", nn_nodim)
+
+    # Descartar "7 oz" cuando el producto es un vaso/taza/termo (capacidad del recipiente, no contenido neto)
+    descartar_oz = any(re.search(rf"\b{re.escape(w)}\b", nn) for w in compiled.contextos_descartar_oz)
+
+    # 4. Envase (clases finas)
+    envase: str | None = None
+    for cls_name, pat, _ in compiled.envase_patterns:
+        if pat.search(nn):
+            envase = cls_name
+            break
+    envase_estado = "ok" if envase is not None else "desconocido"
+
+    # 5. Contenido (peso/volumen o longitud válida)
+    explained_spans: list[str] = []
+    mult_matches = list(compiled.re_mult.finditer(nn_nodim))
+    # Filtrar oz si es menaje/vasos
+    if descartar_oz:
+        mult_matches = [m for m in mult_matches if compiled.contenido_map[m.group(3)][0] != "oz"]
+
+    nn_after_mult = nn_nodim
+    for m in mult_matches:
+        explained_spans.append(m.group(0))
+    if mult_matches:
+        nn_after_mult = compiled.re_mult.sub(" ", nn_nodim)
+
+    cont_matches = list(compiled.re_content.finditer(nn_after_mult))
+    if descartar_oz:
+        cont_matches = [m for m in cont_matches if compiled.contenido_map[m.group(2)][0] != "oz"]
+
+    long_matches = []
+    if allow_longitud and not mult_matches and not cont_matches and compiled.re_longitud is not None:
+        long_matches = list(compiled.re_longitud.finditer(nn_after_mult))
+
+    # Evaluar si hay peso envasado para detectar al_peso
+    has_packaged_weight = bool(mult_matches or cont_matches)
+    is_al_peso = (not is_combo) and _detect_al_peso(nn, measurement_unit, has_packaged_weight, compiled)
+
+    # 6. Unidades y contenido estructurado
+    contenido_valor: float | None = None
+    contenido_unidad: str | None = None
+    contenido_unidad_base: str | None = None
+    contenido_es: str | None = None
+    contenido_total: float | None = None
+    contenido_estado = "desconocido"
+
+    unidades: int | None = None
+    unidades_estado = "desconocido"
+
+    if not is_combo and not is_al_peso:
+        # 6a. Conteo explícito (ej. "12un", "100 und", "4 uds")
+        cnt_matches = list(compiled.re_count.finditer(nn_after_mult))
+        cnt_val: int | None = None
+        for cm in cnt_matches:
+            # evitar falsos positivos si la palabra de unidad fue "u" pegada a algo raro o si es 0
+            v_int = int(cm.group(1))
+            if v_int > 0:
+                cnt_val = v_int
+                explained_spans.append(cm.group(0))
+                break
+
+        # 6b. Palabras de pack ("twopack", "sixpack", "twelvepack", "docena")
+        pack_word_val: int | None = None
+        for pat, pval, wtxt in compiled.pack_palabras_re:
+            if pat.search(nn_nodim):
+                pack_word_val = pval
+                explained_spans.append(wtxt)
+                break
+
+        # 6c. "pack x2", "paquete de 6", "x 4"
+        nn_rest_for_pack = compiled.re_count.sub(" ", compiled.re_content.sub(" ", nn_after_mult))
+        # Remover patrones tipo "3x poder" o "2x1" que no son pack de unidades
+        nn_rest_for_pack = re.sub(r"\b\d+\s*x\s*poder\b", " ", nn_rest_for_pack)
+        packn_val: int | None = None
+        m_pn = compiled.re_packn.search(nn_rest_for_pack)
+        if m_pn:
+            for gi in (1, 2, 3):
+                if m_pn.group(gi):
+                    cand_p = int(m_pn.group(gi))
+                    if 1 <= cand_p <= 500:
+                        packn_val = cand_p
+                        explained_spans.append(m_pn.group(0))
+                        break
+
+        # Resolver prioridad de unidades:
+        # - "Pack x2 Sixpack" (packn explícito + pack_word): si hay "pack x2" antes de sixpack, el comprador compra 2 packs (packn_val), pero en general mult_matches > packn_val > pack_word_val > cnt_val > 1
+        if mult_matches:
+            m0 = mult_matches[0]
+            unidades = int(m0.group(1))
+            unidades_estado = "ok"
+            val_num = float(m0.group(2))
+            u_raw = m0.group(3)
+            u_base, u_fac = compiled.contenido_map[u_raw]
+            contenido_valor = val_num
+            contenido_unidad = u_raw
+            contenido_unidad_base = u_base
+            contenido_es = "unidad"
+            contenido_total = round(val_num * u_fac * unidades, 3)
+            contenido_estado = "ok"
+        else:
+            if packn_val is not None:
+                unidades = packn_val
+                unidades_estado = "ok"
+            elif pack_word_val is not None:
+                unidades = pack_word_val
+                unidades_estado = "ok"
+            elif cnt_val is not None:
+                unidades = cnt_val
+                unidades_estado = "ok"
+            else:
+                # Producto regular sin conteo explícito ni pack -> 1 unidad
+                unidades = 1
+                unidades_estado = "ok"
+
+            # Resolver contenido desde cont_matches o long_matches
+            if cont_matches:
+                # Convertir todos los matches a unidad base para detectar ambigüedad (ej. "400g ... 900g")
+                parsed_conts: list[tuple[float, str, str, float]] = []
+                for cm in cont_matches:
+                    v_num = float(cm.group(1))
+                    u_raw = cm.group(2)
+                    u_base, u_fac = compiled.contenido_map[u_raw]
+                    v_base = round(v_num * u_fac, 3)
+                    parsed_conts.append((v_num, u_raw, u_base, v_base))
+                    explained_spans.append(cm.group(0))
+
+                unique_base = {(ub, vb) for _, _, ub, vb in parsed_conts}
+                if len(unique_base) > 1:
+                    # Hay dos medidas distintas en el nombre (ej. título concatenado "400g ... 900g")
+                    # Tomamos el último solo como referencia informativa pero marcamos estado "ambiguo"
+                    v_num, u_raw, u_base, v_base = parsed_conts[-1]
+                    contenido_valor = v_num
+                    contenido_unidad = u_raw
+                    contenido_unidad_base = u_base
+                    contenido_estado = "ambiguo"
+                    contenido_total = None
+                    contenido_es = None
+                else:
+                    v_num, u_raw, u_base, v_base = parsed_conts[0]
+                    contenido_valor = v_num
+                    contenido_unidad = u_raw
+                    contenido_unidad_base = u_base
+                    contenido_estado = "ok"
+                    if unidades is not None and unidades > 1:
+                        # Decidir si v_base es por unidad ("unidad") o del total ("total")
+                        toks_set = set(nn.split())
+                        has_total_hint = bool(toks_set & compiled.total_hint_tokens)
+                        # Caso "Pack 100 Und 120 g" / "Caja 2 Und 100 mL" / "Sixpack 258 g" (sin envase botella/lata/frasco):
+                        # También cuando el conteo/pack aparece ANTES del peso en la frase sin 'x' ("Sixpack ... 258g", "2 Und 100ml")
+                        # y el peso dividido entre unidades es pequeño o es galleta/crema dental/sobre.
+                        per_unit_if_total = v_base / float(unidades)
+                        is_each_envase = envase in compiled.each_hint_envases
+                        # Si dice "Paquete 6un" después del peso ("Botella 750ml Paquete 6un", "Empaque 43g Paquete 12un") suele ser por unidad
+                        pos_cont = cont_matches[0].start()
+                        pos_pack = None
+                        if pack_word_val is not None:
+                            for pat, pval, _ in compiled.pack_palabras_re:
+                                mp = pat.search(nn_nodim)
+                                if mp:
+                                    pos_pack = mp.start()
+                                    break
+                        elif cnt_matches:
+                            pos_pack = cnt_matches[0].start()
+
+                        if has_total_hint and (pos_pack is not None and pos_pack < pos_cont):
+                            contenido_es = "total"
+                            contenido_total = v_base
+                        elif has_total_hint and unidades >= 10 and per_unit_if_total <= 25.0:
+                            contenido_es = "total"
+                            contenido_total = v_base
+                        elif not is_each_envase and pos_pack is not None and pos_pack < pos_cont and (
+                            (u_base == "g" and 20.0 <= per_unit_if_total <= 120.0 and unidades in (2, 3, 4, 6, 8, 12) and "galleta" in nn)
+                            or (u_base == "ml" and per_unit_if_total <= 75.0 and "crema dental" in nn)
+                            or (pack_word_val == 12 and u_base == "g" and v_base >= 400.0 and "galleta" in nn)
+                        ):
+                            contenido_es = "total"
+                            contenido_total = v_base
+                        elif pack_word_val is not None and not is_each_envase and (
+                            (u_base == "g" and per_unit_if_total >= 30.0 and "galleta" in nn and v_base >= 180.0)
+                        ):
+                            contenido_es = "total"
+                            contenido_total = v_base
+                        else:
+                            contenido_es = "unidad"
+                            contenido_total = round(v_base * float(unidades), 3)
+                    else:
+                        contenido_es = "unidad"
+                        contenido_total = v_base
+            elif long_matches:
+                lm = long_matches[0]
+                v_num = float(lm.group(1))
+                u_raw = lm.group(2)
+                u_base, u_fac = compiled.longitud_map[u_raw]
+                v_base = round(v_num * u_fac, 3)
+                explained_spans.append(lm.group(0))
+                contenido_valor = v_num
+                contenido_unidad = u_raw
+                contenido_unidad_base = u_base
+                contenido_es = "unidad"
+                contenido_total = round(v_base * float(unidades or 1), 3)
+                contenido_estado = "ok"
+
+    # 7. Medida base y factor para precio unitario (kg, L o u)
+    medida_base: str | None = None
+    factor_base: float | None = None
+    if is_al_peso:
+        medida_base = "kg"
+        factor_base = 1.0
+    elif not is_combo:
+        if contenido_estado == "ok" and contenido_total is not None and contenido_total > 0:
+            if contenido_unidad_base == "g":
+                medida_base = "kg"
+                factor_base = round(contenido_total / 1000.0, 6)
+            elif contenido_unidad_base == "ml":
+                medida_base = "L"
+                factor_base = round(contenido_total / 1000.0, 6)
+        if medida_base is None and unidades_estado == "ok" and unidades is not None and unidades > 0:
+            medida_base = "u"
+            factor_base = float(unidades)
+
+    # 8. Cobertura léxica: clasificar cada token del nombre
+    # Quitar los spans explicados de cantidad/pack/longitud/dimensión
+    nn_for_tokens = _RE_DIM_3D.sub(" ", nn)
+    nn_for_tokens = _RE_DIM_MM.sub(" ", nn_for_tokens)
+    nn_for_tokens = compiled.re_mult.sub(" ", nn_for_tokens)
+    nn_for_tokens = compiled.re_content.sub(" ", nn_for_tokens)
+    nn_for_tokens = compiled.re_count.sub(" ", nn_for_tokens)
+    if compiled.re_longitud is not None:
+        nn_for_tokens = compiled.re_longitud.sub(" ", nn_for_tokens)
+
+    brand_toks = set(bn.split()) if bn else set()
+    if marca_norm:
+        brand_toks.add(marca_norm)
+    if marca_madre:
+        brand_toks.add(marca_madre)
+
+    pack_word_toks = {t for w in compiled.pack_palabras for t in w.split()}
+
+    tokens_variante: set[str] = set()
+    tokens_sin_explicar: set[str] = set()
+    tokens_contenido: set[str] = set()
+    for raw_tok in nn_for_tokens.split():
+        tok = compiled.sinonimos_token.get(raw_tok, raw_tok)
+        if not tok or tok in compiled.stopwords:
+            continue
+        if tok in brand_toks or tok.replace(" ", "") in brand_toks:
+            continue
+        if tok in compiled.envase_tokens or tok in compiled.envase_genericos:
+            continue
+        if tok in pack_word_toks:
+            continue
+        if tok in compiled.no_es_unidad:
+            continue
+        if tok in compiled.variantes_criticas:
+            tokens_variante.add(tok)
+            tokens_contenido.add(tok)
+        else:
+            # Número suelto restante o palabra desconocida
+            tokens_sin_explicar.add(tok)
+            tokens_contenido.add(tok)
+
+    core_tokens = sorted(tokens_contenido)
+    core_key = " ".join(core_tokens)
+    canon = f"{marca_norm or ''} {core_key}".strip()
+    m_head = re.match(r"^([a-z]+)", nn)
+    head = compiled.sinonimos_token.get(m_head.group(1), m_head.group(1)) if m_head else None
+
+    return {
+        "name_norm": nn,
+        "brand_norm": bn,
+        "marca_norm": marca_norm,
+        "marca_madre": marca_madre,
+        "marca_estado": marca_estado,
+        "combo": is_combo,
+        "al_peso": is_al_peso,
+        "unidades": unidades,
+        "unidades_estado": unidades_estado,
+        "contenido_valor": contenido_valor,
+        "contenido_unidad": contenido_unidad,
+        "contenido_unidad_base": contenido_unidad_base,
+        "contenido_es": contenido_es,
+        "contenido_total": contenido_total,
+        "contenido_estado": contenido_estado,
+        "medida_base": medida_base,
+        "factor_base": factor_base,
+        "envase": envase,
+        "envase_estado": envase_estado,
+        "tokens_variante": sorted(tokens_variante),
+        "tokens_sin_explicar": sorted(tokens_sin_explicar),
+        "core_tokens": core_tokens,
+        "core_key": core_key,
+        "canon": canon,
+        "head": head,
+        "version_reglas": compiled.bundle.version,
+    }
+
+
+def extract_v1(df: pl.DataFrame, rules: RulesBundle | None = None) -> pl.DataFrame:
+    """Aplica extract_record_v1 sobre un DataFrame de productos y añade las columnas de ficha."""
+    bundle = rules if rules is not None else load_rules()
+    compiled = CompiledRules(bundle)
+
+    raw_names = df["raw_name"].to_list() if "raw_name" in df.columns else [""] * df.height
+    brands = df["brand"].to_list() if "brand" in df.columns else [None] * df.height
+    mus = df["measurement_unit"].to_list() if "measurement_unit" in df.columns else [None] * df.height
+
+    records = [
+        extract_record_v1(rn, br, mu, compiled)
+        for rn, br, mu in zip(raw_names, brands, mus)
+    ]
+
+    schema = {
+        "name_norm": pl.String,
+        "brand_norm": pl.String,
+        "marca_norm": pl.String,
+        "marca_madre": pl.String,
+        "marca_estado": pl.String,
+        "combo": pl.Boolean,
+        "al_peso": pl.Boolean,
+        "unidades": pl.Int64,
+        "unidades_estado": pl.String,
+        "contenido_valor": pl.Float64,
+        "contenido_unidad": pl.String,
+        "contenido_unidad_base": pl.String,
+        "contenido_es": pl.String,
+        "contenido_total": pl.Float64,
+        "contenido_estado": pl.String,
+        "medida_base": pl.String,
+        "factor_base": pl.Float64,
+        "envase": pl.String,
+        "envase_estado": pl.String,
+        "tokens_variante": pl.List(pl.String),
+        "tokens_sin_explicar": pl.List(pl.String),
+        "core_tokens": pl.List(pl.String),
+        "core_key": pl.String,
+        "canon": pl.String,
+        "head": pl.String,
+        "version_reglas": pl.String,
+    }
+    ext_df = pl.DataFrame(records, schema=schema)
+    return pl.concat([df, ext_df], how="horizontal")
