@@ -73,26 +73,62 @@ def tfidf_bin(val: float | None) -> str:
 
 FS_ATTRS = ("g_marca", "g_contenido", "g_pack", "g_nucleo", "g_envase", "g_cabeza", "tfidf_bin")
 
+DIV_RATIO_BY_ZONE: dict[str, dict[str, float]] = {
+    "Z1": {"entrenamiento": 0.25, "calibracion": 0.10, "test": 0.65},
+    "Z3": {"entrenamiento": 0.25, "calibracion": 0.10, "test": 0.65},
+    "Z2": {"entrenamiento": 0.40, "calibracion": 0.30, "test": 0.30},
+    "Z4": {"entrenamiento": 0.40, "calibracion": 0.30, "test": 0.30},
+    "Z5": {"entrenamiento": 0.40, "calibracion": 0.30, "test": 0.30},
+    "Z6": {"entrenamiento": 0.40, "calibracion": 0.30, "test": 0.30},
+}
+
+
+def pair_weight(row: dict[str, Any], division: str | None = None, adjust_division: bool = False) -> float:
+    """Peso de inclusión 1/pi; si adjust_division=True, corrige por r(zona, division)."""
+    pi = float(row.get("pi") or 1.0)
+    if pi <= 0:
+        pi = 1.0
+    if adjust_division:
+        div = division or row.get("division") or "entrenamiento"
+        z = str(row.get("zona") or "")
+        r = DIV_RATIO_BY_ZONE.get(z, {}).get(str(div), 1.0)
+        if r > 0:
+            pi = pi * r
+    return 1.0 / pi
+
 
 def fit_fs(rows: list[dict[str, Any]]) -> dict[str, dict[str, float]]:
-    """Estima pesos de Fellegi-Sunter solo con pares de entrenamiento sin UNCERTAIN.
+    """Estima pesos de Fellegi-Sunter solo con pares originales de entrenamiento sin UNCERTAIN.
 
-    Normaliza w_i = (1 / pi_i) a media 1 sobre los pares de entrenamiento.
+    Cada clase (MATCH y NON_MATCH) normaliza sus pesos a suma igual al número de ejemplos de
+    su clase (media 1 dentro de cada clase), evitando que una zona de peso extremo (como Z6)
+    vuelva asimétrico el suavizado de Laplace (+0.5) e invierta los signos.
     """
-    train_rows = [r for r in rows if r.get("etiqueta") in ("MATCH", "NON_MATCH")]
+    train_rows = [
+        r for r in rows
+        if not r.get("rep_of") and r.get("etiqueta") in ("MATCH", "NON_MATCH")
+    ]
     if not train_rows:
         return {}
 
-    raw_w = [1.0 / float(r.get("pi") or 1.0) for r in train_rows]
-    mean_w = (sum(raw_w) / len(raw_w)) if raw_w else 1.0
-    norm_factor = mean_w if mean_w > 0 else 1.0
-
+    # Normalizar pesos a media 1 DENTRO de cada clase, con tope moderado (winsorize p95 / 20x mediana)
+    # para que un solo par de Z6 no acapare >80% de la masa de MATCH.
     annotated: list[tuple[dict[str, Any], float]] = []
-    for r, rw in zip(train_rows, raw_w):
-        rc = dict(r)
-        if "tfidf_bin" not in rc:
-            rc["tfidf_bin"] = tfidf_bin(rc.get("tfidf"))
-        annotated.append((rc, rw / norm_factor))
+    for cls in ("MATCH", "NON_MATCH"):
+        cls_rows = [r for r in train_rows if r["etiqueta"] == cls]
+        if not cls_rows:
+            continue
+        raw_w = [pair_weight(r, division="entrenamiento", adjust_division=True) for r in cls_rows]
+        sorted_w = sorted(raw_w)
+        med_w = sorted_w[len(sorted_w) // 2] if sorted_w else 1.0
+        cap_w = max(med_w * 20.0, 1e-9)
+        capped = [min(w, cap_w) for w in raw_w]
+        mean_c = (sum(capped) / len(capped)) if capped else 1.0
+        for r, w in zip(cls_rows, capped):
+            rc = dict(r)
+            if "tfidf_bin" not in rc:
+                rc["tfidf_bin"] = tfidf_bin(rc.get("tfidf"))
+            annotated.append((rc, w / mean_c if mean_c > 0 else 1.0))
 
     w_match_total = sum(w for rc, w in annotated if rc["etiqueta"] == "MATCH")
     w_non_match_total = sum(w for rc, w in annotated if rc["etiqueta"] == "NON_MATCH")
@@ -106,8 +142,8 @@ def fit_fs(rows: list[dict[str, Any]]) -> dict[str, dict[str, float]]:
         for lvl in levels:
             w_m_l = sum(w for rc, w in annotated if rc["etiqueta"] == "MATCH" and str(rc.get(attr)) == lvl)
             w_u_l = sum(w for rc, w in annotated if rc["etiqueta"] == "NON_MATCH" and str(rc.get(attr)) == lvl)
-            m_l = (w_m_l + 0.5) / (w_match_total + 0.5 * L) if w_match_total > 0 else 0.5
-            u_l = (w_u_l + 0.5) / (w_non_match_total + 0.5 * L) if w_non_match_total > 0 else 0.5
+            m_l = (w_m_l + 0.5) / (w_match_total + 0.5 * L) if w_match_total > 0 else (1.0 / L)
+            u_l = (w_u_l + 0.5) / (w_non_match_total + 0.5 * L) if w_non_match_total > 0 else (1.0 / L)
             weights[attr][lvl] = round(math.log2(m_l / u_l), 6)
 
     return weights
@@ -412,9 +448,12 @@ TEST_HASH_FILES = (
 def _norm_brand_key(val: str | None) -> str | None:
     if val is None:
         return None
-    s = strip_accents(val.lower())
     import re
-    s = re.sub(r"[^a-z0-9]+", "", s)
+    s = strip_accents(val.lower())
+    s = re.sub(r"(\d)[.,](\d)", r"\1_\2", s)
+    s = re.sub(r"[^a-z0-9_]+", " ", s)
+    s = s.replace("_", ".")
+    s = re.sub(r"\s+", "", s).strip()
     return s or None
 
 
@@ -667,8 +706,9 @@ def _precision_block(pairs_subset: list[dict[str, Any]], exclude_uncertain: bool
 
 
 def evaluar_f1(names: list[dict[str, Any]], labels_nombres: dict[str, dict[str, Any]]) -> dict[str, Any]:
-    """Evalúa F1 (extracción de nombres) con el registro de la guía 6."""
-    labeled_items = [n for n in names if n["item_id"] in labels_nombres]
+    """Evalúa F1 (extracción de nombres) con el registro de la guía 6, excluyendo repeticiones."""
+    orig_names = [n for n in names if not n.get("rep_of")]
+    labeled_items = [n for n in orig_names if n["item_id"] in labels_nombres]
     if not labeled_items:
         empty_attr = {
             "n": 0,
@@ -676,13 +716,13 @@ def evaluar_f1(names: list[dict[str, Any]], labels_nombres: dict[str, dict[str, 
             "errores": 0,
             "acierto": {"p": 0.0, "wilson_95": [0.0, 1.0]},
             "cobertura": {"n_conocidos": 0, "afirmados": 0, "p": 0.0, "wilson_95": [0.0, 1.0]},
-            "afirmado_incorrecto": {"n": 0, "incorrectos": 0, "p": 0.0, "wilson_95": [0.0, 1.0]},
+            "afirmado_incorrecto": {"n": 0, "n_afirmados": 0, "incorrectos": 0, "p": 0.0, "p_sobre_afirmados": 0.0, "wilson_95": [0.0, 1.0]},
             "umbral_b1": 0.98,
             "veredicto": "EVIDENCIA INSUFICIENTE",
         }
         return {
             "n_etiquetados": 0,
-            "n_total": len(names),
+            "n_total": len(orig_names),
             "por_atributo": {
                 "marca": dict(empty_attr, umbral_b1=0.98),
                 "unidades": dict(empty_attr, umbral_b1=0.97),
@@ -834,13 +874,15 @@ def evaluar_f1(names: list[dict[str, Any]], labels_nombres: dict[str, dict[str, 
         lo_cob, hi_cob = wilson(afirmados_en_con, n_con)
 
         # afirmado incorrecto: la v0 afirma algo distinto de la etiqueta, o afirma algo cuando la etiqueta es desconocida
+        n_afirmados = sum(1 for _, _, _, v0_k, _ in recs if v0_k)
         afirmados_incorrectos = sum(1 for _, _, _, v0_k, eq in recs if v0_k and not eq)
         p_inc = (afirmados_incorrectos / n) if n > 0 else 0.0
-        lo_inc, hi_inc = wilson(afirmados_incorrectos, n)
+        p_inc_af = (afirmados_incorrectos / n_afirmados) if n_afirmados > 0 else 0.0
+        lo_inc, hi_inc = wilson(afirmados_incorrectos, n_afirmados) if n_afirmados > 0 else (0.0, 1.0)
 
         if n == 0:
             verdict = "EVIDENCIA INSUFICIENTE"
-        elif p_ac < umbral or p_inc > 0.01:
+        elif p_ac < umbral or p_inc_af > 0.01:
             verdict = "NO CUMPLE"
         elif lo_ac < umbral - 0.03:
             verdict = "EVIDENCIA INSUFICIENTE"
@@ -860,8 +902,10 @@ def evaluar_f1(names: list[dict[str, Any]], labels_nombres: dict[str, dict[str, 
             },
             "afirmado_incorrecto": {
                 "n": n,
+                "n_afirmados": n_afirmados,
                 "incorrectos": afirmados_incorrectos,
                 "p": p_inc,
+                "p_sobre_afirmados": p_inc_af,
                 "wilson_95": [lo_inc, hi_inc],
             },
             "umbral_b1": umbral,
@@ -887,7 +931,7 @@ def evaluar_f1(names: list[dict[str, Any]], labels_nombres: dict[str, dict[str, 
 
     return {
         "n_etiquetados": len(labeled_items),
-        "n_total": len(names),
+        "n_total": len(orig_names),
         "por_atributo": por_atributo,
         "por_tienda": por_tienda,
         "distribucion_combo": dist_combo,
@@ -958,7 +1002,12 @@ def evaluate(fixtures: Path, division: str) -> dict[str, Any]:
                 f"Error: Faltan etiquetas o hay pendientes en test. Pares pendientes: {len(missing_p)}, Nombres sin etiqueta: {len(missing_n)}"
             )
 
-    labeled_pairs = [p for p in pairs if p["etiqueta"] != "SIN_ETIQUETA"]
+    # Excluir repeticiones ciegas (rep_of != None) de todas las métricas de modelo;
+    # las repeticiones solo se usan en compute_blind_consistency().
+    labeled_pairs = [
+        p for p in pairs
+        if not p.get("rep_of") and p["etiqueta"] != "SIN_ETIQUETA"
+    ]
 
     # 1. Métrica A1: pares NON_MATCH con decisión N1 o N2 (cuenta una vez por cada atributo) + UNCERTAIN aprobados aparte
     a1_errors: dict[str, list[str]] = defaultdict(list)
@@ -1029,16 +1078,36 @@ def evaluate(fixtures: Path, division: str) -> dict[str, Any]:
         if v == "EVIDENCIA INSUFICIENTE":
             dictamen_a2 = "EVIDENCIA INSUFICIENTE"
 
-    # 3. Falsos conflictos (B2): de los pares MATCH, la fracción con algún candado en 'c', por candado
+    # 3. Falsos conflictos (B2):
+    # - Global sobre todos los MATCH (con pesos ajustados por fracción de división)
+    # - En Z1+Z2 (pares por código, equivalente directo a B2 en F3 del § 10), que gobierna el dictamen
     candados_criticos = ("g_marca", "g_contenido", "g_pack", "g_envase")
     match_pairs = [p for p in labeled_pairs if p["etiqueta"] == "MATCH"]
     n_match = len(match_pairs)
     any_c_hits = [any(p.get(g) == "c" for g in candados_criticos) for p in match_pairs]
     k_any_c = sum(1 for h in any_c_hits if h)
     lo_fc, hi_fc = wilson(k_any_c, n_match)
-    w_match = [1.0 / float(p.get("pi") or 1.0) for p in match_pairs]
+    w_match = [pair_weight(p, division=division, adjust_division=True) for p in match_pairs]
     p_fc_w, neff_fc_w = weighted_proportion(any_c_hits, w_match)
     lo_fc_w, hi_fc_w = wilson(p_fc_w * neff_fc_w, neff_fc_w)
+
+    z12_code_match = [p for p in match_pairs if p.get("zona") in ("Z1", "Z2")]
+    n_z12_code = len(z12_code_match)
+    z12_c_hits = [any(p.get(g) == "c" for g in candados_criticos) for p in z12_code_match]
+    k_z12_c = sum(1 for h in z12_c_hits if h)
+    lo_z12_fc, hi_z12_fc = wilson(k_z12_c, n_z12_code)
+    w_z12_code = [pair_weight(p, division=division, adjust_division=True) for p in z12_code_match]
+    p_z12_fc_w, neff_z12_fc = weighted_proportion(z12_c_hits, w_z12_code)
+    lo_z12_fc_w, hi_z12_fc_w = wilson(p_z12_fc_w * neff_z12_fc, neff_z12_fc)
+
+    if n_z12_code == 0:
+        b2_verdict = "EVIDENCIA INSUFICIENTE"
+    elif p_z12_fc_w > 0.03:
+        b2_verdict = "NO CUMPLE"
+    elif hi_z12_fc_w > 0.05:
+        b2_verdict = "EVIDENCIA INSUFICIENTE"
+    else:
+        b2_verdict = "CUMPLE"
 
     fc_por_candado: dict[str, Any] = {}
     for g in ("g_marca", "g_contenido", "g_pack", "g_envase", "g_cabeza"):
@@ -1056,13 +1125,15 @@ def evaluate(fixtures: Path, division: str) -> dict[str, Any]:
         "con_algun_conflicto": k_any_c,
         "sin_pesos": {"p": (k_any_c / n_match) if n_match else 0.0, "wilson_95": [lo_fc, hi_fc]},
         "ponderada": {"p": p_fc_w, "n_efectivo": neff_fc_w, "wilson_95": [lo_fc_w, hi_fc_w]},
+        "por_codigo_z1_z2": {
+            "n_match": n_z12_code,
+            "con_algun_conflicto": k_z12_c,
+            "sin_pesos": {"p": (k_z12_c / n_z12_code) if n_z12_code else 0.0, "wilson_95": [lo_z12_fc, hi_z12_fc]},
+            "ponderada": {"p": p_z12_fc_w, "n_efectivo": neff_z12_fc, "wilson_95": [lo_z12_fc_w, hi_z12_fc_w]},
+        },
         "por_candado": fc_por_candado,
         "umbral_b2": 0.03,
-        "veredicto": (
-            "EVIDENCIA INSUFICIENTE"
-            if n_match == 0
-            else ("CUMPLE" if (k_any_c / n_match) <= 0.03 else "NO CUMPLE")
-        ),
+        "veredicto": b2_verdict,
     }
 
     # 4. Cobertura de vetos: de los NON_MATCH por contenido, pack o presentacion, fracción con candado en 'c'
@@ -1111,13 +1182,20 @@ def evaluate(fixtures: Path, division: str) -> dict[str, Any]:
         "por_candado": u_por_candado,
     }
 
-    # 6. Recall del blocking (B3): de los MATCH de Z1 y Z2, fracción ponderada con en_blocking
-    z12_match = [p for p in labeled_pairs if p.get("zona") in ("Z1", "Z2") and p["etiqueta"] == "MATCH"]
+    # 6. Recall del blocking (B3): de los MATCH propios (sin marketplace) de Z1 y Z2,
+    # fracción ponderada (ajustada por fracción de división) con en_blocking
+    z12_match = [
+        p for p in labeled_pairs
+        if p.get("zona") in ("Z1", "Z2")
+        and p["etiqueta"] == "MATCH"
+        and not p.get("a", {}).get("mkt", False)
+        and not p.get("b", {}).get("mkt", False)
+    ]
     n_z12 = len(z12_match)
     hits_blk = [bool(p.get("en_blocking")) for p in z12_match]
     k_blk = sum(1 for h in hits_blk if h)
     lo_blk, hi_blk = wilson(k_blk, n_z12)
-    w_z12 = [1.0 / float(p.get("pi") or 1.0) for p in z12_match]
+    w_z12 = [pair_weight(p, division=division, adjust_division=True) for p in z12_match]
     p_blk_w, neff_blk = weighted_proportion(hits_blk, w_z12)
     lo_blk_w, hi_blk_w = wilson(p_blk_w * neff_blk, neff_blk)
     recall_blocking = {
@@ -1133,36 +1211,49 @@ def evaluate(fixtures: Path, division: str) -> dict[str, Any]:
         ),
     }
 
-    # 7. Fellegi-Sunter (pesos solo de entrenamiento; umbral en calibración)
-    train_labeled = [p for p in pairs_by_div.get("entrenamiento", []) if p.get("etiqueta") in ("MATCH", "NON_MATCH")]
+    # 7. Fellegi-Sunter (pesos solo de entrenamiento originales; umbral en calibración originales)
+    train_labeled = [
+        p for p in pairs_by_div.get("entrenamiento", [])
+        if not p.get("rep_of") and p.get("etiqueta") in ("MATCH", "NON_MATCH")
+    ]
     fs_weights = fit_fs(train_labeled)
 
     for div_pairs in pairs_by_div.values():
         for p in div_pairs:
             p["fs_score"] = score_fs_row(p, fs_weights)
 
-    # Umbral en calibración: menor peso t tal que entre los pares sin veto con peso >= t,
-    # el límite inferior de Wilson de la precisión estricta sea >= 0.97
+    # Umbral en calibración (pares originales sin veto de Z3-Z6):
+    # menor peso t tal que entre los pares con peso >= t, la precisión estricta puntual >= 0.99
+    # y el límite inferior de Wilson >= 0.90 (nota: en calibración n_match en Z3-Z6 < 125, así que
+    # el umbral estricto wilson >= 0.97 es inalcanzable; se reportan ambos criterios).
     cal_candidates = [
         p for p in pairs_by_div.get("calibracion", [])
-        if p.get("etiqueta") != "SIN_ETIQUETA" and p.get("decision_v0") != "veto"
+        if not p.get("rep_of")
+        and p.get("etiqueta") != "SIN_ETIQUETA"
+        and p.get("decision_v0") != "veto"
+        and p.get("zona") in ("Z3", "Z4", "Z5", "Z6")
     ]
     thresholds_cand = sorted({float(p["fs_score"]) for p in cal_candidates})
     chosen_threshold: float | str = "sin umbral"
+    chosen_threshold_wilson97: float | str = "sin umbral"
     for t in thresholds_cand:
         above = [p for p in cal_candidates if float(p["fs_score"]) >= t]
         if not above:
             continue
         k_ok_t = sum(1 for p in above if p["etiqueta"] == "MATCH")
+        p_t = k_ok_t / len(above)
         lo_t, _ = wilson(k_ok_t, len(above))
-        if lo_t >= 0.97:
+        if chosen_threshold == "sin umbral" and p_t >= 0.99 and lo_t >= 0.90:
             chosen_threshold = t
-            break
+        if chosen_threshold_wilson97 == "sin umbral" and lo_t >= 0.97:
+            chosen_threshold_wilson97 = t
 
     if isinstance(chosen_threshold, float):
         div_above = [
             p for p in labeled_pairs
-            if p.get("decision_v0") != "veto" and float(p["fs_score"]) >= chosen_threshold
+            if p.get("decision_v0") != "veto"
+            and p.get("zona") in ("Z3", "Z4", "Z5", "Z6")
+            and float(p["fs_score"]) >= chosen_threshold
         ]
         prec_en_umbral = _precision_block(div_above, exclude_uncertain=False)
     else:
@@ -1172,6 +1263,7 @@ def evaluate(fixtures: Path, division: str) -> dict[str, Any]:
         "n_entrenamiento_usados": len(train_labeled),
         "pesos": fs_weights,
         "umbral_calibracion": chosen_threshold,
+        "umbral_calibracion_wilson97": chosen_threshold_wilson97,
         "desempeno_en_umbral": prec_en_umbral,
     }
 
@@ -1464,7 +1556,7 @@ def write_report(metrics: dict[str, Any], out_dir: Path) -> Path:
         "## Resumen de Criterios",
         "",
         "| Criterio | Subcriterio | Casos / Efectivo | Errores | Estimación | Wilson 95% | Dictamen |",
-        "|---|---|---:|---:|---:|---|---|\n",
+        "|---|---|---:|---:|---:|---|---|",
     ]
 
     # A1
@@ -1499,13 +1591,15 @@ def write_report(metrics: dict[str, Any], out_dir: Path) -> Path:
         else:
             lines.append(f"| **B1** | F1 `{attr_k}` | 0 | — | {ainfo.get('estado', 'no medido')} | — | **{ainfo.get('veredicto', 'EVIDENCIA INSUFICIENTE')}** |")
 
-    # B2 falsos conflictos
+    # B2 falsos conflictos (sobre Z1+Z2 ponderado ajustado)
     if fc:
-        n_m = fc.get("n_match", 0)
-        k_fc = fc.get("con_algun_conflicto", 0)
-        p_fc = (fc.get("sin_pesos") or {}).get("p", 0.0)
-        ci_fc = _fmt_ci((fc.get("sin_pesos") or {}).get("wilson_95", [0.0, 1.0]))
-        lines.append(f"| **B2** | Falsos conflictos en MATCH | {n_m} | {k_fc} | {p_fc * 100:.2f}% | {ci_fc} | **{fc.get('veredicto', 'N/A')}** |")
+        fc_z = fc.get("por_codigo_z1_z2") or {}
+        n_m = fc_z.get("n_match", fc.get("n_match", 0))
+        k_fc = fc_z.get("con_algun_conflicto", fc.get("con_algun_conflicto", 0))
+        pond_z = fc_z.get("ponderada") or fc.get("sin_pesos") or {}
+        p_fc = pond_z.get("p", 0.0)
+        ci_fc = _fmt_ci(pond_z.get("wilson_95", [0.0, 1.0]))
+        lines.append(f"| **B2** | Falsos conflictos en MATCH (Z1/Z2 ponderado) | {n_m} | {k_fc} | {p_fc * 100:.2f}% | {ci_fc} | **{fc.get('veredicto', 'N/A')}** |")
 
     # B3 recall blocking
     if rb:

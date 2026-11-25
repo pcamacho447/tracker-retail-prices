@@ -806,5 +806,67 @@ def test_verificar_no_escribe_ni_mide(populated_fixtures, capsys):
         assert forbidden not in captured
 
 
+def test_repeticiones_excluidas_de_metricas_modelo(populated_fixtures):
+    fixtures = populated_fixtures
+    p_train = [json.loads(line) for line in (fixtures / "pares_entrenamiento.jsonl").read_text().splitlines() if line.strip()]
+    n_train = [json.loads(line) for line in (fixtures / "nombres_entrenamiento.jsonl").read_text().splitlines() if line.strip()]
+    orig_z1 = [p for p in p_train if p["zona"] == "Z1" and not p.get("rep_of")]
+    orig_n = [n for n in n_train if not n.get("rep_of")]
+
+    with (fixtures / "etiquetas_pares.jsonl").open("w", encoding="utf-8") as f:
+        for p in p_train:
+            f.write(json.dumps({"item_id": p["item_id"], "etiqueta": "MATCH", "atributos": [], "ts": "2026-11-18T10:00:00-05:00"}) + "\n")
+    with (fixtures / "etiquetas_nombres.jsonl").open("w", encoding="utf-8") as f:
+        for n in n_train:
+            f.write(json.dumps({"item_id": n["item_id"], "combo": False, "al_peso": False, "unidades": 1, "contenido_valor": 1000.0, "contenido_unidad": "g", "contenido_es": "unidad", "marca": n["producto"]["brand"]}) + "\n")
+
+    res = evaluate(fixtures, "entrenamiento")
+    assert res["A2"]["niveles"]["N1"]["n_evaluados"] == len(orig_z1)
+    assert res["F1"]["n_etiquetados"] == len(orig_n)
+
+
+def test_fit_fs_signos_no_invertidos_con_z6_extremo():
+    # Simula entrenamiento con 50 MATCH en Z1 (pi=0.5), 1 MATCH en Z6 (pi=1e-5) y 50 NON_MATCH en Z6 (pi=1e-5)
+    rows = []
+    for i in range(50):
+        rows.append({
+            "item_id": f"M{i}", "rep_of": None, "zona": "Z1", "division": "entrenamiento",
+            "pi": 0.5, "etiqueta": "MATCH",
+            "g_marca": "e", "g_contenido": "e", "g_pack": "e", "g_nucleo": "igual",
+            "g_envase": "e", "g_cabeza": "e", "tfidf": 0.95,
+        })
+    rows.append({
+        "item_id": "MZ6", "rep_of": None, "zona": "Z6", "division": "entrenamiento",
+        "pi": 1e-5, "etiqueta": "MATCH",
+        "g_marca": "e", "g_contenido": "u", "g_pack": "u", "g_nucleo": "subconjunto",
+        "g_envase": "u", "g_cabeza": "e", "tfidf": 0.45,
+    })
+    for i in range(50):
+        rows.append({
+            "item_id": f"N{i}", "rep_of": None, "zona": "Z6", "division": "entrenamiento",
+            "pi": 1e-5, "etiqueta": "NON_MATCH",
+            "g_marca": "c", "g_contenido": "c", "g_pack": "c", "g_nucleo": "difiere",
+            "g_envase": "c", "g_cabeza": "c", "tfidf": 0.2,
+        })
+    w = fit_fs(rows)
+    assert w["g_envase"]["e"] > w["g_envase"]["c"]
+    assert w["g_marca"]["e"] > w["g_marca"]["c"]
+    assert w["g_cabeza"]["e"] > w["g_cabeza"]["c"]
+    assert w["g_contenido"]["e"] > w["g_contenido"]["c"]
+
+
+def test_write_report_markdown_sin_linea_vacia_en_tabla(populated_fixtures, tmp_path):
+    fixtures = populated_fixtures
+    p_train = [json.loads(line) for line in (fixtures / "pares_entrenamiento.jsonl").read_text().splitlines() if line.strip()]
+    with (fixtures / "etiquetas_pares.jsonl").open("w", encoding="utf-8") as f:
+        for p in p_train:
+            f.write(json.dumps({"item_id": p["item_id"], "etiqueta": "MATCH", "atributos": [], "ts": "2026-11-18T10:00:00-05:00"}) + "\n")
+    res = evaluate(fixtures, "entrenamiento")
+    md_path = write_report(res, tmp_path)
+    text = md_path.read_text(encoding="utf-8")
+    assert "|---|---|---:|---:|---:|---|---|\n| **A1**" in text
+
+
+
 
 
