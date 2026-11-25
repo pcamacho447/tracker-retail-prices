@@ -282,12 +282,12 @@ def test_open_history_gold_views_over_fichas(tmp_path):
         tables = {r[0] for r in con.sql("SHOW TABLES").fetchall()}
         assert {"fichas", "precio_unitario", "mismo_producto"} <= tables
 
-        pu_m1 = con.sql("SELECT precio_por_unidad_base, medida_base FROM precio_unitario WHERE sku_id = 'm1'").fetchone()
+        pu_m1 = con.execute("SELECT precio_por_unidad_base, medida_base FROM precio_unitario WHERE sku_id = 'm1'").fetchone()
         assert pu_m1 == (12.5, "kg")
-        pu_combo = con.sql("SELECT combo, precio_por_unidad_base FROM precio_unitario WHERE sku_id = 'p_combo'").fetchone()
+        pu_combo = con.execute("SELECT combo, precio_por_unidad_base FROM precio_unitario WHERE sku_id = 'p_combo'").fetchone()
         assert pu_combo == (True, None)
 
-        mp = {r[0]: (r[1], r[2], r[3]) for r in con.sql("SELECT gtin, n_tiendas, precio_min, tiene_conflicto_ficha FROM mismo_producto").fetchall()}
+        mp = {r[0]: (r[1], r[2], r[3]) for r in con.execute("SELECT gtin, n_tiendas, precio_min, tiene_conflicto_ficha FROM mismo_producto").fetchall()}
         assert mp["07750000000011"] == (2, 5.0, False)
         assert mp["07750000000028"] == (2, 10.0, True)
     finally:
