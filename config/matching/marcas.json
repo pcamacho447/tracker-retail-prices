@@ -1,0 +1,33 @@
+{
+  "version_esquema": 1,
+  "genericas": [
+    "generico",
+    "generica",
+    "sinmarca",
+    "sm",
+    "otro",
+    "otros",
+    "varios",
+    "na",
+    "ninguna"
+  ],
+  "alias": {
+    "ecofresh": "ecofresh",
+    "santis": "santiago",
+    "dioxil": "dioxill",
+    "dioxillplus": "dioxill",
+    "vitapluss": "vitaplus",
+    "altoslashormigas": "altolashormigas",
+    "lacasamarimiel": "marimiel",
+    "reeses": "reeses",
+    "oralb": "oralb",
+    "haagendazs": "haagendazs"
+  },
+  "submarcas": {
+    "sbelt": "laive",
+    "dore": "nestle",
+    "untadeli": "delice",
+    "tentacion": "victoria",
+    "casino": "victoria"
+  }
+}

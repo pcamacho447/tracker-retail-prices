@@ -1,0 +1,32 @@
+{
+  "version_esquema": 1,
+  "clases": {
+    "lata": ["lata", "latas"],
+    "caja": ["caja", "cajas", "tetrapak", "tetra pak", "tetra", "display"],
+    "bolsa": ["bolsa", "bolsas", "bolsita", "bolsitas"],
+    "doypack": ["doypack", "doypck", "pouch"],
+    "sobre": ["sobre", "sobres", "sachet", "sachets"],
+    "botella": ["botella", "botellas"],
+    "frasco": ["frasco", "frascos"],
+    "pote": ["pote", "potes", "tarro", "tarros"],
+    "vaso": ["vaso", "vasos"],
+    "galonera": ["galonera", "galon", "bidon"],
+    "barra": ["barra", "barras"],
+    "spray": ["spray", "aerosol", "atomizador"],
+    "tubo": ["tubo", "tubos"],
+    "blister": ["blister"],
+    "bandeja": ["bandeja", "bandejas"]
+  },
+  "compatibles": [
+    ["bolsa", "doypack"],
+    ["botella", "frasco"],
+    ["pote", "frasco"]
+  ],
+  "genericos": [
+    "envase",
+    "empaque",
+    "paquete",
+    "pack",
+    "unidad"
+  ]
+}

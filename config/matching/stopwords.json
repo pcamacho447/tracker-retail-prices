@@ -1,0 +1,14 @@
+{
+  "version_esquema": 1,
+  "stopwords": [
+    "de", "del", "la", "el", "los", "las", "y", "e", "o", "u", "en", "para", "con", "sin",
+    "a", "al", "por", "su", "sus", "un", "una", "unos", "unas", "x", "sabor", "aroma",
+    "aprox", "tipo", "estilo", "uso", "domestico", "nuevo", "nueva", "edicion",
+    "pack", "paquete", "empaque", "envase", "und", "un", "ud", "uds", "unds", "unid",
+    "unidad", "unidades", "u", "pza", "pzas", "pieza", "piezas",
+    "sixpack", "tripack", "twopack", "duopack", "bipack", "fourpack", "twelvepack", "six",
+    "botella", "bolsa", "bolsita", "lata", "caja", "frasco", "doypack", "doypck", "pouch",
+    "pote", "sobre", "bandeja", "tetrapak", "tetra", "sachet", "tarro", "vaso",
+    "galonera", "bidon", "barra", "display", "tubo", "blister", "spray", "aerosol"
+  ]
+}
