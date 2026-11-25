@@ -17,6 +17,9 @@ from typing import Any
 import duckdb
 import polars as pl
 
+from scripts.matching import load_rules
+from scripts.matching.comparador import compare_extracted_v1, decide_v1
+from scripts.matching.extractor import CompiledRules, extract_record_v1
 from scripts.referencia.baseline_v0 import BASELINE_VERSION, load_day, extract_v0, FACT, macro_categoria
 from scripts.referencia.consolidar import etiquetas_vigentes
 from scripts.referencia.estadistica import (
@@ -668,7 +671,12 @@ def compute_blind_consistency(fixtures: Path) -> dict[str, Any]:
     }
 
 
-def _precision_block(pairs_subset: list[dict[str, Any]], exclude_uncertain: bool = False) -> dict[str, Any]:
+def _precision_block(
+    pairs_subset: list[dict[str, Any]],
+    exclude_uncertain: bool = False,
+    division: str | None = None,
+    adjust_division: bool = False,
+) -> dict[str, Any]:
     filtered = [
         p for p in pairs_subset
         if p.get("etiqueta") != "SIN_ETIQUETA"
@@ -681,7 +689,7 @@ def _precision_block(pairs_subset: list[dict[str, Any]], exclude_uncertain: bool
     p_raw = (k_ok_raw / n) if n > 0 else 0.0
     lo_raw, hi_raw = wilson(k_ok_raw, n)
 
-    weights = [1.0 / float(p.get("pi") or 1.0) for p in filtered]
+    weights = [pair_weight(p, division=division, adjust_division=adjust_division) for p in filtered]
     p_w, n_eff = weighted_proportion(hits, weights)
     k_ok_eff = p_w * n_eff
     lo_w, hi_w = wilson(k_ok_eff, n_eff)
@@ -705,7 +713,11 @@ def _precision_block(pairs_subset: list[dict[str, Any]], exclude_uncertain: bool
     }
 
 
-def evaluar_f1(names: list[dict[str, Any]], labels_nombres: dict[str, dict[str, Any]]) -> dict[str, Any]:
+def evaluar_f1(
+    names: list[dict[str, Any]],
+    labels_nombres: dict[str, dict[str, Any]],
+    motor: str = "v0",
+) -> dict[str, Any]:
     """Evalúa F1 (extracción de nombres) con el registro de la guía 6, excluyendo repeticiones."""
     orig_names = [n for n in names if not n.get("rep_of")]
     labeled_items = [n for n in orig_names if n["item_id"] in labels_nombres]
@@ -739,40 +751,49 @@ def evaluar_f1(names: list[dict[str, Any]], labels_nombres: dict[str, dict[str, 
             "distribucion_al_peso": {"true": 0, "false": 0, "null": 0},
         }
 
-    schema_overrides = {
-        "item_id": pl.String,
-        "retailer": pl.String,
-        "sku_id": pl.String,
-        "mkt": pl.Boolean,
-        "departamento": pl.String,
-        "raw_name": pl.String,
-        "brand": pl.String,
-        "category_path": pl.String,
-        "gtin": pl.String,
-        "gtin_interno": pl.Boolean,
-        "measurement_unit": pl.String,
-        "product_url": pl.String,
-    }
-    prod_rows = []
-    for n in labeled_items:
-        pr = n.get("producto", {})
-        prod_rows.append({
-            "item_id": str(n["item_id"]),
-            "retailer": str(pr.get("retailer") or n.get("tienda") or ""),
-            "sku_id": str(pr.get("sku_id") or n["item_id"]),
-            "mkt": bool(pr.get("mkt", False)),
-            "departamento": pr.get("departamento"),
-            "raw_name": pr.get("raw_name") or "",
-            "brand": pr.get("brand"),
-            "category_path": pr.get("category_path"),
-            "gtin": pr.get("gtin"),
-            "gtin_interno": bool(pr.get("gtin_interno", False)),
-            "measurement_unit": pr.get("measurement_unit"),
-            "product_url": pr.get("product_url"),
-        })
+    ext_by_id: dict[str, dict[str, Any]] = {}
+    if motor == "v1":
+        compiled = CompiledRules(load_rules())
+        for n in labeled_items:
+            pr = n.get("producto", {})
+            ext_by_id[n["item_id"]] = extract_record_v1(
+                pr.get("raw_name"), pr.get("brand"), pr.get("measurement_unit"), compiled
+            )
+    else:
+        schema_overrides = {
+            "item_id": pl.String,
+            "retailer": pl.String,
+            "sku_id": pl.String,
+            "mkt": pl.Boolean,
+            "departamento": pl.String,
+            "raw_name": pl.String,
+            "brand": pl.String,
+            "category_path": pl.String,
+            "gtin": pl.String,
+            "gtin_interno": pl.Boolean,
+            "measurement_unit": pl.String,
+            "product_url": pl.String,
+        }
+        prod_rows = []
+        for n in labeled_items:
+            pr = n.get("producto", {})
+            prod_rows.append({
+                "item_id": str(n["item_id"]),
+                "retailer": str(pr.get("retailer") or n.get("tienda") or ""),
+                "sku_id": str(pr.get("sku_id") or n["item_id"]),
+                "mkt": bool(pr.get("mkt", False)),
+                "departamento": pr.get("departamento"),
+                "raw_name": pr.get("raw_name") or "",
+                "brand": pr.get("brand"),
+                "category_path": pr.get("category_path"),
+                "gtin": pr.get("gtin"),
+                "gtin_interno": bool(pr.get("gtin_interno", False)),
+                "measurement_unit": pr.get("measurement_unit"),
+                "product_url": pr.get("product_url"),
+            })
 
-    df_extracted = extract_v0(pl.DataFrame(prod_rows, schema=schema_overrides).lazy()).collect()
-    ext_by_id = {row["item_id"]: row for row in df_extracted.to_dicts()}
+        df_extracted = extract_v0(pl.DataFrame(prod_rows, schema=schema_overrides).lazy()).collect()
+        ext_by_id = {row["item_id"]: row for row in df_extracted.to_dicts()}
 
     dist_combo = {"true": 0, "false": 0}
     dist_peso = {"true": 0, "false": 0, "null": 0}
@@ -809,9 +830,16 @@ def evaluar_f1(names: list[dict[str, Any]], labels_nombres: dict[str, dict[str, 
 
         # 1. Marca: aplica a todos (incluidos combos y al peso)
         lbl_brand = _norm_brand_key(lbl.get("marca"))
-        v0_brand = ext.get("brand_key") or None
-        if v0_brand == "":
-            v0_brand = None
+        if motor == "v1":
+            if lbl_brand in compiled.marcas_genericas:
+                lbl_brand = None
+            elif lbl_brand is not None:
+                lbl_brand = compiled.marcas_alias.get(lbl_brand, lbl_brand)
+            v0_brand = ext.get("marca_norm")
+        else:
+            v0_brand = ext.get("brand_key") or None
+            if v0_brand == "":
+                v0_brand = None
         eq_brand = (lbl_brand == v0_brand)
         eval_records["marca"].append((iid, tienda, lbl_brand is not None, v0_brand is not None, eq_brand))
 
@@ -819,27 +847,32 @@ def evaluar_f1(names: list[dict[str, Any]], labels_nombres: dict[str, dict[str, 
         if is_combo or is_peso:
             continue
 
-        # 2. Unidades: n_pack si hay c_qty; si no, piezas o n_pack
+        # 2. Unidades
         lbl_unid = lbl.get("unidades")
-        if ext.get("c_qty") is not None:
-            v0_unid = ext.get("n_pack")
+        if motor == "v1":
+            v0_unid = ext.get("unidades") if ext.get("unidades_estado") == "ok" else None
         else:
-            v0_unid = ext.get("piezas") if ext.get("piezas") is not None else ext.get("n_pack")
-        # Nota: en v0 sin c_qty ni pack_stated ni cnt, piezas y n_pack son None, aunque en la tienda un producto suelto sin número explícito es 1 unidad cuando no tiene número.
-        # Pero evaluamos exactamente la regla de la tabla del plan: `n_pack` si hay `c_qty`; si no, `piezas` o `n_pack`.
+            if ext.get("c_qty") is not None:
+                v0_unid = ext.get("n_pack")
+            else:
+                v0_unid = ext.get("piezas") if ext.get("piezas") is not None else ext.get("n_pack")
         eq_unid = (lbl_unid == v0_unid)
         eval_records["unidades"].append((iid, tienda, lbl_unid is not None, v0_unid is not None, eq_unid))
 
         # 3. Contenido total y 4. Unidad de medida
         lbl_tot, lbl_unit = _norm_content_total(lbl)
-        v0_c_qty = ext.get("c_qty")
-        v0_n_pack = ext.get("n_pack")
-        v0_c_unit = ext.get("c_unit")
-        if v0_c_qty is not None:
-            mult_pack = float(v0_n_pack) if v0_n_pack is not None else 1.0
-            v0_tot = round(float(v0_c_qty) * mult_pack, 3)
+        if motor == "v1":
+            v0_tot = ext.get("contenido_total") if ext.get("contenido_estado") == "ok" else None
+            v0_c_unit = ext.get("contenido_unidad_base") if ext.get("contenido_estado") == "ok" else None
         else:
-            v0_tot = None
+            v0_c_qty = ext.get("c_qty")
+            v0_n_pack = ext.get("n_pack")
+            v0_c_unit = ext.get("c_unit")
+            if v0_c_qty is not None:
+                mult_pack = float(v0_n_pack) if v0_n_pack is not None else 1.0
+                v0_tot = round(float(v0_c_qty) * mult_pack, 3)
+            else:
+                v0_tot = None
 
         if lbl_tot is None and v0_tot is None:
             eq_tot = True
@@ -939,8 +972,8 @@ def evaluar_f1(names: list[dict[str, Any]], labels_nombres: dict[str, dict[str, 
     }
 
 
-def evaluate(fixtures: Path, division: str) -> dict[str, Any]:
-    """Evalúa la división dada."""
+def evaluate(fixtures: Path, division: str, motor: str = "v0") -> dict[str, Any]:
+    """Evalúa la división dada usando el motor 'v0' (congelado) o 'v1' (reglas/diccionarios)."""
     verify_fixtures_integrity(fixtures)
     verify_unknown_label_ids(fixtures)
 
@@ -949,11 +982,18 @@ def evaluate(fixtures: Path, division: str) -> dict[str, Any]:
     labels_n_p = fixtures / "etiquetas_nombres.jsonl"
     labels_nombres = load_labels(labels_n_p)
 
-    # Cargar pares de las tres divisiones con rasgos recalculados y verificar zonas
+    # Cargar pares de las tres divisiones con rasgos v0 recalculados y verificar zonas (invariante de muestra)
     pairs_by_div, _ = _load_all_pairs_and_verify_zones(fixtures)
     pairs = pairs_by_div.get(division, [])
 
-    # Anotar etiquetas vigentes y decisión v0 en todas las divisiones (para FS en entrenamiento y umbral en calibración)
+    compiled_v1: CompiledRules | None = None
+    version_motor = BASELINE_VERSION
+    if motor == "v1":
+        bundle = load_rules()
+        compiled_v1 = CompiledRules(bundle)
+        version_motor = bundle.version
+
+    # Anotar etiquetas vigentes y decisión (v0 o v1) en todas las divisiones
     for div_key, div_pairs in pairs_by_div.items():
         for p in div_pairs:
             v = vigentes_pares.get(
@@ -971,7 +1011,16 @@ def evaluate(fixtures: Path, division: str) -> dict[str, Any]:
                 p["atributos_error"] = list(v.get("atributos") or [])
                 p["fuente_etiqueta"] = fuente
                 p["motivo_pendiente"] = None
-            p["decision_v0"] = decide_v0(p)
+
+            if motor == "v1" and compiled_v1 is not None:
+                ea = extract_record_v1(p["a"].get("raw_name"), p["a"].get("brand"), p["a"].get("measurement_unit"), compiled_v1)
+                eb = extract_record_v1(p["b"].get("raw_name"), p["b"].get("brand"), p["b"].get("measurement_unit"), compiled_v1)
+                g1 = compare_extracted_v1(p["a"], ea, p["b"], eb, compiled_v1)
+                for gk in ("comparte_codigo", "codigos_distintos", "g_marca", "g_contenido", "g_pack", "g_envase", "g_combo", "g_al_peso", "g_residuo", "g_nucleo", "g_cabeza", "jac", "en_blocking"):
+                    p[gk] = g1[gk]
+                p["decision_v0"] = decide_v1(g1, tfidf=float(p.get("tfidf") or 0.0))
+            else:
+                p["decision_v0"] = decide_v0(p)
             p["tfidf_bin"] = tfidf_bin(p.get("tfidf"))
 
     # Cargar nombres de la división
@@ -1035,27 +1084,31 @@ def evaluate(fixtures: Path, division: str) -> dict[str, Any]:
 
     a1_dictamen = "CUMPLE" if a1_total_pares == 0 else "NO CUMPLE"
 
-    # 2. Métrica A2: Precisión de N1 y N2 (estricta y sin UNCERTAIN; sin pesos y ponderada; por pareja y categoría)
+    # 2. Métrica A2: Precisión de N1 y N2 (en v1 sobre todos los pares decididos N1/N2, con peso corregido por división)
     results_a2: dict[str, Any] = {}
     for nivel, zona in (("N1", "Z1"), ("N2", "Z3")):
-        nivel_pairs = [p for p in labeled_pairs if p.get("zona") == zona and p.get("decision_v0") == nivel]
-        estricta = _precision_block(nivel_pairs, exclude_uncertain=False)
-        sin_unc = _precision_block(nivel_pairs, exclude_uncertain=True)
+        if motor == "v1":
+            nivel_pairs = [p for p in labeled_pairs if p.get("decision_v0") == nivel]
+        else:
+            nivel_pairs = [p for p in labeled_pairs if p.get("zona") == zona and p.get("decision_v0") == nivel]
+        use_adj = (motor == "v1")
+        estricta = _precision_block(nivel_pairs, exclude_uncertain=False, division=division, adjust_division=use_adj)
+        sin_unc = _precision_block(nivel_pairs, exclude_uncertain=True, division=division, adjust_division=use_adj)
 
         por_pareja: dict[str, Any] = {}
         for par in sorted({str(p.get("pareja")) for p in nivel_pairs}):
             sub = [p for p in nivel_pairs if str(p.get("pareja")) == par]
             por_pareja[par] = {
-                "estricta": _precision_block(sub, exclude_uncertain=False),
-                "sin_uncertain": _precision_block(sub, exclude_uncertain=True),
+                "estricta": _precision_block(sub, exclude_uncertain=False, division=division, adjust_division=use_adj),
+                "sin_uncertain": _precision_block(sub, exclude_uncertain=True, division=division, adjust_division=use_adj),
             }
 
         por_categoria: dict[str, Any] = {}
         for cat in sorted({str(p.get("categoria")) for p in nivel_pairs}):
             sub = [p for p in nivel_pairs if str(p.get("categoria")) == cat]
             por_categoria[cat] = {
-                "estricta": _precision_block(sub, exclude_uncertain=False),
-                "sin_uncertain": _precision_block(sub, exclude_uncertain=True),
+                "estricta": _precision_block(sub, exclude_uncertain=False, division=division, adjust_division=use_adj),
+                "sin_uncertain": _precision_block(sub, exclude_uncertain=True, division=division, adjust_division=use_adj),
             }
 
         results_a2[nivel] = {
@@ -1326,14 +1379,19 @@ def evaluate(fixtures: Path, division: str) -> dict[str, Any]:
     }
 
     # 10. F1 (nombres)
-    f1_metrics = evaluar_f1(names, labels_nombres)
+    f1_metrics = evaluar_f1(names, labels_nombres, motor=motor)
 
     # 11. Consistencia a ciegas sobre todas las divisiones
     consistencia = compute_blind_consistency(fixtures)
 
+    # Conteo de decisiones del motor en la división (útil para medir cola de abstención)
+    decisiones_count = dict(Counter(p.get("decision_v0") for p in labeled_pairs))
+
     return {
         "division": division,
-        "baseline": BASELINE_VERSION,
+        "motor": motor,
+        "baseline": version_motor,
+        "decisiones": decisiones_count,
         "fuentes": fuentes_count,
         "pendientes": pendientes_count,
         "A1": {
@@ -1530,8 +1588,10 @@ def write_report(metrics: dict[str, Any], out_dir: Path) -> Path:
     out_dir.mkdir(parents=True, exist_ok=True)
     today = datetime.now(LIMA_TZ).strftime("%Y-%m-%d")
     div = metrics.get("division", "reporte")
-    out_json = out_dir / f"metricas-{div}-{today}.json"
-    out_md = out_dir / f"metricas-{div}-{today}.md"
+    motor = metrics.get("motor", "v0")
+    prefix = f"metricas-{div}-{today}" if motor == "v0" else f"metricas-{motor}-{div}-{today}"
+    out_json = out_dir / f"{prefix}.json"
+    out_md = out_dir / f"{prefix}.md"
 
     with out_json.open("w", encoding="utf-8") as f:
         json.dump(metrics, f, indent=2, sort_keys=True)
@@ -1753,6 +1813,7 @@ def run_rendimiento(repo: Path, dt: str) -> None:
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description="Evaluador del conjunto de referencia.")
     parser.add_argument("--division", choices=["entrenamiento", "calibracion", "test"], help="División a evaluar")
+    parser.add_argument("--motor", choices=["v0", "v1"], default="v0", help="Motor a evaluar (v0 congelado o v1)")
     parser.add_argument("--motivo", default="", help="Motivo de la evaluación")
     parser.add_argument("--piloto", action="store_true", help="Generar informe piloto")
     parser.add_argument("--ronda", type=int, choices=[1, 2, 3], default=3, help="Ronda del piloto (1, 2 o 3)")
@@ -1797,7 +1858,7 @@ def main(argv: list[str] | None = None) -> int:
     if not args.division:
         parser.error("Debe especificar --division, --piloto o --rendimiento.")
 
-    metrics = evaluate(fixtures_dir, args.division)
+    metrics = evaluate(fixtures_dir, args.division, motor=args.motor)
     write_report(metrics, out_dir)
 
     if args.division == "test":
@@ -1808,7 +1869,8 @@ def main(argv: list[str] | None = None) -> int:
             hashes[fn] = compute_file_sha256(fp) if fp.exists() else None
         record = {
             "ts": datetime.now(LIMA_TZ).isoformat(),
-            "baseline": BASELINE_VERSION,
+            "motor": args.motor,
+            "baseline": metrics.get("baseline", BASELINE_VERSION),
             "motivo": args.motivo,
             "sha256_etiquetas": hashes,
             "resumen": metrics["A2"],

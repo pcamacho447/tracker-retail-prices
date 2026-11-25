@@ -213,6 +213,7 @@ def compare_extracted_v1(
             (g_marca == "e")
             or (len(toks_a & toks_b) >= 1 and g_contenido == "e")
             or (len(toks_a & toks_b) >= 2)
+            or (len(toks_a) == 1 and toks_a == toks_b)
         )
     )
 

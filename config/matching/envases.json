@@ -18,7 +18,6 @@
     "bandeja": ["bandeja", "bandejas"]
   },
   "compatibles": [
-    ["bolsa", "doypack"],
     ["botella", "frasco"],
     ["pote", "frasco"]
   ],

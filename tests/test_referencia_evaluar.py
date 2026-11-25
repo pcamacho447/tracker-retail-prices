@@ -867,6 +867,26 @@ def test_write_report_markdown_sin_linea_vacia_en_tabla(populated_fixtures, tmp_
     assert "|---|---|---:|---:|---:|---|---|\n| **A1**" in text
 
 
+def test_evaluate_motor_v1_and_subpopulation_a2(populated_fixtures):
+    fixtures = populated_fixtures
+    p_train = [json.loads(line) for line in (fixtures / "pares_entrenamiento.jsonl").read_text().splitlines() if line.strip()]
+    n_train = [json.loads(line) for line in (fixtures / "nombres_entrenamiento.jsonl").read_text().splitlines() if line.strip()]
+    with (fixtures / "etiquetas_pares.jsonl").open("w", encoding="utf-8") as f:
+        for p in p_train:
+            f.write(json.dumps({"item_id": p["item_id"], "etiqueta": "MATCH", "atributos": [], "ts": "2026-11-18T10:00:00-05:00"}) + "\n")
+    with (fixtures / "etiquetas_nombres.jsonl").open("w", encoding="utf-8") as f:
+        for n in n_train:
+            f.write(json.dumps({"item_id": n["item_id"], "combo": False, "al_peso": False, "unidades": 1, "contenido_valor": 1000.0, "contenido_unidad": "g", "contenido_es": "unidad", "marca": n["producto"]["brand"]}) + "\n")
+
+    res = evaluate(fixtures, "entrenamiento", motor="v1")
+    assert res["motor"] == "v1"
+    assert res["baseline"].startswith("v1.0.0+")
+    assert "decisiones" in res
+    assert res["A1"]["dictamen"] == "CUMPLE"
+    assert res["F1"]["por_atributo"]["unidades"]["acierto"]["p"] == 1.0
+
+
+
 
 
 

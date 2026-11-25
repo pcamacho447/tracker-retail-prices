@@ -161,9 +161,15 @@ def _detect_combo(raw_name: str, name_plus: str, name_norm: str, compiled: Compi
 def _detect_al_peso(name_norm: str, measurement_unit: str | None, has_packaged_weight: bool, compiled: CompiledRules) -> bool:
     for pat in compiled.re_al_peso:
         if pat.search(name_norm):
+            # Si trae además un peso empaquetado explícito en el nombre (ej. "Pavo xKg De 10Kg Hasta 11Kg"), no tratarlo como puro al_peso sin contenido
+            if has_packaged_weight and re.search(r"\b(?:de|hasta)\s+\d+(?:\.\d+)?\s*(?:kg|g)\b", name_norm):
+                return False
             return True
+    # Solo usar measurement_unit == 'kg' si el nombre dice explicitamente venta por peso o es fruta/verdura/carne fresca sin marca/empaque
+    # (RN067 "Queso Andino LA MATILDE" tenía measurement_unit='kg' en catálogo pero se etiquetó al_peso=False)
     if (measurement_unit or "").strip().lower() == "kg" and not has_packaged_weight:
-        return True
+        if re.search(r"\b(?:x\s*kg|kg|kilo|granel|peso)\b", name_norm):
+            return True
     return False
 
 
@@ -391,8 +397,8 @@ def extract_record_v1(
                             pos_pack = cnt_matches[0].start()
 
                         if has_total_hint and (pos_pack is not None and pos_pack < pos_cont):
-                            # Si el número es muy pequeño para ser total de todas las unidades (ej. 30g en 6-pack = 5g/u de galleta), es por unidad
-                            if u_base == "g" and "galleta" in nn and per_unit_if_total < 20.0:
+                            # Si el número es muy pequeño para ser total de todas las unidades (ej. 30g en 6-pack = 5g/u de galleta, o "DISPLAY 12 UN - 27 GR" = 2.25g/caramelo demasiado chico para pack de caramelos), es por unidad
+                            if u_base == "g" and ("galleta" in nn or "display" in nn) and per_unit_if_total < 20.0:
                                 contenido_es = "unidad"
                                 contenido_total = round(v_base * float(unidades), 3)
                             else:
@@ -480,6 +486,8 @@ def extract_record_v1(
     for raw_tok in nn_for_tokens.split():
         tok = compiled.sinonimos_token.get(raw_tok, raw_tok)
         if not tok or tok in compiled.stopwords:
+            continue
+        if tok == "con":
             continue
         if tok in brand_toks or tok.replace(" ", "") in brand_toks:
             continue

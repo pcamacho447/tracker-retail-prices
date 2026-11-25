@@ -58,8 +58,10 @@ adjudicar-pares:
 etiquetar-nombres:
 	.venv/bin/python -m scripts.referencia.etiquetar nombres
 
+MOTOR ?= v0
+
 referencia-metricas:
-	.venv/bin/python -m scripts.referencia.evaluar --division $(DIV) --motivo "$(MOTIVO)"
+	.venv/bin/python -m scripts.referencia.evaluar --division $(DIV) --motor $(MOTOR) --motivo "$(MOTIVO)"
 
 referencia-piloto:
 	.venv/bin/python -m scripts.referencia.evaluar --piloto --ronda 3
