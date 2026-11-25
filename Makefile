@@ -1,4 +1,4 @@
-.PHONY: verify verify-rust verify-py gate release daily daily-dry-run install-timer tablas subido historial kpis kpis-backfill tercera-revision
+.PHONY: verify verify-rust verify-py gate release daily daily-dry-run install-timer tablas subido historial kpis kpis-backfill tercera-revision fichas fichas-dry-run
 
 verify: verify-rust verify-py
 
@@ -71,6 +71,13 @@ referencia-rendimiento:
 
 referencia-verificar:
 	.venv/bin/python -m scripts.referencia.evaluar --verificar
+
+fichas:
+	.venv/bin/python -m scripts.matching.fichas
+
+fichas-dry-run:
+	.venv/bin/python -m scripts.matching.fichas --dry-run
+
 
 
 
