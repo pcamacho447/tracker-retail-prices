@@ -247,4 +247,50 @@ def test_open_history_works_without_kpis_parquet(tmp_path):
     views = [row[0] for row in con.execute("SHOW TABLES").fetchall()]
     assert "precios" in views
     assert "kpis_diarios" not in views
+    assert "fichas" not in views
+
+
+def test_open_history_gold_views_over_fichas(tmp_path):
+    import duckdb
+    from scripts.matching.fichas import build_fichas
+
+    repo = tmp_path
+    period = "2026-11_2026-12"
+    dt = date(2026, 11, 25)
+    _write_test_precios(repo, dt, [
+        {"retailer": "metro", "sku_id": "m1", "selling_price": 5.0},
+        {"retailer": "wong", "sku_id": "w1", "selling_price": 5.5},
+        {"retailer": "plazavea", "sku_id": "p_combo", "selling_price": 20.0},
+        {"retailer": "metro", "sku_id": "m_conf", "selling_price": 10.0},
+        {"retailer": "wong", "sku_id": "w_conf", "selling_price": 18.0},
+    ])
+    _write_test_productos(repo, period, [
+        {"retailer": "metro", "sku_id": "m1", "raw_name": "Leche Gloria Lata 400g", "brand": "GLORIA", "gtin": "07750000000011", "gtin_interno": False},
+        {"retailer": "wong", "sku_id": "w1", "raw_name": "Leche Gloria Lata 400g", "brand": "Gloria", "gtin": "07750000000011", "gtin_interno": False},
+        {"retailer": "plazavea", "sku_id": "p_combo", "raw_name": "Pack Shampoo 400ml + Acondicionador 400ml", "brand": "PANTENE", "gtin": None, "gtin_interno": None},
+        {"retailer": "metro", "sku_id": "m_conf", "raw_name": "Galleta Soda Field 500g", "brand": "FIELD", "gtin": "07750000000028", "gtin_interno": False},
+        {"retailer": "wong", "sku_id": "w_conf", "raw_name": "Galleta Soda Field 1kg", "brand": "FIELD", "gtin": "07750000000028", "gtin_interno": False},
+    ])
+
+    build_fichas(repo)
+    db_path, rejected = open_history(repo)
+    assert rejected == []
+    assert db_path is not None
+
+    con = duckdb.connect(str(db_path), read_only=True)
+    try:
+        tables = {r[0] for r in con.sql("SHOW TABLES").fetchall()}
+        assert {"fichas", "precio_unitario", "mismo_producto"} <= tables
+
+        pu_m1 = con.sql("SELECT precio_por_unidad_base, medida_base FROM precio_unitario WHERE sku_id = 'm1'").fetchone()
+        assert pu_m1 == (12.5, "kg")
+        pu_combo = con.sql("SELECT combo, precio_por_unidad_base FROM precio_unitario WHERE sku_id = 'p_combo'").fetchone()
+        assert pu_combo == (True, None)
+
+        mp = {r[0]: (r[1], r[2], r[3]) for r in con.sql("SELECT gtin, n_tiendas, precio_min, tiene_conflicto_ficha FROM mismo_producto").fetchall()}
+        assert mp["07750000000011"] == (2, 5.0, False)
+        assert mp["07750000000028"] == (2, 10.0, True)
+    finally:
+        con.close()
+
 

@@ -75,7 +75,10 @@ def open_history(repo: Path) -> tuple[Path | None, list[str]]:
     kpis_file = repo / "data" / "reports" / "kpis_diarios.parquet"
     has_kpis = kpis_file.exists()
 
-    if not precios_files and not productos_files and not has_kpis:
+    fichas_file = repo / "data" / "tablas" / "fichas" / "fichas.parquet"
+    has_fichas = fichas_file.exists()
+
+    if not precios_files and not productos_files and not has_kpis and not has_fichas:
         if db_path.exists():
             db_path.unlink()
         return None, rejected
@@ -123,6 +126,116 @@ def open_history(repo: Path) -> tuple[Path | None, list[str]]:
             SELECT * FROM read_parquet('{kpis_file.as_posix()}')
             """
         )
+
+    if has_fichas:
+        con.execute(
+            f"""
+            CREATE VIEW fichas AS
+            SELECT * FROM read_parquet('{fichas_file.as_posix()}')
+            """
+        )
+
+        if precios_files:
+            con.execute(
+                """
+                CREATE VIEW precio_unitario AS
+                SELECT
+                    p.dt,
+                    p.retailer,
+                    p.sku_id,
+                    p.departamento,
+                    p.es_marketplace,
+                    p.selling_price,
+                    p.list_price,
+                    p.card_price,
+                    f.marca_norm,
+                    f.combo,
+                    f.al_peso,
+                    f.unidades,
+                    f.contenido_total,
+                    f.contenido_unidad_base,
+                    f.medida_base,
+                    f.factor_base,
+                    f.envase,
+                    f.estado_ficha,
+                    CASE
+                        WHEN f.combo THEN NULL
+                        WHEN p.selling_price IS NULL OR p.selling_price <= 0 THEN NULL
+                        WHEN f.factor_base IS NULL OR f.factor_base <= 0 THEN NULL
+                        ELSE ROUND(p.selling_price / f.factor_base, 4)
+                    END AS precio_por_unidad_base
+                FROM precios p
+                LEFT JOIN fichas f USING (retailer, sku_id)
+                """
+            )
+
+        if precios_files and productos_files:
+            con.execute(
+                """
+                CREATE VIEW mismo_producto AS
+                WITH base AS (
+                    SELECT
+                        p.dt,
+                        CASE
+                            WHEN coalesce(pr.gtin_interno, false) = false THEN 'gtin:' || pr.gtin
+                            ELSE 'cencosud:' || pr.gtin
+                        END AS grupo_codigo,
+                        pr.gtin,
+                        coalesce(pr.gtin_interno, false) AS gtin_interno,
+                        p.retailer,
+                        p.sku_id,
+                        p.es_marketplace,
+                        pr.raw_name,
+                        p.selling_price,
+                        f.marca_norm,
+                        f.marca_madre,
+                        f.combo,
+                        f.al_peso,
+                        f.unidades,
+                        f.contenido_total,
+                        f.contenido_unidad_base,
+                        f.envase,
+                        f.estado_ficha
+                    FROM precios p
+                    JOIN productos pr USING (retailer, sku_id)
+                    LEFT JOIN fichas f USING (retailer, sku_id)
+                    WHERE pr.gtin IS NOT NULL
+                      AND p.selling_price IS NOT NULL
+                      AND (
+                          coalesce(pr.gtin_interno, false) = false
+                          OR p.retailer IN ('metro', 'wong')
+                      )
+                ),
+                agg AS (
+                    SELECT
+                        dt,
+                        grupo_codigo,
+                        any_value(gtin) AS gtin,
+                        bool_or(gtin_interno) AS gtin_interno,
+                        count(DISTINCT retailer) AS n_tiendas,
+                        count(*) AS n_skus,
+                        list(DISTINCT retailer ORDER BY retailer) AS tiendas,
+                        min(selling_price) AS precio_min,
+                        max(selling_price) AS precio_max,
+                        ROUND((max(selling_price) - min(selling_price)) / NULLIF(min(selling_price), 0) * 100.0, 2) AS brecha_pct,
+                        (
+                            count(DISTINCT combo) > 1
+                            OR count(DISTINCT al_peso) > 1
+                            OR (count(DISTINCT contenido_unidad_base) > 1)
+                            OR (
+                                count(contenido_total) >= 2
+                                AND (max(contenido_total) - min(contenido_total)) > 0.01 * greatest(max(contenido_total), 1.0)
+                            )
+                            OR (count(DISTINCT unidades) > 1)
+                            OR (count(DISTINCT marca_madre) > 1)
+                        ) AS tiene_conflicto_ficha
+                    FROM base
+                    GROUP BY dt, grupo_codigo
+                    HAVING count(DISTINCT retailer) >= 2
+                )
+                SELECT * FROM agg
+                """
+            )
 
     con.close()
     return db_path, rejected

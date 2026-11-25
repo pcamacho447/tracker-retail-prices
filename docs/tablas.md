@@ -188,3 +188,30 @@ WHERE p1.dt = '2026-11-15'
 ORDER BY diff_precio DESC
 LIMIT 10;
 ```
+
+### 4.4. Vistas Gold sobre Fichas Silver (`fichas`, `precio_unitario`, `mismo_producto`)
+Cuando existe `data/tablas/fichas/fichas.parquet` (generado con `make fichas`), `make historial` expone tres vistas adicionales en `data/historial.duckdb`:
+- **`fichas`:** atributos extraídos con `v1` (`marca_norm`, `combo`, `al_peso`, `unidades`, `contenido_total`, `medida_base`, `factor_base`, `envase`, `tokens_sin_explicar`, `estado_ficha`), huella SHA-256 estable y atributos de origen rescatados de bronze (`orig_tipo_producto`, `orig_contenido_neto`, `orig_presentacion`, `orig_unidades_pack`).
+- **`precio_unitario`:** une `precios` con `fichas` y calcula `precio_por_unidad_base` (S/ por `kg`, `L` o `u`), excluyendo combos (`NULL`). En productos pesables (`al_peso = true`, `measurement_unit = 'kg'`), `selling_price` ya viene expresado por kilo (`factor_base = 1.0`).
+- **`mismo_producto`:** agrupa SKUs de al menos dos tiendas por código (`gtin` global o `gtin_interno` entre Metro y Wong) con `precio_min`, `precio_max`, `brecha_pct` y `tiene_conflicto_ficha` (avisa si dos SKUs que comparten código difieren en contenido, pack, combo o marca madre).
+
+```sql
+-- Top 10 brechas de precio en productos que cruzan por código sin conflicto de ficha
+SELECT dt, gtin, n_tiendas, tiendas, precio_min, precio_max, brecha_pct
+FROM mismo_producto
+WHERE dt = (SELECT max(dt) FROM precios)
+  AND NOT tiene_conflicto_ficha
+ORDER BY brecha_pct DESC
+LIMIT 10;
+
+-- Precio por kilo/litro más bajo del día en una categoría (excluyendo combos y marketplace)
+SELECT retailer, sku_id, marca_norm, selling_price, medida_base, precio_por_unidad_base
+FROM precio_unitario
+WHERE dt = (SELECT max(dt) FROM precios)
+  AND NOT es_marketplace
+  AND medida_base = 'L'
+  AND precio_por_unidad_base IS NOT NULL
+ORDER BY precio_por_unidad_base ASC
+LIMIT 10;
+```
+
