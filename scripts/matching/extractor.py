@@ -391,11 +391,21 @@ def extract_record_v1(
                             pos_pack = cnt_matches[0].start()
 
                         if has_total_hint and (pos_pack is not None and pos_pack < pos_cont):
-                            contenido_es = "total"
-                            contenido_total = v_base
+                            # Si el número es muy pequeño para ser total de todas las unidades (ej. 30g en 6-pack = 5g/u de galleta), es por unidad
+                            if u_base == "g" and "galleta" in nn and per_unit_if_total < 20.0:
+                                contenido_es = "unidad"
+                                contenido_total = round(v_base * float(unidades), 3)
+                            else:
+                                contenido_es = "total"
+                                contenido_total = v_base
                         elif has_total_hint and unidades >= 10 and per_unit_if_total <= 25.0:
-                            contenido_es = "total"
-                            contenido_total = v_base
+                            # Solo si NO viene en formato "43g Paquete 12un" (peso antes del pack con peso por unidad típico de galleta >= 20g)
+                            if pos_pack is not None and pos_cont < pos_pack and "galleta" in nn and v_base <= 120.0:
+                                contenido_es = "unidad"
+                                contenido_total = round(v_base * float(unidades), 3)
+                            else:
+                                contenido_es = "total"
+                                contenido_total = v_base
                         elif not is_each_envase and pos_pack is not None and pos_pack < pos_cont and (
                             (u_base == "g" and 20.0 <= per_unit_if_total <= 120.0 and unidades in (2, 3, 4, 6, 8, 12) and "galleta" in nn)
                             or (u_base == "ml" and per_unit_if_total <= 75.0 and "crema dental" in nn)
