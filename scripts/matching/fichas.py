@@ -113,7 +113,7 @@ def extract_source_attributes_from_bronze(repo: Path, dt: str | None = None) -> 
     out: dict[tuple[str, str], dict[str, str | None]] = {}
     con = duckdb.connect()
     try:
-        con.execute("SET memory_limit='1500MB'; SET threads=4;")
+        con.execute("SET preserve_insertion_order=false; SET threads=1;")
         for ddir in dt_dirs:
             for ret in ("metro", "wong", "plazavea"):
                 rdir = ddir / f"retailer={ret}"
@@ -122,27 +122,35 @@ def extract_source_attributes_from_bronze(repo: Path, dt: str | None = None) -> 
                 pqs = sorted(rdir.glob("part-*.parquet"))
                 for pq in pqs:
                     pq_s = pq.as_posix()
+                    # Leer en streaming con fetchmany para no materializar JSON enormes en RAM
                     if ret in ("metro", "wong"):
-                        sql = f"""
+                        cur = con.execute(
+                            f"""
                             SELECT sku_id,
                                    json_extract_string(raw_payload, '$."Tipo de Producto"[0]') AS orig_tipo
                             FROM read_parquet('{pq_s}')
                             WHERE raw_payload IS NOT NULL
-                        """
-                        for sku_id, orig_tipo in con.sql(sql).fetchall():
-                            t_clean = _clean_orig_val(orig_tipo, placeholder="Tipo de Producto")
-                            if t_clean is None:
-                                continue
-                            key = (ret, str(sku_id))
-                            prev = out.get(key, {})
-                            out[key] = {
-                                "orig_tipo_producto": t_clean or prev.get("orig_tipo_producto"),
-                                "orig_contenido_neto": prev.get("orig_contenido_neto"),
-                                "orig_presentacion": prev.get("orig_presentacion"),
-                                "orig_unidades_pack": prev.get("orig_unidades_pack"),
-                            }
+                            """
+                        )
+                        while True:
+                            batch = cur.fetchmany(2000)
+                            if not batch:
+                                break
+                            for sku_id, orig_tipo in batch:
+                                t_clean = _clean_orig_val(orig_tipo, placeholder="Tipo de Producto")
+                                if t_clean is None:
+                                    continue
+                                key = (ret, str(sku_id))
+                                prev = out.get(key, {})
+                                out[key] = {
+                                    "orig_tipo_producto": t_clean or prev.get("orig_tipo_producto"),
+                                    "orig_contenido_neto": prev.get("orig_contenido_neto"),
+                                    "orig_presentacion": prev.get("orig_presentacion"),
+                                    "orig_unidades_pack": prev.get("orig_unidades_pack"),
+                                }
                     else:
-                        sql = f"""
+                        cur = con.execute(
+                            f"""
                             SELECT sku_id,
                                    coalesce(
                                        json_extract_string(raw_payload, '$."Contenido Neto"[0]'),
@@ -152,21 +160,26 @@ def extract_source_attributes_from_bronze(repo: Path, dt: str | None = None) -> 
                                    json_extract_string(raw_payload, '$."Unidades Por Paquete"[0]') AS orig_unid
                             FROM read_parquet('{pq_s}')
                             WHERE raw_payload IS NOT NULL
-                        """
-                        for sku_id, orig_cont, orig_pres, orig_unid in con.sql(sql).fetchall():
-                            c_cl = _clean_orig_val(orig_cont)
-                            p_cl = _clean_orig_val(orig_pres)
-                            u_cl = _clean_orig_val(orig_unid)
-                            if c_cl is None and p_cl is None and u_cl is None:
-                                continue
-                            key = (ret, str(sku_id))
-                            prev = out.get(key, {})
-                            out[key] = {
-                                "orig_tipo_producto": prev.get("orig_tipo_producto"),
-                                "orig_contenido_neto": c_cl or prev.get("orig_contenido_neto"),
-                                "orig_presentacion": p_cl or prev.get("orig_presentacion"),
-                                "orig_unidades_pack": u_cl or prev.get("orig_unidades_pack"),
-                            }
+                            """
+                        )
+                        while True:
+                            batch = cur.fetchmany(2000)
+                            if not batch:
+                                break
+                            for sku_id, orig_cont, orig_pres, orig_unid in batch:
+                                c_cl = _clean_orig_val(orig_cont)
+                                p_cl = _clean_orig_val(orig_pres)
+                                u_cl = _clean_orig_val(orig_unid)
+                                if c_cl is None and p_cl is None and u_cl is None:
+                                    continue
+                                key = (ret, str(sku_id))
+                                prev = out.get(key, {})
+                                out[key] = {
+                                    "orig_tipo_producto": prev.get("orig_tipo_producto"),
+                                    "orig_contenido_neto": c_cl or prev.get("orig_contenido_neto"),
+                                    "orig_presentacion": p_cl or prev.get("orig_presentacion"),
+                                    "orig_unidades_pack": u_cl or prev.get("orig_unidades_pack"),
+                                }
     finally:
         con.close()
     return out
