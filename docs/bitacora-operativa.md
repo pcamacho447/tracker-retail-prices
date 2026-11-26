@@ -29,3 +29,15 @@ El equipo anfitrión local donde se ejecutan los servicios systemd del proyecto 
 1. **Reanudación del Pipeline:** Al retornar el servicio eléctrico el 2026-11-21, se inició la ejecución manual de recolección diaria con `make daily` para capturar la foto de precios del día en curso.
 2. **Registro de Bitácora:** Documentación explícita del incidente y de la justificación arquitectónica en esta bitácora y en [operacion-diaria.md](operacion-diaria.md).
 3. **Flujo de Trabajo:** Priorización del cierre del etiquetado de pares de la fase E1.8.1f (`make tercera-revision` / `make adjudicar-pares`) para avanzar a la fase E1.8.2.
+
+---
+
+### OPS-2026-11-26: Estabilización Post-v0.1.8 (Plan 1)
+
+- **Rama preparada:** `worktree/silver-forest-669f` (incluye `v0.1.8`, `analysis/eda-resultados-retail` y `worktree/clear-field-6512`).
+- **Correcciones implementadas y verificadas en pruebas:**
+  1. **KPIs diarios (`scripts/daily_run.py`, `scripts/kpis.py`):** Eliminada la condición de carrera que leía `daily-<today>.json` antes de escribirse (`coverage_rate=0.0`); `record_day_kpis()` ahora recibe `summary`, `step_results` y `violations` directamente en memoria manteniendo lectura de disco como fallback para `backfill`.
+  2. **Cobertura Tottus (`config/catalog/tottus.json`):** Particionada `cat7040473` (*Alimentos y bebidas*) en sus 9 subcategorías `L1_category_paths` (todas ≤824 ítems, debajo del tope de 2,500) preservando `departamento = "Alimentos y bebidas"`.
+  3. **Resiliencia VTEX HTTP 500 (`scripts/daily_run.py`):** Agregada subdivisión automática de tramos de precio (`should_retry_subslice`) antes del reintento cuando una categoría VTEX falla con HTTP 500 (`"The operation was canceled."`).
+  4. **Unidades systemd:** Verificadas con `systemd-analyze --user verify ops/systemd/retail-intel-daily.service ops/systemd/retail-intel-daily.timer` sin errores.
+- **Pendiente de confirmación con el propietario (en repo raíz):** Merge a `main`, `make kpis-backfill` sobre `data/reports/kpis_diarios.parquet`, `make install-timer` y `systemctl --user enable --now retail-intel-daily.timer` (sin tocar `state/tottus_ean_cache.json`).
