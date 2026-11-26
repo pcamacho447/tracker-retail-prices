@@ -1,0 +1,31 @@
+{
+  "version": "inei-ipc-2021-supermercado-v1",
+  "fuente": "INEI IPC Lima Metropolitana Base 2021 — Ponderadores reescalados a canasta de supermercado (25 tipos básicos)",
+  "items": [
+    {"type_id": "arroz", "nombre": "Arroz envasado", "unidad_base": "kg", "cantidad_mensual_hogar": 12.0, "peso_relativo": 0.105},
+    {"type_id": "leche_evaporada", "nombre": "Leche evaporada", "unidad_base": "kg", "cantidad_mensual_hogar": 6.4, "peso_relativo": 0.085},
+    {"type_id": "aceite_cocina", "nombre": "Aceite vegetal de cocina", "unidad_base": "L", "cantidad_mensual_hogar": 2.7, "peso_relativo": 0.065},
+    {"type_id": "huevos", "nombre": "Huevos de gallina", "unidad_base": "u", "cantidad_mensual_hogar": 45.0, "peso_relativo": 0.065},
+    {"type_id": "fideos_pasta", "nombre": "Fideos y pastas", "unidad_base": "kg", "cantidad_mensual_hogar": 4.0, "peso_relativo": 0.055},
+    {"type_id": "pan_molde", "nombre": "Pan de molde", "unidad_base": "kg", "cantidad_mensual_hogar": 3.0, "peso_relativo": 0.05},
+    {"type_id": "azucar", "nombre": "Azúcar rubia/blanca", "unidad_base": "kg", "cantidad_mensual_hogar": 4.0, "peso_relativo": 0.045},
+    {"type_id": "queso", "nombre": "Queso fresco/edam", "unidad_base": "kg", "cantidad_mensual_hogar": 1.0, "peso_relativo": 0.045},
+    {"type_id": "yogurt", "nombre": "Yogurt bebible/griego", "unidad_base": "kg", "cantidad_mensual_hogar": 3.2, "peso_relativo": 0.045},
+    {"type_id": "embutidos", "nombre": "Embutidos (hot dog/jamón)", "unidad_base": "kg", "cantidad_mensual_hogar": 1.2, "peso_relativo": 0.04},
+    {"type_id": "atun_conservas", "nombre": "Conservas de atún", "unidad_base": "kg", "cantidad_mensual_hogar": 0.9, "peso_relativo": 0.04},
+    {"type_id": "menestras", "nombre": "Menestras secas", "unidad_base": "kg", "cantidad_mensual_hogar": 2.0, "peso_relativo": 0.04},
+    {"type_id": "gaseosa", "nombre": "Gaseosas", "unidad_base": "L", "cantidad_mensual_hogar": 6.0, "peso_relativo": 0.04},
+    {"type_id": "agua", "nombre": "Agua embotellada", "unidad_base": "L", "cantidad_mensual_hogar": 10.0, "peso_relativo": 0.035},
+    {"type_id": "leche_uht", "nombre": "Leche UHT", "unidad_base": "L", "cantidad_mensual_hogar": 3.0, "peso_relativo": 0.03},
+    {"type_id": "avena", "nombre": "Avena en hojuelas", "unidad_base": "kg", "cantidad_mensual_hogar": 1.5, "peso_relativo": 0.025},
+    {"type_id": "cafe", "nombre": "Café instantáneo/molido", "unidad_base": "kg", "cantidad_mensual_hogar": 0.3, "peso_relativo": 0.025},
+    {"type_id": "mantequilla_margarina", "nombre": "Mantequilla/margarina", "unidad_base": "kg", "cantidad_mensual_hogar": 0.6, "peso_relativo": 0.025},
+    {"type_id": "detergente_polvo", "nombre": "Detergente en polvo", "unidad_base": "kg", "cantidad_mensual_hogar": 2.0, "peso_relativo": 0.025},
+    {"type_id": "papel_higienico", "nombre": "Papel higiénico", "unidad_base": "u", "cantidad_mensual_hogar": 16.0, "peso_relativo": 0.025},
+    {"type_id": "harina", "nombre": "Harina de trigo", "unidad_base": "kg", "cantidad_mensual_hogar": 1.0, "peso_relativo": 0.02},
+    {"type_id": "salsas_cremas", "nombre": "Mayonesa y salsas básicas", "unidad_base": "kg", "cantidad_mensual_hogar": 0.8, "peso_relativo": 0.02},
+    {"type_id": "jugos_nectares", "nombre": "Jugos y néctares", "unidad_base": "L", "cantidad_mensual_hogar": 3.0, "peso_relativo": 0.02},
+    {"type_id": "jabon_barra", "nombre": "Jabón de tocador en barra", "unidad_base": "kg", "cantidad_mensual_hogar": 0.5, "peso_relativo": 0.015},
+    {"type_id": "pasta_dental", "nombre": "Pasta/crema dental", "unidad_base": "L", "cantidad_mensual_hogar": 0.25, "peso_relativo": 0.015}
+  ]
+}
