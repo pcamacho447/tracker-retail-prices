@@ -4,6 +4,7 @@
 from __future__ import annotations
 
 import argparse
+from dataclasses import asdict, is_dataclass
 from datetime import date, datetime, timedelta
 import json
 import os
@@ -138,10 +139,29 @@ def _read_rust_metrics(bronze_retailer_dir: Path) -> dict[str, Any]:
     return res
 
 
+def _normalize_step_results(step_results: dict[Any, Any] | None) -> dict[str, dict[str, Any]]:
+    """Normalizes tuple-keyed / dataclass step_results into string-keyed dicts."""
+    if not step_results:
+        return {}
+    normalized: dict[str, dict[str, Any]] = {}
+    for key, val in step_results.items():
+        str_key = f"{key[0]}:{key[1]}" if isinstance(key, tuple) and len(key) == 2 else str(key)
+        if isinstance(val, dict):
+            normalized[str_key] = val
+        elif is_dataclass(val) and not isinstance(val, type):
+            normalized[str_key] = asdict(val)
+        else:
+            normalized[str_key] = dict(vars(val)) if hasattr(val, "__dict__") else {}
+    return normalized
+
+
 def compute_day_kpis(
     repo: Path,
     dt: date,
     *,
+    summary: dict[str, Any] | None = None,
+    step_results: dict[Any, Any] | None = None,
+    violations: list[str] | None = None,
     phase_timings: dict[str, float] | None = None,
     disk_free_gib: float | None = None,
 ) -> list[dict[str, Any]]:
@@ -151,15 +171,23 @@ def compute_day_kpis(
     daily_file = reports_dir / f"daily-{dt}.json"
 
     daily_data: dict[str, Any] = {}
-    if daily_file.exists():
+    if (
+        summary is None
+        or step_results is None
+        or violations is None
+        or phase_timings is None
+        or disk_free_gib is None
+    ) and daily_file.exists():
         try:
             daily_data = json.loads(daily_file.read_text(encoding="utf-8"))
         except Exception:
             daily_data = {}
 
-    summary = daily_data.get("summary", {})
-    step_results = daily_data.get("step_results", {})
-    violations = daily_data.get("violations", [])
+    eff_summary = summary if summary is not None else daily_data.get("summary", {})
+    eff_step_results = _normalize_step_results(
+        step_results if step_results is not None else daily_data.get("step_results", {})
+    )
+    eff_violations = violations if violations is not None else daily_data.get("violations", [])
     if phase_timings is None:
         phase_timings = daily_data.get("phase_timings")
     if disk_free_gib is None:
@@ -167,7 +195,7 @@ def compute_day_kpis(
 
     # Determine present retailers
     retailers_to_process = [
-        r for r in RETAILERS if r in summary or any(k.startswith(f"{r}:") for k in step_results)
+        r for r in RETAILERS if r in eff_summary or any(k.startswith(f"{r}:") for k in eff_step_results)
     ]
     if not retailers_to_process:
         retailers_to_process = list(RETAILERS)
@@ -211,7 +239,7 @@ def compute_day_kpis(
     rows: list[dict[str, Any]] = []
 
     for r in retailers_to_process:
-        r_sum = summary.get(r, {})
+        r_sum = eff_summary.get(r, {})
         r_bronze_dir = bronze_day_dir / f"retailer={r}"
 
         # 1. Rust metrics
@@ -223,8 +251,8 @@ def compute_day_kpis(
         http_error_rate = (rust_m["requests_error"] / req_total) if req_total > 0 else 0.0
 
         # 2. Process / Orchestration
-        collect_res = step_results.get(f"{r}:collect", {})
-        discover_res = step_results.get(f"{r}:discover", {})
+        collect_res = eff_step_results.get(f"{r}:collect", {})
+        discover_res = eff_step_results.get(f"{r}:discover", {})
         collect_attempts = int(collect_res.get("attempts", 1))
         plan_fallback = bool(discover_res.get("fallback_plan") or collect_res.get("fallback_plan"))
         blocked = bool(collect_res.get("blocked") or discover_res.get("blocked"))
@@ -343,8 +371,8 @@ def compute_day_kpis(
             "products_without_skus": rust_m["products_without_skus"],
             "duplicates_detected": rust_m["duplicates_detected"],
             # Procesos
-            "run_clean": len(violations) == 0,
-            "violations_count": len(violations),
+            "run_clean": len(eff_violations) == 0,
+            "violations_count": len(eff_violations),
             "collect_attempts": collect_attempts,
             "plan_fallback": plan_fallback,
             "blocked": blocked,
@@ -384,6 +412,9 @@ def record_day_kpis(
     repo: Path,
     dt: date,
     *,
+    summary: dict[str, Any] | None = None,
+    step_results: dict[Any, Any] | None = None,
+    violations: list[str] | None = None,
     phase_timings: dict[str, float] | None = None,
     disk_free_gib: float | None = None,
 ) -> tuple[Path, list[dict[str, Any]]]:
@@ -393,7 +424,13 @@ def record_day_kpis(
     out_path.parent.mkdir(parents=True, exist_ok=True)
 
     new_rows = compute_day_kpis(
-        repo, dt, phase_timings=phase_timings, disk_free_gib=disk_free_gib
+        repo,
+        dt,
+        summary=summary,
+        step_results=step_results,
+        violations=violations,
+        phase_timings=phase_timings,
+        disk_free_gib=disk_free_gib,
     )
     if not new_rows:
         return out_path, []

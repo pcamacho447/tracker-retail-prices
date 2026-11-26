@@ -1050,6 +1050,9 @@ def main(
         _, kpi_rows = record_day_kpis(
             repo,
             today,
+            summary=summary,
+            step_results=step_results,
+            violations=violations,
             phase_timings=phase_timings,
             disk_free_gib=post_free_gib,
         )
