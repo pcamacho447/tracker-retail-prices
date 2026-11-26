@@ -676,7 +676,10 @@ mod tests {
         assert_eq!(actual_queries, expected_queries);
 
         assert_eq!(plan.checks.len(), 12);
-        assert!(plan.checks.iter().all(|c| c.total.is_some_and(|t| t <= 2500)));
+        assert!(plan
+            .checks
+            .iter()
+            .all(|c| c.total.is_some_and(|t| t <= 2500)));
     }
 
     #[test]
