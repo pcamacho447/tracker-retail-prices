@@ -198,3 +198,12 @@ duckdb data/historial.duckdb -c "SELECT dt, retailer, duration_secs, skus_per_se
      make release
      ```
      para que `scripts/daily_run.py` ejecute la versión más reciente del binario del ingestor.
+
+---
+
+## 8. Bitácora de Incidentes Operativos
+
+El historial detallado de incidentes de infraestructura, contingencias y eventos operativos se mantiene en [bitacora-operativa.md](bitacora-operativa.md).
+
+- **2026-11-19 al 2026-11-20 (INC-2026-11-21):** Interrupción de 48 horas por apagón eléctrico en el host local. Riesgo aceptado bajo política de costo cero en etapa de experimentación; se activó diagnóstico esperado `D0_MISSING_DAYS`. Reanudado con `make daily` el 2026-11-21.
+
