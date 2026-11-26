@@ -294,3 +294,67 @@ def test_open_history_gold_views_over_fichas(tmp_path):
         con.close()
 
 
+def test_open_history_mismo_producto_with_identity_parquet_includes_tottus_n2(tmp_path):
+    import duckdb
+    import polars as pl
+
+    repo = tmp_path
+    dt = date(2026, 11, 25)
+    _write_test_precios(repo, dt, [
+        {"retailer": "metro", "sku_id": "m1", "selling_price": 4.2},
+        {"retailer": "tottus", "sku_id": "t1", "selling_price": 3.9},
+    ])
+
+    id_dir = repo / "data" / "tablas" / "identidad"
+    id_dir.mkdir(parents=True, exist_ok=True)
+    ti_id = "11111111-1111-1111-1111-111111111111"
+    pl.DataFrame({
+        "trade_item_id": [ti_id],
+        "brand": ["gloria"],
+        "marca_madre": ["gloria"],
+        "commercial_description": ["Leche Gloria Lata 390g"],
+        "pack_units": [1],
+        "presentation": ["lata"],
+        "product_type": ["Leche"],
+        "variant": [None],
+        "estado": ["confirmado"],
+        "rule_version": ["v1.0.0+test"],
+        "exact_key": ["gloria|390.00|g|1|leche"],
+        "combo": [False],
+        "al_peso": [False],
+        "contenido_total": [390.0],
+        "contenido_unidad_base": ["g"],
+        "core_key": ["leche"],
+    }).write_parquet(id_dir / "dim_trade_item.parquet")
+
+    pl.DataFrame({
+        "bridge_id": [1, 2],
+        "retailer": ["metro", "tottus"],
+        "market_id": ["PE-LIM", "PE-LIM"],
+        "sku_id": ["m1", "t1"],
+        "trade_item_id": [ti_id, ti_id],
+        "match_method": ["N1", "N2"],
+        "confidence_score": [1.0, 0.99],
+        "match_status": ["confirmed", "confirmed"],
+        "rule_version": ["v1.0.0+test", "v1.0.0+test"],
+        "decision_id": ["d1", "d2"],
+        "sku_fingerprint": ["h1", "h2"],
+        "is_store_duplicate": [False, False],
+        "valid_from": ["2026-11-25T10:00:00-05:00", "2026-11-25T10:00:00-05:00"],
+    }).write_parquet(id_dir / "bridge_sku_trade_item_vigente.parquet")
+
+    db_path, rejected = open_history(repo)
+    assert rejected == []
+    assert db_path is not None
+
+    con = duckdb.connect(str(db_path), read_only=True)
+    try:
+        tables = {r[0] for r in con.execute("SHOW TABLES").fetchall()}
+        assert {"dim_trade_item", "bridge_sku_trade_item", "mismo_producto"} <= tables
+        row = con.execute("SELECT n_tiendas, tiendas, niveles_match, precio_min, precio_max FROM mismo_producto").fetchone()
+        assert row == (2, ["metro", "tottus"], ["N1", "N2"], 3.9, 4.2)
+    finally:
+        con.close()
+
+
+

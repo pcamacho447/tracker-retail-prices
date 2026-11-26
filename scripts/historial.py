@@ -78,7 +78,13 @@ def open_history(repo: Path) -> tuple[Path | None, list[str]]:
     fichas_file = repo / "data" / "tablas" / "fichas" / "fichas.parquet"
     has_fichas = fichas_file.exists()
 
-    if not precios_files and not productos_files and not has_kpis and not has_fichas:
+    id_dir = repo / "data" / "tablas" / "identidad"
+    ti_file = id_dir / "dim_trade_item.parquet"
+    br_file = id_dir / "bridge_sku_trade_item_vigente.parquet"
+    gtin_id_file = id_dir / "trade_item_gtin.parquet"
+    has_identidad = ti_file.exists() and br_file.exists()
+
+    if not precios_files and not productos_files and not has_kpis and not has_fichas and not has_identidad:
         if db_path.exists():
             db_path.unlink()
         return None, rejected
@@ -169,7 +175,7 @@ def open_history(repo: Path) -> tuple[Path | None, list[str]]:
                 """
             )
 
-        if precios_files and productos_files:
+        if precios_files and productos_files and not has_identidad:
             con.execute(
                 """
                 CREATE VIEW mismo_producto AS
@@ -234,6 +240,67 @@ def open_history(repo: Path) -> tuple[Path | None, list[str]]:
                     HAVING count(DISTINCT retailer) >= 2
                 )
                 SELECT * FROM agg
+                """
+            )
+
+    if has_identidad:
+        con.execute(
+            f"""
+            CREATE VIEW dim_trade_item AS
+            SELECT * FROM read_parquet('{ti_file.as_posix()}')
+            """
+        )
+        con.execute(
+            f"""
+            CREATE VIEW bridge_sku_trade_item AS
+            SELECT * FROM read_parquet('{br_file.as_posix()}')
+            """
+        )
+        if gtin_id_file.exists():
+            con.execute(
+                f"""
+                CREATE VIEW trade_item_gtin AS
+                SELECT * FROM read_parquet('{gtin_id_file.as_posix()}')
+                """
+            )
+        if precios_files:
+            con.execute(
+                """
+                CREATE VIEW mismo_producto AS
+                WITH base AS (
+                    SELECT
+                        p.dt,
+                        b.trade_item_id,
+                        ti.brand AS marca_norm,
+                        ti.commercial_description,
+                        ti.estado AS estado_trade_item,
+                        b.match_method,
+                        p.retailer,
+                        p.sku_id,
+                        p.es_marketplace,
+                        p.selling_price
+                    FROM precios p
+                    JOIN bridge_sku_trade_item b USING (retailer, sku_id)
+                    JOIN dim_trade_item ti ON ti.trade_item_id = b.trade_item_id
+                    WHERE p.selling_price IS NOT NULL
+                )
+                SELECT
+                    dt,
+                    trade_item_id,
+                    any_value(marca_norm) AS marca_norm,
+                    any_value(commercial_description) AS descripcion_canonica,
+                    any_value(estado_trade_item) AS estado_trade_item,
+                    count(DISTINCT retailer) AS n_tiendas,
+                    count(*) AS n_skus,
+                    list(DISTINCT retailer ORDER BY retailer) AS tiendas,
+                    list(DISTINCT match_method ORDER BY match_method) AS niveles_match,
+                    min(selling_price) AS precio_min,
+                    max(selling_price) AS precio_max,
+                    ROUND((max(selling_price) - min(selling_price)) / NULLIF(min(selling_price), 0) * 100.0, 2) AS brecha_pct,
+                    false AS tiene_conflicto_ficha
+                FROM base
+                GROUP BY dt, trade_item_id
+                HAVING count(DISTINCT retailer) >= 2
                 """
             )
 
