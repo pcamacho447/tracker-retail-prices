@@ -86,3 +86,22 @@ def test_apply_migrations_detects_modified_hash(tmp_path, monkeypatch):
 
     with pytest.raises(PostgresError, match="fue modificada"):
         apply_migrations(mdir)
+
+
+def test_package_period_includes_latest_pg_dump_and_hashes_it(tmp_path):
+    from datetime import date
+    from scripts.tables import package_period
+    from scripts.historial import verify_package
+
+    backups_dir = tmp_path / "data" / "backups"
+    backups_dir.mkdir(parents=True, exist_ok=True)
+    (backups_dir / "retail_intel_2026-11-20.dump").write_bytes(b"old-dump")
+    (backups_dir / "retail_intel_2026-11-25.dump").write_bytes(b"latest-pg-dump-content")
+
+    pkg = package_period(tmp_path, "2026-11_2026-12")
+    assert (pkg / "backups" / "retail_intel_2026-11-25.dump").exists()
+    assert not (pkg / "backups" / "retail_intel_2026-11-20.dump").exists()
+    sums = (pkg / "SHA256SUMS").read_text(encoding="utf-8")
+    assert "backups/retail_intel_2026-11-25.dump" in sums
+    assert verify_package(pkg) == []
+

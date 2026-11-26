@@ -698,6 +698,16 @@ def package_period(repo: Path, period: str) -> Path:
                 except ValueError:
                     continue
 
+    # Incluir respaldo pg_dump más reciente de PostgreSQL si existe (§ 7.7)
+    backups_dir = repo / "data" / "backups"
+    if backups_dir.exists():
+        dumps = sorted(backups_dir.glob("retail_intel_*.dump"))
+        if dumps:
+            latest_dump = dumps[-1]
+            backups_pkg_dir = pkg_dir / "backups"
+            backups_pkg_dir.mkdir(parents=True, exist_ok=True)
+            shutil.copy2(latest_dump, backups_pkg_dir / latest_dump.name)
+
     dates_with_data = [d for d, _ in precios_files]
     first_day_str = str(dates_with_data[0]) if dates_with_data else "N/A"
     last_day_str = str(dates_with_data[-1]) if dates_with_data else "N/A"
