@@ -23,6 +23,8 @@ daily-dry-run:
 install-timer:
 	install -D -m644 ops/systemd/retail-intel-daily.service $(HOME)/.config/systemd/user/retail-intel-daily.service
 	install -D -m644 ops/systemd/retail-intel-daily.timer $(HOME)/.config/systemd/user/retail-intel-daily.timer
+	install -D -m644 ops/systemd/retail-intel-weekly.service $(HOME)/.config/systemd/user/retail-intel-weekly.service
+	install -D -m644 ops/systemd/retail-intel-weekly.timer $(HOME)/.config/systemd/user/retail-intel-weekly.timer
 	systemctl --user daemon-reload
 
 tablas:

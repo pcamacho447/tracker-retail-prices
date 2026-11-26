@@ -1,0 +1,10 @@
+[Unit]
+Description=Retail Intel PE Weekly Analysis Report Generator
+After=network.target
+
+[Service]
+Type=oneshot
+WorkingDirectory=%h/projects/tracker_retail_prices
+ExecStart=%h/.local/share/venvs/retail-analisis/bin/python scripts/reporte_semanal.py
+StandardOutput=journal
+StandardError=journal

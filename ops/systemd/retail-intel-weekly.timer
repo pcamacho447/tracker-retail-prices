@@ -1,0 +1,9 @@
+[Unit]
+Description=Run Retail Intel PE weekly report every Sunday at 23:00 PET
+
+[Timer]
+OnCalendar=Sun *-*-* 23:00:00 America/Lima
+Persistent=true
+
+[Install]
+WantedBy=timers.target
