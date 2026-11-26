@@ -733,6 +733,314 @@
         {"bucket_id": "2500_4500g", "label": "bolsa 2.5–4.5 kg", "min_val": 2500, "max_val": 4500},
         {"bucket_id": "7000_16000g", "label": "saco 7–16 kg", "min_val": 7000, "max_val": 16000}
       ]
+    },
+    {
+      "type_id": "cerveza",
+      "category_id": "bebidas",
+      "comparison_unit": "L",
+      "allowed_units": ["ml"],
+      "include_any": ["\\bcerveza\\b"],
+      "exclude_any": [
+        "\\bsin\\s+alcohol\\b", "\\b0\\.0\\b", "\\b0%\\b", "\\bcoctel\\b", "\\bmix\\b",
+        "\\bvaso\\b", "\\bchop\\b", "\\bcopa\\b", "\\bcombo\\b", "\\bvinagre\\b"
+      ],
+      "traits": [
+        {"trait_id": "artesanal", "label": "artesanal", "match_any": ["\\bartesanal\\b", "\\bipa\\b", "\\bpale\\s+ale\\b", "\\bstout\\b"]},
+        {"trait_id": "negra", "label": "negra / malta", "match_any": ["\\bnegra\\b", "\\bmalta\\b", "\\bmaltin\\b", "\\bdark\\b"]},
+        {"trait_id": "rubia", "label": "rubia / lager", "match_any": ["\\brubia\\b", "\\blager\\b", "\\bpilsener\\b", "\\bcerveza\\b"]}
+      ],
+      "default_trait": "rubia",
+      "size_buckets": [
+        {"bucket_id": "310_360ml", "label": "lata/botella 310–360 ml", "min_val": 310, "max_val": 360},
+        {"bucket_id": "600_700ml", "label": "botella 600–700 ml", "min_val": 600, "max_val": 700},
+        {"bucket_id": "1800_2200ml", "label": "sixpack 1.8–2.2 L", "min_val": 1800, "max_val": 2200}
+      ]
+    },
+    {
+      "type_id": "te_infusiones",
+      "category_id": "despensa",
+      "comparison_unit": "u",
+      "allowed_units": ["u"],
+      "include_any": ["^te\\b", "\\bte\\s+(?:negro|verde|canela|durazno)\\b", "^manzanilla\\b", "^anis\\b", "^hierba\\s+luisa\\b", "^infusion(?:es)?\\b"],
+      "exclude_any": [
+        "\\bliquido\\b", "\\bhelado\\b", "\\bfrio\\b", "\\bbotella\\b", "\\blata\\b",
+        "\\bleche\\b", "\\bshampoo\\b", "\\bcrema\\b", "\\bjabon\\b", "\\bcombo\\b"
+      ],
+      "traits": [
+        {"trait_id": "verde", "label": "te verde", "match_any": ["\\bte\\s+verde\\b"]},
+        {"trait_id": "manzanilla_anis", "label": "manzanilla / anis / hierbas", "match_any": ["\\bmanzanilla\\b", "\\banis\\b", "\\bhierba\\b", "\\binfusion\\b"]},
+        {"trait_id": "negro", "label": "te negro / clasico", "match_any": ["\\bte\\b"]}
+      ],
+      "default_trait": "negro",
+      "size_buckets": [
+        {"bucket_id": "20_30u", "label": "20–30 filtrantes", "min_val": 20, "max_val": 30},
+        {"bucket_id": "50_100u", "label": "50–100 filtrantes", "min_val": 50, "max_val": 100}
+      ]
+    },
+    {
+      "type_id": "papel_toalla",
+      "category_id": "limpieza",
+      "comparison_unit": "u",
+      "allowed_units": ["u"],
+      "include_any": ["\\bpapel\\s+toalla\\b"],
+      "exclude_any": [
+        "\\bhigienico\\b", "\\bhumedo\\b", "\\bhumedas\\b", "\\bdispensador\\b", "\\bservilleta\\b"
+      ],
+      "traits": [
+        {"trait_id": "doble_hoja", "label": "doble hoja", "match_any": ["\\bdoble\\s+hoja\\b", "\\bmegarrollo\\b", "\\bpapel\\s+toalla\\b"]}
+      ],
+      "default_trait": "doble_hoja",
+      "size_buckets": [
+        {"bucket_id": "1_2u", "label": "1–2 rollos", "min_val": 1, "max_val": 2},
+        {"bucket_id": "3_4u", "label": "3–4 rollos", "min_val": 3, "max_val": 4},
+        {"bucket_id": "6_8u", "label": "6–8 rollos", "min_val": 6, "max_val": 8}
+      ]
+    },
+    {
+      "type_id": "suavizante",
+      "category_id": "limpieza",
+      "comparison_unit": "L",
+      "allowed_units": ["ml"],
+      "include_any": ["\\bsuavizante\\b"],
+      "exclude_any": [
+        "\\bcabello\\b", "\\bcapilar\\b", "\\bshampoo\\b", "\\bacondicionador\\b", "\\bdetergente\\b"
+      ],
+      "traits": [
+        {"trait_id": "regular", "label": "suavizante de ropa", "match_any": ["\\bsuavizante\\b"]}
+      ],
+      "default_trait": "regular",
+      "size_buckets": [
+        {"bucket_id": "750_1100ml", "label": "750 ml–1.1 L", "min_val": 750, "max_val": 1100},
+        {"bucket_id": "1500_2200ml", "label": "1.5–2.2 L", "min_val": 1500, "max_val": 2200},
+        {"bucket_id": "2800_4000ml", "label": "2.8–4.0 L", "min_val": 2800, "max_val": 4000}
+      ]
+    },
+    {
+      "type_id": "lejia",
+      "category_id": "limpieza",
+      "comparison_unit": "L",
+      "allowed_units": ["ml"],
+      "include_any": ["\\blejia\\b"],
+      "exclude_any": [
+        "\\ben\\s+gel\\b", "\\bsin\\s+lejia\\b", "\\bcolor\\b", "\\bquitamanchas\\b"
+      ],
+      "traits": [
+        {"trait_id": "tradicional", "label": "tradicional / aroma", "match_any": ["\\blejia\\b"]}
+      ],
+      "default_trait": "tradicional",
+      "size_buckets": [
+        {"bucket_id": "450_1100ml", "label": "450 ml–1.1 L", "min_val": 450, "max_val": 1100},
+        {"bucket_id": "1800_2500ml", "label": "1.8–2.5 L", "min_val": 1800, "max_val": 2500},
+        {"bucket_id": "3800_5000ml", "label": "3.8–5.0 L", "min_val": 3800, "max_val": 5000}
+      ]
+    },
+    {
+      "type_id": "limpiador_multiuso",
+      "category_id": "limpieza",
+      "comparison_unit": "L",
+      "allowed_units": ["ml"],
+      "include_any": ["\\blimpiador\\b", "\\bdesinfectante\\b"],
+      "exclude_any": [
+        "\\bfacial\\b", "\\brostro\\b", "\\bpiel\\b", "\\bcara\\b", "\\bdesmaquillante\\b",
+        "\\bvidrios\\b", "\\bhorno\\b", "\\bmadera\\b", "\\bpisos\\s+laminados\\b",
+        "\\binodoro\\b", "\\btoallita\\b", "\\bperro\\b", "\\bgato\\b", "\\bmotor\\b"
+      ],
+      "traits": [
+        {"trait_id": "multiuso", "label": "multiuso / pisos", "match_any": ["\\blimpiador\\b", "\\bdesinfectante\\b"]}
+      ],
+      "default_trait": "multiuso",
+      "size_buckets": [
+        {"bucket_id": "450_1100ml", "label": "450 ml–1.1 L", "min_val": 450, "max_val": 1100},
+        {"bucket_id": "1500_2200ml", "label": "1.5–2.2 L", "min_val": 1500, "max_val": 2200},
+        {"bucket_id": "3600_5000ml", "label": "3.6–5.0 L", "min_val": 3600, "max_val": 5000}
+      ]
+    },
+    {
+      "type_id": "pasta_dental",
+      "category_id": "cuidado_personal",
+      "comparison_unit": "L",
+      "allowed_units": ["ml", "g"],
+      "include_any": ["\\bpasta\\s+dental\\b", "\\bcrema\\s+dental\\b"],
+      "exclude_any": [
+        "\\bcepillo\\b", "\\benjuague\\b", "\\bhilo\\b", "\\bkids\\b", "\\bninos\\b", "\\binfantil\\b"
+      ],
+      "traits": [
+        {"trait_id": "blanqueadora", "label": "blanqueadora / luminous", "match_any": ["\\bblanquead", "\\bwhite\\b", "\\bluminous\\b"]},
+        {"trait_id": "regular", "label": "anticaries / triple accion", "match_any": ["\\bpasta\\s+dental\\b", "\\bcrema\\s+dental\\b"]}
+      ],
+      "default_trait": "regular",
+      "size_buckets": [
+        {"bucket_id": "60_110", "label": "60–110 ml/g", "min_val": 60, "max_val": 110},
+        {"bucket_id": "120_220", "label": "120–220 ml/g", "min_val": 120, "max_val": 220},
+        {"bucket_id": "250_450", "label": "pack 250–450 ml/g", "min_val": 250, "max_val": 450}
+      ]
+    },
+    {
+      "type_id": "desodorante",
+      "category_id": "cuidado_personal",
+      "comparison_unit": "L",
+      "allowed_units": ["ml", "g"],
+      "include_any": ["^desodorante\\b", "\\bantitranspirante\\b"],
+      "exclude_any": [
+        "\\bambiente\\b", "\\bambiental\\b", "\\bauto\\b", "\\bcalzado\\b", "\\bpies\\b", "\\bcombo\\b"
+      ],
+      "traits": [
+        {"trait_id": "aerosol", "label": "aerosol / spray", "match_any": ["\\baerosol\\b", "\\bspray\\b"]},
+        {"trait_id": "roll_on_barra", "label": "roll-on / barra", "match_any": ["\\broll\\b", "\\bbarra\\b", "\\bstick\\b", "\\bcrema\\b"]}
+      ],
+      "default_trait": null,
+      "size_buckets": [
+        {"bucket_id": "40_100", "label": "40–100 ml/g", "min_val": 40, "max_val": 100},
+        {"bucket_id": "140_220", "label": "140–220 ml", "min_val": 140, "max_val": 220}
+      ]
+    },
+    {
+      "type_id": "toallitas_humedas",
+      "category_id": "cuidado_personal",
+      "comparison_unit": "u",
+      "allowed_units": ["u"],
+      "include_any": ["\\btoallitas?\\s+humedas?\\b"],
+      "exclude_any": [
+        "\\bdesmaquillante\\b", "\\bcloro\\b", "\\bdesinfectante\\b", "\\bsuperficie\\b",
+        "\\bperro\\b", "\\bgato\\b", "\\bmascota\\b"
+      ],
+      "traits": [
+        {"trait_id": "bebe", "label": "para bebe", "match_any": ["\\btoallitas?\\s+humedas?\\b"]}
+      ],
+      "default_trait": "bebe",
+      "size_buckets": [
+        {"bucket_id": "40_90u", "label": "40–90 unidades", "min_val": 40, "max_val": 90},
+        {"bucket_id": "120_240u", "label": "120–240 unidades", "min_val": 120, "max_val": 240}
+      ]
+    },
+    {
+      "type_id": "cafe_grano_molido",
+      "category_id": "despensa",
+      "comparison_unit": "kg",
+      "allowed_units": ["g"],
+      "include_any": ["\\bcafe\\b.*\\ben\\s+grano\\b", "\\bcafe\\s+en\\s+grano\\b"],
+      "exclude_any": [
+        "\\bcapsula\\b", "\\binstantaneo\\b", "\\bsoluble\\b", "\\bliofilizado\\b", "\\b3\\s+en\\s+1\\b"
+      ],
+      "traits": [
+        {"trait_id": "grano", "label": "en grano", "match_any": ["\\ben\\s+grano\\b"]}
+      ],
+      "default_trait": "grano",
+      "size_buckets": [
+        {"bucket_id": "200_300g", "label": "200–300 g", "min_val": 200, "max_val": 300},
+        {"bucket_id": "400_550g", "label": "400–550 g", "min_val": 400, "max_val": 550},
+        {"bucket_id": "800_1100g", "label": "800 g–1.1 kg", "min_val": 800, "max_val": 1100}
+      ]
+    },
+    {
+      "type_id": "galletas_basicas",
+      "category_id": "despensa",
+      "comparison_unit": "kg",
+      "allowed_units": ["g"],
+      "include_any": ["\\bgalletas?\\s+(?:de\\s+)?(?:soda|agua|integral(?:es)?|salada)\\b"],
+      "exclude_any": [
+        "\\bchocolate\\b", "\\brellena\\b", "\\boreo\\b", "\\bperro\\b", "\\bgato\\b", "\\barroz\\b", "\\bquinua\\b"
+      ],
+      "traits": [
+        {"trait_id": "integral", "label": "integral", "match_any": ["\\bintegral(?:es)?\\b"]},
+        {"trait_id": "soda", "label": "soda / agua", "match_any": ["\\bsoda\\b", "\\bagua\\b", "\\bsalada\\b"]}
+      ],
+      "default_trait": "soda",
+      "size_buckets": [
+        {"bucket_id": "120_300g", "label": "120–300 g", "min_val": 120, "max_val": 300},
+        {"bucket_id": "350_650g", "label": "350–650 g", "min_val": 350, "max_val": 650}
+      ]
+    },
+    {
+      "type_id": "bebida_vegetal",
+      "category_id": "lacteos",
+      "comparison_unit": "L",
+      "allowed_units": ["ml"],
+      "include_any": ["\\b(?:bebida|leche)\\s+(?:de\\s+)?(?:almendras?|soya|soja|avena|coco)\\b"],
+      "exclude_any": [
+        "\\bevaporada\\b", "\\bcondensada\\b", "\\bcrema\\b", "\\byogurt\\b", "\\bhelado\\b", "\\bcorporal\\b", "\\bshampoo\\b"
+      ],
+      "traits": [
+        {"trait_id": "almendra", "label": "almendras", "match_any": ["\\balmendras?\\b"]},
+        {"trait_id": "soya_avena", "label": "soya / avena", "match_any": ["\\bsoya\\b", "\\bsoja\\b", "\\bavena\\b"]}
+      ],
+      "default_trait": null,
+      "size_buckets": [
+        {"bucket_id": "850_1050ml", "label": "850 ml–1 L", "min_val": 850, "max_val": 1050}
+      ]
+    },
+    {
+      "type_id": "pan_molde",
+      "category_id": "despensa",
+      "comparison_unit": "kg",
+      "allowed_units": ["g"],
+      "include_any": ["\\bpan\\s+de\\s+molde\\b"],
+      "exclude_any": [
+        "\\bhot\\s+dog\\b", "\\bhamburguesa\\b", "\\brallado\\b", "\\btostada\\b", "\\bpaneton\\b"
+      ],
+      "traits": [
+        {"trait_id": "integral", "label": "integral", "match_any": ["\\bintegral\\b"]},
+        {"trait_id": "blanco", "label": "blanco", "match_any": ["\\bblanco\\b", "\\bpan\\s+de\\s+molde\\b"]}
+      ],
+      "default_trait": "blanco",
+      "size_buckets": [
+        {"bucket_id": "350_550g", "label": "350–550 g", "min_val": 350, "max_val": 550},
+        {"bucket_id": "600_850g", "label": "600–850 g", "min_val": 600, "max_val": 850}
+      ]
+    },
+    {
+      "type_id": "sal_mesa",
+      "category_id": "despensa",
+      "comparison_unit": "kg",
+      "allowed_units": ["g"],
+      "include_any": ["^sal\\s+(?:de\\s+mesa|yodada|marina|fina|gruesa)\\b"],
+      "exclude_any": [
+        "\\bajo\\b", "\\bhimalaya\\b", "\\bparrillera\\b", "\\bbano\\b", "\\bexfoliante\\b", "\\blavavajillas\\b"
+      ],
+      "traits": [
+        {"trait_id": "mesa", "label": "sal de mesa yodada", "match_any": ["^sal\\b"]}
+      ],
+      "default_trait": "mesa",
+      "size_buckets": [
+        {"bucket_id": "450_1100g", "label": "450 g–1.1 kg", "min_val": 450, "max_val": 1100}
+      ]
+    },
+    {
+      "type_id": "mermelada",
+      "category_id": "despensa",
+      "comparison_unit": "kg",
+      "allowed_units": ["g"],
+      "include_any": ["^mermelada\\b"],
+      "exclude_any": [
+        "\\bsin\\s+azucar\\b", "\\bdiet\\b", "\\bgalleta\\b", "\\bpan\\b"
+      ],
+      "traits": [
+        {"trait_id": "fresa", "label": "fresa", "match_any": ["\\bfresa\\b"]},
+        {"trait_id": "otras_frutas", "label": "otras frutas", "match_any": ["\\bmermelada\\b"]}
+      ],
+      "default_trait": "otras_frutas",
+      "size_buckets": [
+        {"bucket_id": "200_400g", "label": "200–400 g", "min_val": 200, "max_val": 400},
+        {"bucket_id": "750_1050g", "label": "750 g–1 kg", "min_val": 750, "max_val": 1050}
+      ]
+    },
+    {
+      "type_id": "chocolate_taza",
+      "category_id": "despensa",
+      "comparison_unit": "kg",
+      "allowed_units": ["g"],
+      "include_any": ["\\bchocolate\\s+(?:para\\s+)?taza\\b"],
+      "exclude_any": [
+        "\\bpaneton\\b", "\\bgalleta\\b", "\\bbombon\\b", "\\bhelado\\b"
+      ],
+      "traits": [
+        {"trait_id": "clasico", "label": "para taza clasico", "match_any": ["\\bchocolate\\b"]}
+      ],
+      "default_trait": "clasico",
+      "size_buckets": [
+        {"bucket_id": "80_120g", "label": "tableta 80–120 g", "min_val": 80, "max_val": 120},
+        {"bucket_id": "180_300g", "label": "pack 180–300 g", "min_val": 180, "max_val": 300}
+      ]
     }
   ]
 }
