@@ -41,6 +41,51 @@ def verify_package(pkg_dir: Path) -> list[str]:
     return problems
 
 
+def define_mismo_producto_view(con: duckdb.DuckDBPyConnection) -> None:
+    """Define la vista Gold mismo_producto excluyendo marketplace y deduplicando por tienda."""
+    con.execute(
+        """
+        CREATE OR REPLACE VIEW mismo_producto AS
+        WITH per_retailer AS (
+            SELECT
+                p.dt,
+                b.trade_item_id,
+                any_value(ti.brand) AS marca_norm,
+                any_value(ti.commercial_description) AS commercial_description,
+                any_value(ti.estado) AS estado_trade_item,
+                p.retailer,
+                min(p.selling_price) AS retailer_price,
+                count(*) AS skus_tienda,
+                list(DISTINCT b.match_method) AS metodos_tienda
+            FROM precios p
+            JOIN bridge_sku_trade_item b USING (retailer, sku_id)
+            JOIN dim_trade_item ti ON ti.trade_item_id = b.trade_item_id
+            WHERE p.selling_price IS NOT NULL
+              AND p.selling_price > 0
+              AND NOT COALESCE(p.es_marketplace, false)
+            GROUP BY p.dt, b.trade_item_id, p.retailer
+        )
+        SELECT
+            dt,
+            trade_item_id,
+            any_value(marca_norm) AS marca_norm,
+            any_value(commercial_description) AS descripcion_canonica,
+            any_value(estado_trade_item) AS estado_trade_item,
+            count(DISTINCT retailer) AS n_tiendas,
+            CAST(sum(skus_tienda) AS BIGINT) AS n_skus,
+            list(DISTINCT retailer ORDER BY retailer) AS tiendas,
+            list_sort(list_distinct(flatten(list(metodos_tienda)))) AS niveles_match,
+            min(retailer_price) AS precio_min,
+            max(retailer_price) AS precio_max,
+            ROUND((max(retailer_price) - min(retailer_price)) / NULLIF(min(retailer_price), 0) * 100.0, 2) AS brecha_pct,
+            false AS tiene_conflicto_ficha
+        FROM per_retailer
+        GROUP BY dt, trade_item_id
+        HAVING count(DISTINCT retailer) >= 2
+        """
+    )
+
+
 def open_history(repo: Path) -> tuple[Path | None, list[str]]:
     """Combines downloaded packages in data/historial/ and local tables into data/historial.duckdb."""
     repo = Path(repo)
@@ -268,45 +313,7 @@ def open_history(repo: Path) -> tuple[Path | None, list[str]]:
                 """
             )
         if precios_files:
-            con.execute(
-                """
-                CREATE VIEW mismo_producto AS
-                WITH base AS (
-                    SELECT
-                        p.dt,
-                        b.trade_item_id,
-                        ti.brand AS marca_norm,
-                        ti.commercial_description,
-                        ti.estado AS estado_trade_item,
-                        b.match_method,
-                        p.retailer,
-                        p.sku_id,
-                        p.es_marketplace,
-                        p.selling_price
-                    FROM precios p
-                    JOIN bridge_sku_trade_item b USING (retailer, sku_id)
-                    JOIN dim_trade_item ti ON ti.trade_item_id = b.trade_item_id
-                    WHERE p.selling_price IS NOT NULL
-                )
-                SELECT
-                    dt,
-                    trade_item_id,
-                    any_value(marca_norm) AS marca_norm,
-                    any_value(commercial_description) AS descripcion_canonica,
-                    any_value(estado_trade_item) AS estado_trade_item,
-                    count(DISTINCT retailer) AS n_tiendas,
-                    count(*) AS n_skus,
-                    list(DISTINCT retailer ORDER BY retailer) AS tiendas,
-                    list(DISTINCT match_method ORDER BY match_method) AS niveles_match,
-                    min(selling_price) AS precio_min,
-                    max(selling_price) AS precio_max,
-                    ROUND((max(selling_price) - min(selling_price)) / NULLIF(min(selling_price), 0) * 100.0, 2) AS brecha_pct,
-                    false AS tiene_conflicto_ficha
-                FROM base
-                GROUP BY dt, trade_item_id
-                HAVING count(DISTINCT retailer) >= 2
-                """
-            )
+            define_mismo_producto_view(con)
         if has_comparison_groups:
             con.execute(
                 f"""
