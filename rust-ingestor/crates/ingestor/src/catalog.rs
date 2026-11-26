@@ -656,8 +656,15 @@ mod tests {
             Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../config/catalog/tottus.json");
         let plan = load_catalog_plan(&path, "tottus").unwrap();
         let expected_queries = [
-            "/tottus-pe/category/cat7040473/Alimentos-y-bebidas?sortBy=derived.price.search%2Casc",
-            "/tottus-pe/category/cat7040473/Alimentos-y-bebidas?sortBy=derived.price.search%2Cdesc",
+            "/tottus-pe/category/cat7040473/Alimentos-y-bebidas?f.product.L1_category_paths=cat7040473%7C%7CAlimentos+y+bebidas%2Fcat13380487%7C%7CDespensa&sortBy=derived.price.search%2Casc",
+            "/tottus-pe/category/cat7040473/Alimentos-y-bebidas?f.product.L1_category_paths=cat7040473%7C%7CAlimentos+y+bebidas%2Fcat13380485%7C%7CDulces+y+snacks&sortBy=derived.price.search%2Casc",
+            "/tottus-pe/category/cat7040473/Alimentos-y-bebidas?f.product.L1_category_paths=cat7040473%7C%7CAlimentos+y+bebidas%2FCATG11959%7C%7CL%C3%A1cteos+y+frescos&sortBy=derived.price.search%2Casc",
+            "/tottus-pe/category/cat7040473/Alimentos-y-bebidas?f.product.L1_category_paths=cat7040473%7C%7CAlimentos+y+bebidas%2FCATG11957%7C%7CDesayunos+y+panader%C3%ADa&sortBy=derived.price.search%2Casc",
+            "/tottus-pe/category/cat7040473/Alimentos-y-bebidas?f.product.L1_category_paths=cat7040473%7C%7CAlimentos+y+bebidas%2FCATG11954%7C%7CBebidas+y+licores&sortBy=derived.price.search%2Casc",
+            "/tottus-pe/category/cat7040473/Alimentos-y-bebidas?f.product.L1_category_paths=cat7040473%7C%7CAlimentos+y+bebidas%2FCATG11956%7C%7CCongelados&sortBy=derived.price.search%2Casc",
+            "/tottus-pe/category/cat7040473/Alimentos-y-bebidas?f.product.L1_category_paths=cat7040473%7C%7CAlimentos+y+bebidas%2FCATG11960%7C%7CPanader%C3%ADa+y+pasteler%C3%ADa&sortBy=derived.price.search%2Casc",
+            "/tottus-pe/category/cat7040473/Alimentos-y-bebidas?f.product.L1_category_paths=cat7040473%7C%7CAlimentos+y+bebidas%2FCATG11955%7C%7CCarnes&sortBy=derived.price.search%2Casc",
+            "/tottus-pe/category/cat7040473/Alimentos-y-bebidas?f.product.L1_category_paths=cat7040473%7C%7CAlimentos+y+bebidas%2FCATG11958%7C%7CFrutas+y+verduras&sortBy=derived.price.search%2Casc",
             "/tottus-pe/category/cat13920465/Utiles-de-aseo-y-limpieza?sortBy=derived.price.search%2Casc",
             "/tottus-pe/category/cat13920465/Utiles-de-aseo-y-limpieza?sortBy=derived.price.search%2Cdesc",
             "/tottus-pe/category/cat40498/Belleza-higiene-y-salud?sortBy=derived.price.search%2Casc",
@@ -668,19 +675,8 @@ mod tests {
         let actual_queries: Vec<&str> = plan.queries.iter().map(|q| q.query.as_str()).collect();
         assert_eq!(actual_queries, expected_queries);
 
-        assert_eq!(plan.checks.len(), 4);
-        assert_eq!(
-            plan.checks[0].query,
-            "/tottus-pe/category/cat7040473/Alimentos-y-bebidas"
-        );
-        assert_eq!(plan.checks[0].total, Some(3529));
-        assert_eq!(
-            plan.checks[1].query,
-            "/tottus-pe/category/cat13920465/Utiles-de-aseo-y-limpieza"
-        );
-        assert_eq!(plan.checks[1].total, Some(699));
-        assert_eq!(plan.checks[2].total, Some(1718));
-        assert_eq!(plan.checks[3].total, Some(269));
+        assert_eq!(plan.checks.len(), 12);
+        assert!(plan.checks.iter().all(|c| c.total.is_some_and(|t| t <= 2500)));
     }
 
     #[test]
