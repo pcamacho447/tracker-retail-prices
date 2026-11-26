@@ -581,10 +581,12 @@ def run_identity_step(repo: Path, today: date) -> dict[str, Any]:
     try:
         from scripts.matching.fichas import build_fichas
         from scripts.matching.identidad import run_identity_sync
+        from scripts.matching.equivalentes import sync_comparison_groups
         from scripts.historial import open_history
 
         fichas_stats = build_fichas(repo, dt=today.isoformat())
         id_stats = run_identity_sync(repo, dry_run=False, export_parquet=True)
+        cg_stats = sync_comparison_groups(repo, dry_run=False)
         open_history(repo)
         dur = round(time.monotonic() - t0, 3)
         return {
@@ -598,6 +600,8 @@ def run_identity_step(repo: Path, today: date) -> dict[str, Any]:
             "skus_processed": id_stats.get("skus_processed", 0),
             "decisions": id_stats.get("decisions", {}),
             "queued_review": id_stats.get("queued_review", 0),
+            "equivalentes_grupos": cg_stats.get("groups_active", 0),
+            "equivalentes_asignados": cg_stats.get("trade_items_assigned", 0),
             "error": None,
         }
     except Exception as exc:
@@ -820,6 +824,10 @@ def write_report(
             md_lines.append(
                 f"- **Decisiones del día:** N1={decs.get('N1', 0)} · N1b={decs.get('N1b', 0)} · N2={decs.get('N2', 0)} · provisional={decs.get('provisional', 0)} · cola revisión nueva={identidad.get('queued_review', 0)}"
             )
+            if "equivalentes_grupos" in identidad:
+                md_lines.append(
+                    f"- **Grupos de comparación (`equivalentes`):** grupos `{identidad.get('equivalentes_grupos', 0):,}` · productos asignados `{identidad.get('equivalentes_asignados', 0):,}`"
+                )
         elif id_st == "skipped":
             md_lines.append(f"- **Estado:** `skipped` ({identidad.get('reason', 'no configurado')})")
         else:

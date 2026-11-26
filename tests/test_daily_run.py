@@ -1153,6 +1153,51 @@ def test_run_identity_step_fail_safe_on_error(tmp_path: Path, monkeypatch: pytes
     assert "boom" in res["error"]
 
 
+def test_run_identity_step_runs_fichas_identidad_equivalentes_and_historial(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from scripts.daily_run import run_identity_step
+
+    monkeypatch.setenv("PGDATABASE", "retail_intel_test")
+    order: list[str] = []
+
+    monkeypatch.setattr(
+        "scripts.matching.fichas.build_fichas",
+        lambda repo, dt=None: (order.append("fichas"), {"nuevos": 3, "reprocesados": 1})[1],
+    )
+    monkeypatch.setattr(
+        "scripts.matching.identidad.run_identity_sync",
+        lambda repo, dry_run=False, export_parquet=True: (
+            order.append("identidad"),
+            {
+                "rule_version": "v1.0.0+abc",
+                "skus_total": 50,
+                "skus_skipped": 46,
+                "skus_processed": 4,
+                "decisions": {"N1": 2, "N1b": 0, "N2": 1, "provisional": 1},
+                "queued_review": 0,
+            },
+        )[1],
+    )
+    monkeypatch.setattr(
+        "scripts.matching.equivalentes.sync_comparison_groups",
+        lambda repo, dry_run=False: (
+            order.append("equivalentes"),
+            {"groups_active": 161, "trade_items_assigned": 5557},
+        )[1],
+    )
+    monkeypatch.setattr(
+        "scripts.historial.open_history",
+        lambda repo: (order.append("historial"), (repo / "data/historial.duckdb", []))[1],
+    )
+
+    res = run_identity_step(tmp_path, date(2026, 11, 25))
+    assert order == ["fichas", "identidad", "equivalentes", "historial"]
+    assert res["status"] == "ok"
+    assert res["equivalentes_grupos"] == 161
+    assert res["equivalentes_asignados"] == 5557
+
+
 def test_write_report_includes_identidad_section(tmp_path: Path) -> None:
     dt = date(2026, 11, 25)
     jpath, mpath = write_report(
@@ -1171,6 +1216,8 @@ def test_write_report_includes_identidad_section(tmp_path: Path) -> None:
             "skus_skipped": 98,
             "decisions": {"N1": 1, "N1b": 0, "N2": 1, "provisional": 0},
             "queued_review": 0,
+            "equivalentes_grupos": 161,
+            "equivalentes_asignados": 5557,
         },
     )
     data = json.loads(jpath.read_text(encoding="utf-8"))
@@ -1178,6 +1225,7 @@ def test_write_report_includes_identidad_section(tmp_path: Path) -> None:
     md = mpath.read_text(encoding="utf-8")
     assert "## Identidad Canónica y Fichas (E1.8)" in md
     assert "N1=1" in md and "N2=1" in md
+    assert "equivalentes" in md and "5,557" in md
 
 
 

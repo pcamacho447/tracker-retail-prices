@@ -22,6 +22,7 @@ La recolección se ejecuta una vez al día a las **06:00 America/Lima (UTC-5)** 
 6. **Reporte y Métricas:** Genera `data/reports/daily-<YYYY-MM-DD>.json` y `data/reports/daily-<YYYY-MM-DD>.md` informando porcentaje de agotados y paquetes pendientes para subir.
 7. **Tablas Livianas, Empaquetado y Poda:** Construye `data/tablas/precios/dt=<YYYY-MM-DD>.parquet` y actualiza el catálogo `data/tablas/productos/<periodo>.parquet`. Si un bimestre anterior cerró, empaqueta `data/para_drive/retail-intel-<periodo>/` y notifica al usuario. Poda particiones crudas de Bronze, catálogo y logs con más de 7 días de antigüedad que cuenten con tablas o marca de subida.
 8. **Limpieza de Caché:** Purga los índices de deduplicación diarios `data/bronze/blobs/seen_hashes/dt=*.json` con más de 7 días de antigüedad.
+9. **Identidad Canónica, Fichas Silver y Equivalentes (E1.8, fail-safe):** Si `PGDATABASE` está definido (cargado desde `~/.config/retail-intel-pe/env`), actualiza incrementalmente `data/tablas/fichas/fichas.parquet`, sincroniza `N1`/`N1b`/`N2` + SCD2 en PostgreSQL 14, actualiza `dim_comparison_group` (`equivalentes`), exporta Parquet a `data/tablas/identidad/` y reconstruye `data/historial.duckdb`. Un fallo en PostgreSQL nunca interrumpe la ingesta de precios ni las tablas livianas: registra `D13_IDENTIDAD_FAILED` en el reporte.
 
 ---
 
@@ -106,6 +107,7 @@ El reporte diario evalúa las siguientes reglas operativas y de negocio:
 | `D10_PACKAGE_FAILED` | Fallo de empaquetado bimestral | Excepción al consolidar el paquete para Drive (`package_period`). | Verificar espacio en disco o permisos en `data/para_drive/`. |
 | `D11_PRUNE_FAILED` | Fallo de poda de crudo | Excepción durante la eliminación de particiones crudas viejas (`prune_raw`). | Verificar permisos de archivo en `data/bronze/` o procesos concurrentes. |
 | `D12_BLOCKED:<r>` | Tienda bloqueada (403/429) | El recolector recibió 2 respuestas 403 o 429 consecutivas en `<r>` y abandonó la tienda por el día (código 3). | Nada que hacer el mismo día (al día siguiente se vuelve a intentar). Si el bloqueo se repite 2 días seguidos, avisar al planificador. |
+| `D13_IDENTIDAD_FAILED` | Fallo en capa de identidad (E1.8) | Excepción al actualizar fichas Silver, PostgreSQL 14 o `equivalentes` en el paso post-tablas. | Verificar estado de PostgreSQL 14 (`pg_lsclusters`, puerto 5433) y re-ejecutar `make fichas && make identidad && make equivalentes && make historial`. Las tablas de precios no se ven afectadas. |
 
 ---
 
@@ -169,6 +171,23 @@ duckdb data/historial.duckdb -c "SELECT dt, retailer, duration_secs, skus_per_se
 > ```bash
 > make release
 > ```
+
+### 5.4. Comandos Operativos de Identidad y Equivalentes (E1.8)
+Todos cargan automáticamente `PGPORT=5433` y `PGDATABASE=retail_intel` desde `~/.config/retail-intel-pe/env`:
+```bash
+# Construir / actualizar fichas Silver, identidad determinística (N1/N1b/N2) y equivalentes:
+make fichas && make identidad && make equivalentes && make historial
+
+# Encolar candidatos probabilísticos (Fellegi-Sunter v1, Tottus -> otras tiendas):
+make identidad-candidatos
+
+# Revisar manualmente la cola (decisiones humanas permanentes, nunca sobrescritas):
+make revisar-cola
+
+# Generar respaldo pg_dump (se incluye en paquetes bimestrales) y verificar recuperación en sandbox:
+make identidad-backup
+make identidad-verify-recovery
+```
 
 ---
 
