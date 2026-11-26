@@ -23,7 +23,7 @@ from scripts.matching.db import (
     execute_transaction_with_csv,
     query_csv,
 )
-from scripts.matching.extractor import CompiledRules, extract_record_v1
+from scripts.matching.extractor import CompiledRules, extract_record_v1, norm_text
 from scripts.matching.fichas import build_fichas, compute_fingerprint
 
 LIMA_TZ = timezone(timedelta(hours=-5))
@@ -75,18 +75,52 @@ def critical_signature(rec: dict[str, Any], ext: dict[str, Any]) -> str:
     return hashlib.sha256(json.dumps(payload, ensure_ascii=False, separators=(",", ":")).encode("utf-8")).hexdigest()
 
 
+def _recover_spaced_brand(name_norm: str, marca_compact: str | None) -> str:
+    """Reconstruye los tokens con espacio de una marca multipalabra desde name_norm (ej. 'donvittorio' -> 'don vittorio')."""
+    if not marca_compact:
+        return ""
+    toks = name_norm.split()
+    n = len(toks)
+    for i in range(n):
+        acc = ""
+        for j in range(i, min(i + 4, n)):
+            acc += toks[j]
+            if acc == marca_compact:
+                return " ".join(toks[i : j + 1])
+            if len(acc) >= len(marca_compact):
+                break
+    return marca_compact
+
+
 def _trade_item_to_ext(ti: dict[str, Any]) -> dict[str, Any]:
     """Reconstruye un diccionario compatible con compare_extracted_v1 desde un Trade Item existente."""
+    nn = norm_text(ti.get("commercial_description") or "")
+    nn_toks = nn.split()
     core_key = ti.get("core_key") or ""
     core_tokens = [t for t in core_key.split() if t]
     marca = ti.get("brand")
+    brand_spaced = _recover_spaced_brand(nn, marca)
     cont_tot = float(ti["contenido_total"]) if ti.get("contenido_total") not in (None, "") else None
     cont_ub = ti.get("contenido_unidad_base") or None
     pack_u = int(ti["pack_units"]) if ti.get("pack_units") not in (None, "") else None
     env = ti.get("presentation") or None
+
+    # Inferir si el contenido de origen fue 'total' o 'unidad' en multipacks
+    contenido_es = "unidad"
+    net_q_raw = ti.get("net_quantity")
+    net_u = (ti.get("net_quantity_unit") or "").lower()
+    if pack_u is not None and pack_u > 1 and cont_tot is not None and net_q_raw not in (None, ""):
+        try:
+            nq = float(net_q_raw)
+            fac = 1000.0 if net_u in ("kg", "k", "kilo", "kilos", "l", "lt", "lts", "litro", "litros") else 1.0
+            if nq > 0 and abs(nq * fac - cont_tot) <= 0.02 * max(cont_tot, 1.0):
+                contenido_es = "total"
+        except (TypeError, ValueError):
+            pass
+
     return {
-        "name_norm": (ti.get("commercial_description") or "").lower(),
-        "brand_norm": marca or "",
+        "name_norm": nn,
+        "brand_norm": brand_spaced,
         "marca_norm": marca,
         "marca_madre": ti.get("marca_madre") or marca,
         "marca_estado": "ok" if marca else "desconocido",
@@ -96,13 +130,13 @@ def _trade_item_to_ext(ti: dict[str, Any]) -> dict[str, Any]:
         "unidades_estado": "ok" if pack_u is not None else "desconocido",
         "contenido_total": cont_tot,
         "contenido_unidad_base": cont_ub,
-        "contenido_es": "unidad",
+        "contenido_es": contenido_es,
         "contenido_estado": "ok" if (cont_tot is not None and cont_ub is not None) else "desconocido",
         "envase": env,
         "envase_estado": "ok" if env else "desconocido",
         "core_tokens": core_tokens,
         "core_key": core_key,
-        "head": core_tokens[0] if core_tokens else None,
+        "head": nn_toks[0] if nn_toks else None,
     }
 
 
@@ -145,6 +179,7 @@ class IdentityPlan:
     queued_review: int = 0
     new_trade_items: list[dict[str, Any]] = field(default_factory=list)
     updated_trade_items: list[dict[str, Any]] = field(default_factory=list)
+    refreshed_trade_items: list[dict[str, Any]] = field(default_factory=list)
     new_gtins: list[dict[str, Any]] = field(default_factory=list)
     close_bridge_ids: list[int] = field(default_factory=list)
     refresh_bridges: list[dict[str, Any]] = field(default_factory=list)
@@ -197,6 +232,15 @@ def plan_identity_updates(
     for (ret, sid), br in active_bridges.items():
         ti_active_skus.setdefault(br["trade_item_id"], set()).add((ret, sid))
 
+    human_tis: set[str] = {
+        br["trade_item_id"] for br in active_bridges.values() if br.get("match_method") == "H"
+    }
+    stale_ti_ids: set[str] = {
+        ti_id
+        for ti_id, ti in ti_map.items()
+        if ti.get("rule_version") != bundle.version and ti_id not in human_tis
+    }
+
     # Orden estable (D2): primero SKUs con GTIN global, luego interno Metro/Wong, luego propios sin GTIN, luego resto; dentro de cada grupo por (retailer, sku_id)
     def _sort_key(rec: dict[str, Any]) -> tuple[int, str, str]:
         g = rec.get("gtin")
@@ -218,11 +262,34 @@ def plan_identity_updates(
     def _register_ti(ti_dict: dict[str, Any]) -> None:
         ti_id = ti_dict["trade_item_id"]
         ti_map[ti_id] = ti_dict
+        stale_ti_ids.discard(ti_id)
         plan.new_trade_items.append(ti_dict)
         if ti_dict.get("exact_key"):
             lst = exact_index.setdefault(ti_dict["exact_key"], [])
             if ti_id not in lst:
                 lst.append(ti_id)
+
+    def _refresh_ti(ti_dict: dict[str, Any]) -> None:
+        ti_id = ti_dict["trade_item_id"]
+        old_ti = ti_map.get(ti_id)
+        old_ek = old_ti.get("exact_key") if old_ti else None
+        new_ek = ti_dict.get("exact_key")
+        if old_ek and old_ek != new_ek and old_ek in exact_index:
+            exact_index[old_ek] = [x for x in exact_index[old_ek] if x != ti_id]
+        ti_map[ti_id] = ti_dict
+        stale_ti_ids.discard(ti_id)
+        plan.refreshed_trade_items.append(ti_dict)
+        if new_ek:
+            lst = exact_index.setdefault(new_ek, [])
+            if ti_id not in lst:
+                lst.append(ti_id)
+
+    def _ensure_provisional_ti(prov_id: str, rec: dict[str, Any], ext: dict[str, Any], exact_key: str | None) -> None:
+        ti_dict = _make_ti_dict(prov_id, rec, ext, "provisional", exact_key)
+        if prov_id not in ti_map:
+            _register_ti(ti_dict)
+        elif prov_id in stale_ti_ids or len(ti_active_skus.get(prov_id, set())) == 0:
+            _refresh_ti(ti_dict)
 
     def _make_ti_dict(
         ti_id: str,
@@ -231,15 +298,21 @@ def plan_identity_updates(
         estado: str,
         exact_key: str | None,
     ) -> dict[str, Any]:
+        raw_nq = ext.get("contenido_valor")
+        safe_nq = float(raw_nq) if (raw_nq is not None and 0 < float(raw_nq) < 10_000_000) else None
+        raw_ct = ext.get("contenido_total")
+        safe_ct = float(raw_ct) if (raw_ct is not None and 0 < float(raw_ct) < 1_000_000_000) else None
+        raw_pu = ext.get("unidades")
+        safe_pu = min(max(1, int(raw_pu)), 100_000) if raw_pu is not None else 1
         return {
             "trade_item_id": ti_id,
             "gtin": rec.get("gtin"),
             "brand": (ext.get("marca_norm") or "")[:128] or None,
             "marca_madre": (ext.get("marca_madre") or "")[:128] or None,
             "commercial_description": (rec.get("raw_name") or "")[:500],
-            "net_quantity": ext.get("contenido_valor"),
+            "net_quantity": safe_nq,
             "net_quantity_unit": (ext.get("contenido_unidad") or "")[:32] or None,
-            "pack_units": max(1, int(ext["unidades"])) if ext.get("unidades") is not None else 1,
+            "pack_units": safe_pu,
             "presentation": (ext.get("envase") or "")[:64] or None,
             "product_type": (rec.get("orig_tipo_producto") or "")[:128] or None,
             "variant": " ".join(ext.get("tokens_variante") or []) or None,
@@ -248,7 +321,7 @@ def plan_identity_updates(
             "exact_key": exact_key,
             "combo": bool(ext.get("combo", False)),
             "al_peso": bool(ext.get("al_peso", False)),
-            "contenido_total": ext.get("contenido_total"),
+            "contenido_total": safe_ct,
             "contenido_unidad_base": (ext.get("contenido_unidad_base") or "")[:16] or None,
             "core_key": ext.get("core_key") or None,
         }
@@ -404,45 +477,68 @@ def plan_identity_updates(
             g_key = (g_val, g_is_int, scope)
             existing_ti_id = gtin_map.get(g_key)
             if existing_ti_id is not None:
-                cand_ti = ti_map[existing_ti_id]
-                cand_ext = _trade_item_to_ext(cand_ti)
-                side_b = {
-                    "retailer": "_canonical_",
-                    "sku_id": existing_ti_id,
-                    "mkt": False,
-                    "gtin": g_val,
-                    "gtin_interno": g_is_int,
-                }
-                g_cmp = compare_extracted_v1(side_a, ext, side_b, cand_ext, compiled)
-                evidence["guards"] = {
-                    k: g_cmp[k]
-                    for k in ("g_marca", "g_contenido", "g_pack", "g_envase", "g_combo", "g_al_peso", "g_residuo")
-                }
-                if _has_critical_conflict(g_cmp, require_exact_residuo=False):
-                    # A3: código y atributos se contradicen -> provisional + cola de revisión
-                    prov_id = det_uuid(f"prov:{ret}:{sid}")
-                    if prov_id not in ti_map:
-                        _register_ti(_make_ti_dict(prov_id, rec, ext, "provisional", None))
-                    chosen_ti_id = prov_id
-                    level = "PROVISIONAL"
-                    outcome = "abstencion"
-                    score = 0.0
-                    evidence["conflict_candidate_ti"] = existing_ti_id
-                    _enqueue(ret, sid, existing_ti_id, "codigo_con_conflicto", 0.90, evidence)
-                else:
+                # Si el Trade Item quedó sin otros SKUs activos o con versión de reglas obsoleta, refrescar en lugar de chocar contra sí mismo
+                if existing_ti_id in stale_ti_ids or len(ti_active_skus.get(existing_ti_id, set())) == 0:
+                    _refresh_ti(_make_ti_dict(existing_ti_id, rec, ext, "confirmado", ek))
                     chosen_ti_id = existing_ti_id
                     level = lvl_name
                     outcome = "match"
                     score = 1.0
-                    # Promover a confirmado si era provisional
-                    if cand_ti.get("estado") != "confirmado":
-                        cand_ti["estado"] = "confirmado"
-                        plan.updated_trade_items.append({"trade_item_id": existing_ti_id, "estado": "confirmado"})
+                else:
+                    cand_ti = ti_map[existing_ti_id]
+                    cand_ext = _trade_item_to_ext(cand_ti)
+                    side_b = {
+                        "retailer": "_canonical_",
+                        "sku_id": existing_ti_id,
+                        "mkt": False,
+                        "gtin": g_val,
+                        "gtin_interno": g_is_int,
+                    }
+                    g_cmp = compare_extracted_v1(side_a, ext, side_b, cand_ext, compiled)
+                    evidence["guards"] = {
+                        k: g_cmp[k]
+                        for k in ("g_marca", "g_contenido", "g_pack", "g_envase", "g_combo", "g_al_peso", "g_residuo")
+                    }
+                    if _has_critical_conflict(g_cmp, require_exact_residuo=False):
+                        # A3: código y atributos se contradicen -> provisional + cola de revisión
+                        prov_id = det_uuid(f"prov:{ret}:{sid}")
+                        _ensure_provisional_ti(prov_id, rec, ext, None)
+                        chosen_ti_id = prov_id
+                        level = "PROVISIONAL"
+                        outcome = "abstencion"
+                        score = 0.0
+                        evidence["conflict_candidate_ti"] = existing_ti_id
+                        _enqueue(ret, sid, existing_ti_id, "codigo_con_conflicto", 0.90, evidence)
+                    else:
+                        chosen_ti_id = existing_ti_id
+                        level = lvl_name
+                        outcome = "match"
+                        score = 1.0
+                        # Promover a confirmado si era provisional
+                        if cand_ti.get("estado") != "confirmado":
+                            cand_ti["estado"] = "confirmado"
+                            plan.updated_trade_items.append({"trade_item_id": existing_ti_id, "estado": "confirmado"})
             else:
+                # Detectar colisión multi-GTIN global (dos códigos globales distintos con misma exact_key)
+                collision_cid: str | None = None
+                if not g_is_int and scope == "global" and ek is not None and not mkt:
+                    for cid in exact_index.get(ek, []):
+                        cand_gtins = ti_global_gtins.get(cid, set())
+                        if not cand_gtins or g_val in cand_gtins:
+                            continue
+                        cand_ext = _trade_item_to_ext(ti_map[cid])
+                        side_b = {"retailer": "_canonical_", "sku_id": cid, "mkt": False, "gtin": None, "gtin_interno": False}
+                        g_cmp = compare_extracted_v1(side_a, ext, side_b, cand_ext, compiled)
+                        if not _has_critical_conflict(g_cmp, require_exact_residuo=True):
+                            collision_cid = cid
+                            break
+
                 # Primer SKU con este código: crear Trade Item confirmado y registrar en trade_item_gtin
                 new_ti_id = det_uuid(f"gtin:{scope}:{g_val}")
                 if new_ti_id not in ti_map:
                     _register_ti(_make_ti_dict(new_ti_id, rec, ext, "confirmado", ek))
+                elif new_ti_id in stale_ti_ids or len(ti_active_skus.get(new_ti_id, set())) == 0:
+                    _refresh_ti(_make_ti_dict(new_ti_id, rec, ext, "confirmado", ek))
                 gtin_map[g_key] = new_ti_id
                 if not g_is_int and scope == "global":
                     ti_global_gtins.setdefault(new_ti_id, set()).add(g_val)
@@ -457,6 +553,8 @@ def plan_identity_updates(
                 level = lvl_name
                 outcome = "match"
                 score = 1.0
+                if collision_cid is not None:
+                    _enqueue(ret, sid, collision_cid, "colision_gtin_distinto", 0.85, evidence)
 
         # 2. N2 (llave exacta determinística, sin código común, solo productos propios)
         elif ek is not None and not mkt:
@@ -478,8 +576,7 @@ def plan_identity_updates(
 
             if gtin_collision_cand is not None:
                 prov_id = det_uuid(f"prov:{ret}:{sid}")
-                if prov_id not in ti_map:
-                    _register_ti(_make_ti_dict(prov_id, rec, ext, "provisional", None))
+                _ensure_provisional_ti(prov_id, rec, ext, None)
                 chosen_ti_id = prov_id
                 level = "PROVISIONAL"
                 outcome = "abstencion"
@@ -495,8 +592,7 @@ def plan_identity_updates(
             elif len(compatible_cands) > 1:
                 # § 7.1.2: si coincide con más de un Trade Item, va a revisión
                 prov_id = det_uuid(f"prov:{ret}:{sid}")
-                if prov_id not in ti_map:
-                    _register_ti(_make_ti_dict(prov_id, rec, ext, "provisional", None))
+                _ensure_provisional_ti(prov_id, rec, ext, None)
                 chosen_ti_id = prov_id
                 level = "PROVISIONAL"
                 outcome = "abstencion"
@@ -505,8 +601,7 @@ def plan_identity_updates(
             else:
                 # Primer producto propio sin código con esta exact_key: nace provisional indexado por exact_key
                 prov_id = det_uuid(f"n2:{ek}:{ret}:{sid}")
-                if prov_id not in ti_map:
-                    _register_ti(_make_ti_dict(prov_id, rec, ext, "provisional", ek))
+                _ensure_provisional_ti(prov_id, rec, ext, ek)
                 chosen_ti_id = prov_id
                 level = "PROVISIONAL"
                 outcome = "provisional"
@@ -515,8 +610,7 @@ def plan_identity_updates(
         # 3. Resto: Trade Item provisional propio
         else:
             prov_id = det_uuid(f"prov:{ret}:{sid}")
-            if prov_id not in ti_map:
-                _register_ti(_make_ti_dict(prov_id, rec, ext, "provisional", None))
+            _ensure_provisional_ti(prov_id, rec, ext, None)
             chosen_ti_id = prov_id
             level = "PROVISIONAL"
             outcome = "provisional"
@@ -619,6 +713,7 @@ def apply_identity_plan(
     if (
         plan.skus_processed == 0
         and not plan.new_trade_items
+        and not plan.refreshed_trade_items
         and not plan.new_bridges
         and not plan.new_decisions
         and not plan.new_review_items
@@ -662,6 +757,16 @@ def apply_identity_plan(
             for t in plan.new_trade_items
         ],
         "ti_updates": [[u["trade_item_id"], u["estado"]] for u in plan.updated_trade_items],
+        "ti_refresh": [
+            [
+                t["trade_item_id"], t["gtin"], t["brand"], t["marca_madre"],
+                t["commercial_description"], t["net_quantity"], t["net_quantity_unit"],
+                t["pack_units"], t["presentation"], t["product_type"], t["variant"],
+                t["estado"], t["rule_version"], t["exact_key"], t["combo"], t["al_peso"],
+                t["contenido_total"], t["contenido_unidad_base"], t["core_key"],
+            ]
+            for t in plan.refreshed_trade_items
+        ],
         "gtins": [
             [g["gtin"], g["gtin_interno"], g["retailer_scope"], g["trade_item_id"], g["first_seen_at"]]
             for g in plan.new_gtins
@@ -703,6 +808,7 @@ def apply_identity_plan(
 
     sql_template = """
 BEGIN;
+SELECT pg_advisory_xact_lock(918273645);
 
 CREATE TEMP TABLE tmp_versions (
     version_id VARCHAR(80), kind VARCHAR(16), semver VARCHAR(32), content_hash VARCHAR(64), metadata JSONB
@@ -749,6 +855,37 @@ UPDATE dim_trade_item d
 SET estado = u.estado, updated_at = NOW()
 FROM tmp_ti_updates u
 WHERE d.trade_item_id = u.trade_item_id AND d.estado <> u.estado;
+
+CREATE TEMP TABLE tmp_ti_refresh (
+    trade_item_id UUID, gtin VARCHAR(14), brand VARCHAR(128), marca_madre VARCHAR(128),
+    commercial_description TEXT, net_quantity NUMERIC(12,4), net_quantity_unit VARCHAR(32),
+    pack_units INTEGER, presentation VARCHAR(64), product_type VARCHAR(128), variant TEXT,
+    estado VARCHAR(24), rule_version VARCHAR(80), exact_key TEXT, combo BOOLEAN, al_peso BOOLEAN,
+    contenido_total NUMERIC(14,4), contenido_unidad_base VARCHAR(16), core_key TEXT
+) ON COMMIT DROP;
+\\copy tmp_ti_refresh FROM '{ti_refresh}' WITH (FORMAT csv, NULL '__PG_NULL__')
+UPDATE dim_trade_item d
+SET gtin = COALESCE(r.gtin, d.gtin),
+    brand = r.brand,
+    marca_madre = r.marca_madre,
+    commercial_description = r.commercial_description,
+    net_quantity = r.net_quantity,
+    net_quantity_unit = r.net_quantity_unit,
+    pack_units = r.pack_units,
+    presentation = r.presentation,
+    product_type = r.product_type,
+    variant = r.variant,
+    estado = r.estado,
+    rule_version = r.rule_version,
+    exact_key = r.exact_key,
+    combo = r.combo,
+    al_peso = r.al_peso,
+    contenido_total = r.contenido_total,
+    contenido_unidad_base = r.contenido_unidad_base,
+    core_key = r.core_key,
+    updated_at = NOW()
+FROM tmp_ti_refresh r
+WHERE d.trade_item_id = r.trade_item_id;
 
 CREATE TEMP TABLE tmp_gtins (
     gtin VARCHAR(14), gtin_interno BOOLEAN, retailer_scope VARCHAR(32),
@@ -927,7 +1064,7 @@ def load_catalog_with_fichas(repo: Path) -> list[dict[str, Any]]:
     con = duckdb.connect()
     try:
         if precios_pqs:
-            pr_sql = ", ".join(f"'{p.as_posix()}'" for p in precios_pqs[-3:])
+            pr_sql = ", ".join(f"'{p.as_posix()}'" for p in precios_pqs)
             mkt_cte = f"""
             mkt_flags AS (
                 SELECT retailer, sku_id, bool_or(coalesce(es_marketplace, false)) AS mkt

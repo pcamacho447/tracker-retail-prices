@@ -571,9 +571,27 @@ def run_identity_step(repo: Path, today: date) -> dict[str, Any]:
         sys.path.insert(0, str(repo))
 
     if not os.environ.get("PGDATABASE"):
+        # Contrato: actualizar fichas Silver e historial local cuando existan productos, omitiendo solo PostgreSQL
+        fichas_updated = False
+        try:
+            from scripts.matching.fichas import build_fichas
+            from scripts.historial import open_history
+
+            prod_dir = repo / "data" / "tablas" / "productos"
+            if prod_dir.exists() and any(prod_dir.glob("*.parquet")):
+                build_fichas(repo, dt=today.isoformat())
+                fichas_updated = True
+            open_history(repo)
+        except Exception as exc:
+            return {
+                "status": "failed",
+                "duration_secs": round(time.monotonic() - t0, 3),
+                "error": str(exc),
+            }
         return {
             "status": "skipped",
             "reason": "PGDATABASE not configured",
+            "fichas_updated": fichas_updated,
             "duration_secs": round(time.monotonic() - t0, 3),
             "error": None,
         }
@@ -581,12 +599,33 @@ def run_identity_step(repo: Path, today: date) -> dict[str, Any]:
     try:
         from scripts.matching.fichas import build_fichas
         from scripts.matching.identidad import run_identity_sync
-        from scripts.matching.equivalentes import sync_comparison_groups
+        from scripts.matching.equivalentes import load_comparison_rules, sync_comparison_groups
         from scripts.historial import open_history
 
         fichas_stats = build_fichas(repo, dt=today.isoformat())
         id_stats = run_identity_sync(repo, dry_run=False, export_parquet=True)
-        cg_stats = sync_comparison_groups(repo, dry_run=False)
+
+        # Omitir reescritura completa de equivalentes si no hubo cambios de SKUs y Parquet ya está en la versión vigente
+        cg_rules = load_comparison_rules()
+        id_dir = repo / "data" / "tablas" / "identidad"
+        cg_pq = id_dir / "dim_comparison_group.parquet"
+        bcg_pq = id_dir / "bridge_trade_item_comparison_group.parquet"
+        skip_cg = False
+        if id_stats.get("skus_processed", 0) == 0 and cg_pq.exists() and bcg_pq.exists():
+            try:
+                import polars as pl
+                existing_ver = pl.read_parquet(cg_pq, columns=["rule_version"]).get_column("rule_version").to_list()
+                if existing_ver and existing_ver[0] == cg_rules.version:
+                    skip_cg = True
+                    cg_stats = {
+                        "groups_active": len(existing_ver),
+                        "trade_items_assigned": pl.scan_parquet(bcg_pq).select(pl.len()).collect().item(),
+                    }
+            except Exception:
+                skip_cg = False
+
+        if not skip_cg:
+            cg_stats = sync_comparison_groups(repo, dry_run=False)
         open_history(repo)
         dur = round(time.monotonic() - t0, 3)
         return {

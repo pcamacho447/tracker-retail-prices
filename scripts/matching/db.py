@@ -19,10 +19,23 @@ class PostgresError(RuntimeError):
 
 
 def _pg_bin(name: str) -> str:
-    """Resuelve el binario de PostgreSQL 14 si coexisten clústeres 12 y 14 en Ubuntu/Debian."""
-    pg14 = Path(f"/usr/lib/postgresql/14/bin/{name}")
-    if pg14.exists():
-        return str(pg14)
+    """Resuelve el binario cliente de PostgreSQL más reciente compatible (evita desajuste 12 vs 14+)."""
+    override = os.environ.get("PG_BIN_DIR")
+    if override:
+        cand = Path(override) / name
+        if cand.exists():
+            return str(cand)
+    pg_root = Path("/usr/lib/postgresql")
+    if pg_root.exists():
+        versions: list[tuple[int, Path]] = []
+        for entry in pg_root.iterdir():
+            if entry.is_dir() and entry.name.isdigit():
+                bin_path = entry / "bin" / name
+                if bin_path.exists():
+                    versions.append((int(entry.name), bin_path))
+        if versions:
+            versions.sort(key=lambda x: x[0], reverse=True)
+            return str(versions[0][1])
     return name
 
 

@@ -18,7 +18,8 @@ import duckdb
 
 from scripts.matching import load_rules
 from scripts.matching.db import execute_transaction_with_csv, query_csv
-from scripts.matching.identidad import DEFAULT_MARKET_ID, det_uuid, export_identity_parquet
+from scripts.matching.extractor import CompiledRules, extract_record_v1
+from scripts.matching.identidad import DEFAULT_MARKET_ID, critical_signature, det_uuid, export_identity_parquet
 
 LIMA_TZ = timezone(timedelta(hours=-5))
 
@@ -206,12 +207,24 @@ def apply_human_decision(
     now_iso = datetime.now(LIMA_TZ).isoformat()
     ret = str(item["retailer"])
     sid = str(item["sku_id"])
+    reason = str(item.get("reason") or "abstencion")
     cand_ti = item.get("candidate_trade_item_id")
     own_ti = item.get("own_trade_item_id")
-    own_bid = item.get("own_bridge_id")
     own_fp = item.get("own_fingerprint") or ""
     ev = item.get("evidence") or {}
     model_ver = ev.get("model_version")
+    effective_fp = str(ev.get("sku_fingerprint") or own_fp or "")
+    effective_crit_sig = ev.get("critical_sig")
+
+    compiled = CompiledRules(load_rules())
+    ext_sku = extract_record_v1(
+        sku_info.get("raw_name"),
+        sku_info.get("brand"),
+        sku_info.get("measurement_unit"),
+        compiled,
+    )
+    if not effective_crit_sig:
+        effective_crit_sig = critical_signature(sku_info, ext_sku)
 
     cand_a_json = json.dumps({
         "retailer": ret,
@@ -229,56 +242,124 @@ def apply_human_decision(
     }, ensure_ascii=False)
 
     outcome = {"MATCH": "match", "NON_MATCH": "no_match", "UNCERTAIN": "abstencion"}[decision]
-    target_ti = cand_ti if (decision == "MATCH" and cand_ti) else own_ti
+    is_human_change_detach = (reason == "cambio_sku_humano" and decision == "NON_MATCH")
+    prov_detach_ti = det_uuid(f"prov:{ret}:{sid}") if is_human_change_detach else None
+    if decision == "MATCH" and cand_ti:
+        target_ti = cand_ti
+    elif is_human_change_detach:
+        target_ti = prov_detach_ti
+    else:
+        target_ti = own_ti
+
     did = det_uuid(f"human:{item['queue_id']}:{ret}:{sid}:{decision}:{now_iso}")
     q_status = "dismissed" if decision == "UNCERTAIN" else "resolved"
 
     dec_ev = json.dumps({
         "queue_id": int(item["queue_id"]),
-        "reason": item.get("reason"),
+        "reason": reason,
         "note": note,
         "candidate_trade_item_id": cand_ti,
         "prev_trade_item_id": own_ti,
+        "sku_fingerprint": effective_fp,
+        "critical_sig": effective_crit_sig,
         "reviewer": reviewer,
     }, ensure_ascii=False)
 
-    close_rows: list[list[Any]] = []
+    close_sku_rows: list[list[Any]] = []
+    new_ti_rows: list[list[Any]] = []
     new_bridge_rows: list[list[Any]] = []
     new_gtin_rows: list[list[Any]] = []
     ti_confirm_rows: list[list[Any]] = []
+    dismiss_siblings_rows: list[list[Any]] = []
 
     if decision == "MATCH" and cand_ti:
-        if own_bid is not None:
-            close_rows.append([int(own_bid), now_iso])
+        close_sku_rows.append([ret, sid, now_iso])
         new_bridge_rows.append([
             ret, DEFAULT_MARKET_ID, sid, cand_ti, "H", 1.0, "confirmed",
-            model_ver, rule_version, now_iso, now_iso, did, own_fp, False,
+            model_ver, rule_version, now_iso, now_iso, did, effective_fp, False,
         ])
         ti_confirm_rows.append([cand_ti, "confirmado"])
         if sku_info.get("gtin") and not sku_info.get("gtin_interno"):
             new_gtin_rows.append([str(sku_info["gtin"]), False, "global", cand_ti, now_iso])
+        dismiss_siblings_rows.append([ret, sid, int(item["queue_id"]), now_iso])
+    elif is_human_change_detach and prov_detach_ti is not None:
+        # El SKU cambió de producto en la tienda: desligar del Trade Item previo 'H' y mover a provisional propio
+        raw_nq = ext_sku.get("contenido_valor")
+        safe_nq = float(raw_nq) if (raw_nq is not None and 0 < float(raw_nq) < 10_000_000) else None
+        raw_ct = ext_sku.get("contenido_total")
+        safe_ct = float(raw_ct) if (raw_ct is not None and 0 < float(raw_ct) < 1_000_000_000) else None
+        raw_pu = ext_sku.get("unidades")
+        safe_pu = min(max(1, int(raw_pu)), 100_000) if raw_pu is not None else 1
+        new_ti_rows.append([
+            prov_detach_ti, sku_info.get("gtin"), (ext_sku.get("marca_norm") or "")[:128] or None,
+            (ext_sku.get("marca_madre") or "")[:128] or None, (sku_info.get("raw_name") or "")[:500],
+            safe_nq, (ext_sku.get("contenido_unidad") or "")[:32] or None, safe_pu,
+            (ext_sku.get("envase") or "")[:64] or None, None,
+            " ".join(ext_sku.get("tokens_variante") or []) or None, "provisional", rule_version,
+            None, bool(ext_sku.get("combo", False)), bool(ext_sku.get("al_peso", False)),
+            safe_ct, (ext_sku.get("contenido_unidad_base") or "")[:16] or None, ext_sku.get("core_key") or None,
+        ])
+        close_sku_rows.append([ret, sid, now_iso])
+        new_bridge_rows.append([
+            ret, DEFAULT_MARKET_ID, sid, prov_detach_ti, "PROVISIONAL", 0.0, "provisional",
+            model_ver, rule_version, now_iso, now_iso, did, effective_fp, False,
+        ])
+        dismiss_siblings_rows.append([ret, sid, int(item["queue_id"]), now_iso])
 
     payloads = {
-        "review_log": [[cand_a_json, cand_b_json, item.get("reason") or "abstencion", decision, reviewer, note or None, model_ver, now_iso]],
+        "review_log": [[cand_a_json, cand_b_json, reason[:48], decision, reviewer, note or None, model_ver, now_iso]],
         "decision": [[did, None, ret, sid, target_ti, "H", outcome, 1.0 if decision == "MATCH" else 0.0, dec_ev, rule_version, model_ver, now_iso]],
-        "close_b": close_rows,
+        "new_ti": new_ti_rows,
+        "close_sku": close_sku_rows,
         "new_b": new_bridge_rows,
         "confirm_ti": ti_confirm_rows,
         "new_gtin": new_gtin_rows,
         "queue_upd": [[int(item["queue_id"]), q_status, now_iso]],
+        "dismiss_sib": dismiss_siblings_rows,
     }
 
     sql = """
 BEGIN;
+SELECT pg_advisory_xact_lock(918273645);
 
 CREATE TEMP TABLE tmp_rlog (
-    candidate_a JSONB, candidate_b JSONB, suggested_match VARCHAR(32), final_decision VARCHAR(32),
+    candidate_a JSONB, candidate_b JSONB, suggested_match VARCHAR(48), final_decision VARCHAR(32),
     reviewer VARCHAR(128), decision_reason TEXT, model_version VARCHAR(64), reviewed_at TIMESTAMPTZ
 ) ON COMMIT DROP;
 \\copy tmp_rlog FROM '{review_log}' WITH (FORMAT csv, NULL '__PG_NULL__')
 INSERT INTO match_review_log (
     candidate_a, candidate_b, suggested_match, final_decision, reviewer, decision_reason, model_version, reviewed_at
 ) SELECT * FROM tmp_rlog;
+
+CREATE TEMP TABLE tmp_nti (
+    trade_item_id UUID, gtin VARCHAR(14), brand VARCHAR(128), marca_madre VARCHAR(128),
+    commercial_description TEXT, net_quantity NUMERIC(12,4), net_quantity_unit VARCHAR(32),
+    pack_units INTEGER, presentation VARCHAR(64), product_type VARCHAR(128), variant TEXT,
+    estado VARCHAR(24), rule_version VARCHAR(80), exact_key TEXT, combo BOOLEAN, al_peso BOOLEAN,
+    contenido_total NUMERIC(14,4), contenido_unidad_base VARCHAR(16), core_key TEXT
+) ON COMMIT DROP;
+\\copy tmp_nti FROM '{new_ti}' WITH (FORMAT csv, NULL '__PG_NULL__')
+INSERT INTO dim_trade_item (
+    trade_item_id, gtin, brand, marca_madre, commercial_description, net_quantity,
+    net_quantity_unit, pack_units, presentation, product_type, variant, estado,
+    rule_version, exact_key, combo, al_peso, contenido_total, contenido_unidad_base, core_key
+) SELECT * FROM tmp_nti
+ON CONFLICT (trade_item_id) DO UPDATE SET
+    brand = EXCLUDED.brand,
+    marca_madre = EXCLUDED.marca_madre,
+    commercial_description = EXCLUDED.commercial_description,
+    net_quantity = EXCLUDED.net_quantity,
+    net_quantity_unit = EXCLUDED.net_quantity_unit,
+    pack_units = EXCLUDED.pack_units,
+    presentation = EXCLUDED.presentation,
+    variant = EXCLUDED.variant,
+    rule_version = EXCLUDED.rule_version,
+    combo = EXCLUDED.combo,
+    al_peso = EXCLUDED.al_peso,
+    contenido_total = EXCLUDED.contenido_total,
+    contenido_unidad_base = EXCLUDED.contenido_unidad_base,
+    core_key = EXCLUDED.core_key,
+    updated_at = NOW();
 
 CREATE TEMP TABLE tmp_dec (
     decision_id UUID, run_id UUID, retailer VARCHAR(32), sku_id VARCHAR(64),
@@ -291,15 +372,15 @@ INSERT INTO match_decision (
     score, evidence, rule_version, model_version, decided_at
 ) SELECT * FROM tmp_dec;
 
-CREATE TEMP TABLE tmp_cb (bridge_id BIGINT, valid_to TIMESTAMPTZ) ON COMMIT DROP;
-\\copy tmp_cb FROM '{close_b}' WITH (FORMAT csv, NULL '__PG_NULL__')
-UPDATE bridge_sku_trade_item b SET valid_to = c.valid_to FROM tmp_cb c
-WHERE b.bridge_id = c.bridge_id AND b.valid_to IS NULL;
+CREATE TEMP TABLE tmp_csku (retailer VARCHAR(32), sku_id VARCHAR(64), valid_to TIMESTAMPTZ) ON COMMIT DROP;
+\\copy tmp_csku FROM '{close_sku}' WITH (FORMAT csv, NULL '__PG_NULL__')
+UPDATE bridge_sku_trade_item b SET valid_to = c.valid_to FROM tmp_csku c
+WHERE b.retailer = c.retailer AND b.sku_id = c.sku_id AND b.valid_to IS NULL;
 
 CREATE TEMP TABLE tmp_nb (
     retailer VARCHAR(32), market_id VARCHAR(32), sku_id VARCHAR(64), trade_item_id UUID,
     match_method VARCHAR(32), confidence_score NUMERIC(5,4), match_status VARCHAR(32),
-    model_version VARCHAR(64), rule_version VARCHAR(80), valid_from TIMESTAMPTZ,
+    model_version VARCHAR(80), rule_version VARCHAR(80), valid_from TIMESTAMPTZ,
     verified_at TIMESTAMPTZ, decision_id UUID, sku_fingerprint VARCHAR(64), is_store_duplicate BOOLEAN
 ) ON COMMIT DROP;
 \\copy tmp_nb FROM '{new_b}' WITH (FORMAT csv, NULL '__PG_NULL__')
@@ -319,12 +400,20 @@ CREATE TEMP TABLE tmp_ng (
 ) ON COMMIT DROP;
 \\copy tmp_ng FROM '{new_gtin}' WITH (FORMAT csv, NULL '__PG_NULL__')
 INSERT INTO trade_item_gtin (gtin, gtin_interno, retailer_scope, trade_item_id, first_seen_at)
-SELECT * FROM tmp_ng ON CONFLICT DO NOTHING;
+SELECT * FROM tmp_ng
+ON CONFLICT (gtin, gtin_interno, retailer_scope) DO UPDATE SET
+    trade_item_id = EXCLUDED.trade_item_id;
 
 CREATE TEMP TABLE tmp_qu (queue_id BIGINT, status VARCHAR(24), resolved_at TIMESTAMPTZ) ON COMMIT DROP;
 \\copy tmp_qu FROM '{queue_upd}' WITH (FORMAT csv, NULL '__PG_NULL__')
 UPDATE match_review_queue q SET status = u.status, resolved_at = u.resolved_at
 FROM tmp_qu u WHERE q.queue_id = u.queue_id;
+
+CREATE TEMP TABLE tmp_dsib (retailer VARCHAR(32), sku_id VARCHAR(64), keep_queue_id BIGINT, resolved_at TIMESTAMPTZ) ON COMMIT DROP;
+\\copy tmp_dsib FROM '{dismiss_sib}' WITH (FORMAT csv, NULL '__PG_NULL__')
+UPDATE match_review_queue q SET status = 'dismissed', resolved_at = s.resolved_at
+FROM tmp_dsib s
+WHERE q.retailer = s.retailer AND q.sku_id = s.sku_id AND q.status = 'pending' AND q.queue_id <> s.keep_queue_id;
 
 COMMIT;
 """
@@ -353,9 +442,22 @@ def run_review_session(
     prod_map = _load_product_info_map(repo)
     counts = {"reviewed": 0, "MATCH": 0, "NON_MATCH": 0, "UNCERTAIN": 0, "skipped": 0}
     total = len(queue)
+    resolved_skus: set[tuple[str, str]] = set()
+    vacated_tis: set[str] = set()
+    bridges_changed = False
 
     for idx, item in enumerate(queue, 1):
-        sku_info = prod_map.get((str(item["retailer"]), str(item["sku_id"])), {"retailer": item["retailer"], "sku_id": item["sku_id"]})
+        sku_key = (str(item["retailer"]), str(item["sku_id"]))
+        cand_ti = item.get("candidate_trade_item_id")
+        # Saltar automáticamente ítems que quedaron obsoletos por una decisión previa en la misma sesión
+        if sku_key in resolved_skus:
+            continue
+        if cand_ti and cand_ti in vacated_tis:
+            continue
+        if item.get("reason") != "cambio_sku_humano" and cand_ti and not item.get("cand_rep_sku_id"):
+            continue
+
+        sku_info = prod_map.get(sku_key, {"retailer": item["retailer"], "sku_id": item["sku_id"]})
         cand_key = (str(item.get("cand_rep_retailer") or ""), str(item.get("cand_rep_sku_id") or ""))
         cand_info = prod_map.get(cand_key)
         show_links = False
@@ -397,6 +499,14 @@ def run_review_session(
                 )
                 counts["reviewed"] += 1
                 counts[dec] += 1
+                if dec == "MATCH":
+                    resolved_skus.add(sku_key)
+                    bridges_changed = True
+                    if item.get("own_trade_item_id") and item.get("own_trade_item_id") != cand_ti:
+                        vacated_tis.add(str(item["own_trade_item_id"]))
+                elif dec == "NON_MATCH" and item.get("reason") == "cambio_sku_humano":
+                    resolved_skus.add(sku_key)
+                    bridges_changed = True
                 print(f"Guardado: {dec} (nivel H permanente).")
                 break
             print("Opción no válida. Usa s, n, ?, l, a, k o q.")
@@ -404,7 +514,7 @@ def run_review_session(
         if ans == "q":
             break
 
-    if counts["MATCH"] > 0:
+    if bridges_changed:
         export_identity_parquet(repo / "data" / "tablas" / "identidad", database=database, env=env)
         from scripts.historial import open_history
         open_history(repo)

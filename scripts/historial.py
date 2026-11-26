@@ -93,10 +93,11 @@ def open_history(repo: Path) -> tuple[Path | None, list[str]]:
         return None, rejected
 
     db_path.parent.mkdir(parents=True, exist_ok=True)
-    if db_path.exists():
-        db_path.unlink()
+    tmp_db_path = db_path.with_suffix(".duckdb.tmp")
+    if tmp_db_path.exists():
+        tmp_db_path.unlink()
 
-    con = duckdb.connect(str(db_path))
+    con = duckdb.connect(str(tmp_db_path))
 
     if precios_files:
         p_paths = ", ".join(f"'{p.as_posix()}'" for p in precios_files)
@@ -323,7 +324,7 @@ def open_history(repo: Path) -> tuple[Path | None, list[str]]:
                 con.execute(
                     """
                     CREATE VIEW equivalentes AS
-                    WITH base AS (
+                    WITH raw_base AS (
                         SELECT
                             pu.dt,
                             cg.comparison_group_id,
@@ -338,17 +339,43 @@ def open_history(repo: Path) -> tuple[Path | None, list[str]]:
                             pu.sku_id,
                             pu.selling_price,
                             pu.card_price,
-                            pu.contenido_total,
-                            pu.contenido_unidad_base,
-                            pu.medida_base,
-                            pu.precio_por_unidad_base
+                            coalesce(pu.contenido_total, ti.contenido_total) AS contenido_total,
+                            coalesce(pu.contenido_unidad_base, ti.contenido_unidad_base) AS contenido_unidad_base,
+                            cg.comparison_unit AS medida_base,
+                            CASE
+                                WHEN coalesce(pu.combo, false) OR coalesce(ti.combo, false) THEN NULL
+                                WHEN pu.selling_price IS NULL OR pu.selling_price <= 0 THEN NULL
+                                WHEN cg.comparison_unit = 'u' THEN
+                                    CASE
+                                        WHEN pu.medida_base = 'u' AND pu.precio_por_unidad_base IS NOT NULL THEN pu.precio_por_unidad_base
+                                        WHEN coalesce(pu.unidades, ti.pack_units) > 0 THEN ROUND(pu.selling_price / coalesce(pu.unidades, ti.pack_units), 4)
+                                        ELSE NULL
+                                    END
+                                WHEN cg.comparison_unit = 'kg' THEN
+                                    CASE
+                                        WHEN pu.medida_base = 'kg' AND pu.precio_por_unidad_base IS NOT NULL THEN pu.precio_por_unidad_base
+                                        WHEN cg.group_code LIKE 'yogurt:%' AND pu.medida_base = 'L' AND pu.precio_por_unidad_base IS NOT NULL THEN pu.precio_por_unidad_base
+                                        WHEN cg.group_code LIKE 'salsas_cremas:%' AND pu.medida_base = 'L' AND pu.precio_por_unidad_base IS NOT NULL THEN pu.precio_por_unidad_base
+                                        WHEN ti.contenido_total IS NOT NULL AND ti.contenido_total > 0 AND ti.contenido_unidad_base = 'g' THEN ROUND(pu.selling_price / (ti.contenido_total / 1000.0), 4)
+                                        ELSE NULL
+                                    END
+                                WHEN cg.comparison_unit = 'L' THEN
+                                    CASE
+                                        WHEN pu.medida_base = 'L' AND pu.precio_por_unidad_base IS NOT NULL THEN pu.precio_por_unidad_base
+                                        WHEN ti.contenido_total IS NOT NULL AND ti.contenido_total > 0 AND ti.contenido_unidad_base = 'ml' THEN ROUND(pu.selling_price / (ti.contenido_total / 1000.0), 4)
+                                        ELSE NULL
+                                    END
+                                ELSE NULL
+                            END AS precio_por_unidad_base
                         FROM precio_unitario pu
                         JOIN bridge_sku_trade_item b USING (retailer, sku_id)
                         JOIN dim_trade_item ti ON ti.trade_item_id = b.trade_item_id
                         JOIN bridge_trade_item_comparison_group bcg ON bcg.trade_item_id = b.trade_item_id
                         JOIN dim_comparison_group cg ON cg.comparison_group_id = bcg.comparison_group_id
                         WHERE NOT coalesce(pu.es_marketplace, false)
-                          AND pu.precio_por_unidad_base IS NOT NULL
+                    ),
+                    base AS (
+                        SELECT * FROM raw_base WHERE precio_por_unidad_base IS NOT NULL
                     ),
                     grp AS (
                         SELECT
@@ -382,6 +409,7 @@ def open_history(repo: Path) -> tuple[Path | None, list[str]]:
                 )
 
     con.close()
+    tmp_db_path.replace(db_path)
     return db_path, rejected
 
 

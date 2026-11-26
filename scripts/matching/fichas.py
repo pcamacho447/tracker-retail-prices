@@ -250,6 +250,7 @@ def build_fichas(
     critical_cols = ("marca_norm", "combo", "al_peso", "unidades", "contenido_total", "contenido_unidad_base", "envase")
 
     new_rows: list[dict[str, Any]] = []
+    seen_keys: set[tuple[str, str]] = set()
     n_reused = 0
     n_reprocessed = 0
     n_new = 0
@@ -259,6 +260,7 @@ def build_fichas(
         ret = str(prod["retailer"])
         sid = str(prod["sku_id"])
         key = (ret, sid)
+        seen_keys.add(key)
         prev = prev_by_key.get(key)
         bronze_a = orig_attrs.get(key, {})
 
@@ -329,6 +331,14 @@ def build_fichas(
             n_reprocessed += 1
             if any(prev.get(c) != row_out.get(c) for c in critical_cols):
                 n_changed_critical += 1
+
+    # Conservar fichas históricas de bimestres archivados que ya no estén en data/tablas/productos/ (semántica upsert)
+    n_preserved_hist = 0
+    for key, prev_row in prev_by_key.items():
+        if key not in seen_keys:
+            new_rows.append(prev_row)
+            n_preserved_hist += 1
+    new_rows.sort(key=lambda r: (str(r["retailer"]), str(r["sku_id"])))
 
     if not dry_run:
         target.parent.mkdir(parents=True, exist_ok=True)

@@ -286,9 +286,9 @@ def extract_record_v1(
         cnt_matches = list(compiled.re_count.finditer(nn_after_mult))
         cnt_val: int | None = None
         for cm in cnt_matches:
-            # evitar falsos positivos si la palabra de unidad fue "u" pegada a algo raro o si es 0
+            # evitar falsos positivos si la palabra de unidad fue "u" pegada a un código/EAN o si es 0
             v_int = int(cm.group(1))
-            if v_int > 0:
+            if 1 <= v_int <= 5000:
                 cnt_val = v_int
                 explained_spans.append(cm.group(0))
                 break
@@ -318,8 +318,17 @@ def extract_record_v1(
 
         # Resolver prioridad de unidades:
         # - "Pack x2 Sixpack" (packn explícito + pack_word): si hay "pack x2" antes de sixpack, el comprador compra 2 packs (packn_val), pero en general mult_matches > packn_val > pack_word_val > cnt_val > 1
-        if mult_matches:
-            m0 = mult_matches[0]
+        valid_mults = []
+        for m_cand in mult_matches:
+            u_c = int(m_cand.group(1))
+            v_c = float(m_cand.group(2))
+            u_raw_c = m_cand.group(3)
+            _, u_fac_c = compiled.contenido_map[u_raw_c]
+            if 1 <= u_c <= 5000 and 0 < v_c < 1_000_000 and (v_c * u_fac_c * u_c) < 10_000_000:
+                valid_mults.append(m_cand)
+
+        if valid_mults:
+            m0 = valid_mults[0]
             unidades = int(m0.group(1))
             unidades_estado = "ok"
             val_num = float(m0.group(2))
@@ -348,88 +357,88 @@ def extract_record_v1(
 
             # Resolver contenido desde cont_matches o long_matches
             if cont_matches:
-                # Convertir todos los matches a unidad base para detectar ambigüedad (ej. "400g ... 900g")
+                # Convertir todos los matches válidos a unidad base (descartando códigos/fechas pegados a talla L/G)
                 parsed_conts: list[tuple[float, str, str, float]] = []
+                valid_cont_matches = []
                 for cm in cont_matches:
                     v_num = float(cm.group(1))
                     u_raw = cm.group(2)
                     u_base, u_fac = compiled.contenido_map[u_raw]
                     v_base = round(v_num * u_fac, 3)
+                    if v_num <= 0 or v_num >= 1_000_000 or v_base >= 10_000_000:
+                        continue
                     parsed_conts.append((v_num, u_raw, u_base, v_base))
+                    valid_cont_matches.append(cm)
                     explained_spans.append(cm.group(0))
 
-                unique_base = {(ub, vb) for _, _, ub, vb in parsed_conts}
-                if len(unique_base) > 1:
-                    # Hay dos medidas distintas en el nombre (ej. título concatenado "400g ... 900g")
-                    # Tomamos el último solo como referencia informativa pero marcamos estado "ambiguo"
-                    v_num, u_raw, u_base, v_base = parsed_conts[-1]
-                    contenido_valor = v_num
-                    contenido_unidad = u_raw
-                    contenido_unidad_base = u_base
-                    contenido_estado = "ambiguo"
-                    contenido_total = None
-                    contenido_es = None
-                else:
-                    v_num, u_raw, u_base, v_base = parsed_conts[0]
-                    contenido_valor = v_num
-                    contenido_unidad = u_raw
-                    contenido_unidad_base = u_base
-                    contenido_estado = "ok"
-                    if unidades is not None and unidades > 1:
-                        # Decidir si v_base es por unidad ("unidad") o del total ("total")
-                        toks_set = set(nn.split())
-                        has_total_hint = bool(toks_set & compiled.total_hint_tokens)
-                        # Caso "Pack 100 Und 120 g" / "Caja 2 Und 100 mL" / "Sixpack 258 g" (sin envase botella/lata/frasco):
-                        # También cuando el conteo/pack aparece ANTES del peso en la frase sin 'x' ("Sixpack ... 258g", "2 Und 100ml")
-                        # y el peso dividido entre unidades es pequeño o es galleta/crema dental/sobre.
-                        per_unit_if_total = v_base / float(unidades)
-                        is_each_envase = envase in compiled.each_hint_envases
-                        # Si dice "Paquete 6un" después del peso ("Botella 750ml Paquete 6un", "Empaque 43g Paquete 12un") suele ser por unidad
-                        pos_cont = cont_matches[0].start()
-                        pos_pack = None
-                        if pack_word_val is not None:
-                            for pat, pval, _ in compiled.pack_palabras_re:
-                                mp = pat.search(nn_nodim)
-                                if mp:
-                                    pos_pack = mp.start()
-                                    break
-                        elif cnt_matches:
-                            pos_pack = cnt_matches[0].start()
+                if parsed_conts:
+                    cont_matches = valid_cont_matches
+                    unique_base = {(ub, vb) for _, _, ub, vb in parsed_conts}
+                    if len(unique_base) > 1:
+                        # Hay dos medidas distintas en el nombre (ej. título concatenado "400g ... 900g")
+                        # Tomamos el último solo como referencia informativa pero marcamos estado "ambiguo"
+                        v_num, u_raw, u_base, v_base = parsed_conts[-1]
+                        contenido_valor = v_num
+                        contenido_unidad = u_raw
+                        contenido_unidad_base = u_base
+                        contenido_estado = "ambiguo"
+                        contenido_total = None
+                        contenido_es = None
+                    else:
+                        v_num, u_raw, u_base, v_base = parsed_conts[0]
+                        contenido_valor = v_num
+                        contenido_unidad = u_raw
+                        contenido_unidad_base = u_base
+                        contenido_estado = "ok"
+                        if unidades is not None and unidades > 1:
+                            # Decidir si v_base es por unidad ("unidad") o del total ("total")
+                            toks_set = set(nn.split())
+                            has_total_hint = bool(toks_set & compiled.total_hint_tokens)
+                            per_unit_if_total = v_base / float(unidades)
+                            is_each_envase = envase in compiled.each_hint_envases
+                            pos_cont = cont_matches[0].start()
+                            pos_pack = None
+                            if pack_word_val is not None:
+                                for pat, pval, _ in compiled.pack_palabras_re:
+                                    mp = pat.search(nn_nodim)
+                                    if mp:
+                                        pos_pack = mp.start()
+                                        break
+                            elif cnt_matches:
+                                pos_pack = cnt_matches[0].start()
 
-                        if has_total_hint and (pos_pack is not None and pos_pack < pos_cont):
-                            # Si el número es muy pequeño para ser total de todas las unidades (ej. 30g en 6-pack = 5g/u de galleta, o "DISPLAY 12 UN - 27 GR" = 2.25g/caramelo demasiado chico para pack de caramelos), es por unidad
-                            if u_base == "g" and ("galleta" in nn or "display" in nn) and per_unit_if_total < 20.0:
-                                contenido_es = "unidad"
-                                contenido_total = round(v_base * float(unidades), 3)
-                            else:
+                            if has_total_hint and (pos_pack is not None and pos_pack < pos_cont):
+                                if u_base == "g" and ("galleta" in nn or "display" in nn) and per_unit_if_total < 20.0:
+                                    contenido_es = "unidad"
+                                    contenido_total = round(v_base * float(unidades), 3)
+                                else:
+                                    contenido_es = "total"
+                                    contenido_total = v_base
+                            elif has_total_hint and unidades >= 10 and per_unit_if_total <= 25.0:
+                                if pos_pack is not None and pos_cont < pos_pack and "galleta" in nn and v_base <= 120.0:
+                                    contenido_es = "unidad"
+                                    contenido_total = round(v_base * float(unidades), 3)
+                                else:
+                                    contenido_es = "total"
+                                    contenido_total = v_base
+                            elif not is_each_envase and pos_pack is not None and pos_pack < pos_cont and (
+                                (u_base == "g" and 20.0 <= per_unit_if_total <= 120.0 and unidades in (2, 3, 4, 6, 8, 12) and "galleta" in nn)
+                                or (u_base == "ml" and per_unit_if_total <= 75.0 and "crema dental" in nn)
+                                or (pack_word_val == 12 and u_base == "g" and v_base >= 400.0 and "galleta" in nn)
+                            ):
                                 contenido_es = "total"
                                 contenido_total = v_base
-                        elif has_total_hint and unidades >= 10 and per_unit_if_total <= 25.0:
-                            # Solo si NO viene en formato "43g Paquete 12un" (peso antes del pack con peso por unidad típico de galleta >= 20g)
-                            if pos_pack is not None and pos_cont < pos_pack and "galleta" in nn and v_base <= 120.0:
-                                contenido_es = "unidad"
-                                contenido_total = round(v_base * float(unidades), 3)
-                            else:
+                            elif pack_word_val is not None and not is_each_envase and (
+                                (u_base == "g" and per_unit_if_total >= 30.0 and "galleta" in nn and v_base >= 180.0)
+                            ):
                                 contenido_es = "total"
                                 contenido_total = v_base
-                        elif not is_each_envase and pos_pack is not None and pos_pack < pos_cont and (
-                            (u_base == "g" and 20.0 <= per_unit_if_total <= 120.0 and unidades in (2, 3, 4, 6, 8, 12) and "galleta" in nn)
-                            or (u_base == "ml" and per_unit_if_total <= 75.0 and "crema dental" in nn)
-                            or (pack_word_val == 12 and u_base == "g" and v_base >= 400.0 and "galleta" in nn)
-                        ):
-                            contenido_es = "total"
-                            contenido_total = v_base
-                        elif pack_word_val is not None and not is_each_envase and (
-                            (u_base == "g" and per_unit_if_total >= 30.0 and "galleta" in nn and v_base >= 180.0)
-                        ):
-                            contenido_es = "total"
-                            contenido_total = v_base
+                            else:
+                                contenido_es = "unidad"
+                                contenido_total = round(v_base * float(unidades), 3)
                         else:
                             contenido_es = "unidad"
-                            contenido_total = round(v_base * float(unidades), 3)
-                    else:
-                        contenido_es = "unidad"
-                        contenido_total = v_base
+                            contenido_total = v_base
             elif long_matches:
                 lm = long_matches[0]
                 v_num = float(lm.group(1))

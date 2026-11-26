@@ -34,10 +34,22 @@ def load_comparison_rules(path: Path = DEFAULT_COMPARACION_PATH) -> ComparisonRu
     h = hashlib.sha256(raw).hexdigest()
     data = json.loads(raw.decode("utf-8"))
     semver = str(data.get("semver") or "cg-v1.0.0")
+    compiled_tipos: list[dict[str, Any]] = []
+    for t in data.get("tipos") or []:
+        t_copy = dict(t)
+        t_copy["_include_re"] = [re.compile(pat) for pat in t.get("include_any", [])]
+        t_copy["_exclude_re"] = [re.compile(pat) for pat in t.get("exclude_any", [])]
+        c_traits = []
+        for tr in t.get("traits", []):
+            tr_copy = dict(tr)
+            tr_copy["_match_re"] = [re.compile(pat) for pat in tr.get("match_any", [])]
+            c_traits.append(tr_copy)
+        t_copy["_traits"] = c_traits
+        compiled_tipos.append(t_copy)
     return ComparisonRules(
         version=f"{semver}+{h[:12]}",
         content_hash=h,
-        tipos=list(data.get("tipos") or []),
+        tipos=compiled_tipos,
     )
 
 
@@ -47,7 +59,7 @@ def classify_trade_item(
 ) -> dict[str, Any] | None:
     """Asigna un Trade Item a un único Comparison Group usando SOLO reglas declarativas.
 
-    Nunca usa similitud textual. Devuelve None si es combo, al_peso, falta contenido,
+    Nunca usa similitud textual. Devuelve None si es combo, al_peso, falta contenido/unidades,
     dispara exclude_any o no cae en ningún rango de tamaño definido.
     """
     if ti.get("combo") or ti.get("al_peso"):
@@ -57,24 +69,26 @@ def classify_trade_item(
     cont_ub = ti.get("contenido_unidad_base")
     pack_u = ti.get("pack_units")
 
-    val: float | None = None
-    unit: str | None = None
+    cont_val: float | None = None
+    cont_unit: str | None = None
     if cont_tot is not None and cont_ub is not None:
         try:
             v = float(cont_tot)
             if v > 0:
-                val, unit = v, str(cont_ub)
-        except (TypeError, ValueError):
-            pass
-    elif pack_u is not None:
-        try:
-            pu = int(pack_u)
-            if pu > 0:
-                val, unit = float(pu), "u"
+                cont_val, cont_unit = v, str(cont_ub)
         except (TypeError, ValueError):
             pass
 
-    if val is None or unit is None:
+    pack_val: float | None = None
+    if pack_u is not None:
+        try:
+            pu = int(pack_u)
+            if pu > 0:
+                pack_val = float(pu)
+        except (TypeError, ValueError):
+            pass
+
+    if cont_val is None and pack_val is None:
         return None
 
     desc = norm_text(ti.get("commercial_description"))
@@ -84,17 +98,36 @@ def classify_trade_item(
         return None
 
     for tdef in rules.tipos:
-        if unit not in tdef.get("allowed_units", []):
+        allowed = tdef.get("allowed_units", [])
+        # Seleccionar unidad según la regla (ej. papel higiénico usa pack_units aunque tenga metraje 'm')
+        if cont_val is not None and cont_unit in allowed:
+            val = cont_val
+        elif "u" in allowed and pack_val is not None:
+            val = pack_val
+        else:
             continue
-        if not any(re.search(pat, text) for pat in tdef.get("include_any", [])):
+
+        inc_re = tdef.get("_include_re")
+        exc_re = tdef.get("_exclude_re")
+        if inc_re is not None:
+            if not any(rx.search(text) for rx in inc_re):
+                continue
+        elif not any(re.search(pat, text) for pat in tdef.get("include_any", [])):
             continue
-        if any(re.search(pat, text) for pat in tdef.get("exclude_any", [])):
+
+        if exc_re is not None:
+            if any(rx.search(text) for rx in exc_re):
+                continue
+        elif any(re.search(pat, text) for pat in tdef.get("exclude_any", [])):
             continue
 
         # Rasgo clave (primer match en orden de especificidad)
         chosen_trait: tuple[str, str] | None = None
-        for tr in tdef.get("traits", []):
-            if any(re.search(pat, text) for pat in tr.get("match_any", [])):
+        traits_list = tdef.get("_traits") if tdef.get("_traits") is not None else tdef.get("traits", [])
+        for tr in traits_list:
+            m_re = tr.get("_match_re")
+            matched_tr = any(rx.search(text) for rx in m_re) if m_re is not None else any(re.search(pat, text) for pat in tr.get("match_any", []))
+            if matched_tr:
                 chosen_trait = (str(tr["trait_id"]), str(tr["label"]))
                 break
         if chosen_trait is None:
@@ -215,6 +248,7 @@ def sync_comparison_groups(
         }
         sql = """
 BEGIN;
+SELECT pg_advisory_xact_lock(918273645);
 CREATE TEMP TABLE tmp_cg (
     comparison_group_id UUID, category_id VARCHAR(64), comparison_unit VARCHAR(32),
     comparability_rule JSONB, group_description TEXT, created_at TIMESTAMPTZ, updated_at TIMESTAMPTZ

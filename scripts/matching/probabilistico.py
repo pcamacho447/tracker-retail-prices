@@ -19,7 +19,7 @@ from scripts.matching.comparador import compare_extracted_v1
 from scripts.matching.db import execute_transaction_with_csv, query_csv
 from scripts.matching.extractor import CompiledRules, extract_record_v1
 from scripts.matching.fs_model import FSModel, FS_MODEL_SEMVER, _tfidf_cos, load_fs_model
-from scripts.matching.identidad import _trade_item_to_ext, det_uuid, load_catalog_with_fichas, load_pg_state
+from scripts.matching.identidad import _trade_item_to_ext, critical_signature, det_uuid, load_catalog_with_fichas, load_pg_state
 
 LIMA_TZ = timezone(timedelta(hours=-5))
 
@@ -67,12 +67,14 @@ def generate_probabilistic_candidates(
     fs = model if model is not None else load_fs_model()
     score_floor = fs.umbral_abstencion_bajo if min_score is None else float(min_score)
 
-    # Mapear trade_item_id -> retailers propios (no marketplace) y GTINs globales
+    # Mapear trade_item_id -> retailers propios (no marketplace), SKUs activos y GTINs globales
     mkt_by_sku = {(str(r["retailer"]), str(r["sku_id"])): bool(r.get("mkt", False)) for r in sku_records}
     ti_retailers: dict[str, set[str]] = defaultdict(set)
+    ti_skus_active: dict[str, list[tuple[str, str]]] = defaultdict(list)
     for (ret, sid), br in active_bridges.items():
         if not mkt_by_sku.get((ret, sid), False):
             ti_retailers[br["trade_item_id"]].add(ret)
+            ti_skus_active[br["trade_item_id"]].append((ret, sid))
 
     ti_global_gtins: dict[str, set[str]] = defaultdict(set)
     for (g_code, g_int, scope), ti_id in existing_gtins.items():
@@ -158,11 +160,19 @@ def generate_probabilistic_candidates(
         }
 
         sku_scored: list[dict[str, Any]] = []
+        sku_crit_sig = critical_signature(rec, ext)
         for tid in cand_tis:
             # Solo cruzar contra Trade Items presentes en otra tienda
             other_rets = ti_retailers.get(tid, set()) - {ret}
             if not other_rets:
                 continue
+            # Romper simetría entre dos Trade Items provisionales en modo --retailer all
+            if retailer_filter is None:
+                cand_meta = existing_trade_items.get(tid, {})
+                cand_active = ti_skus_active.get(tid, [])
+                if cand_meta.get("estado") == "provisional" and len(cand_active) == 1:
+                    if (ret, sid) <= cand_active[0]:
+                        continue
             if (ret, sid, tid) in rejected_pairs:
                 continue
 
@@ -211,6 +221,8 @@ def generate_probabilistic_candidates(
                     "solo_a": g["solo_a"],
                     "solo_b": g["solo_b"],
                     "other_retailers": sorted(other_rets),
+                    "sku_fingerprint": rec.get("huella") or br.get("sku_fingerprint"),
+                    "critical_sig": sku_crit_sig,
                     "model_version": fs.model_version,
                     "rule_version": bundle.version,
                 },
@@ -240,7 +252,9 @@ def enqueue_probabilistic_candidates(
     repo = Path(repo).resolve()
     rules = load_rules()
     model = load_fs_model()
-    idf_path = repo / "tests" / "fixtures" / "matching" / "idf_v0.json"
+    idf_cfg = repo / "config" / "matching" / "idf_v0.json"
+    idf_fix = repo / "tests" / "fixtures" / "matching" / "idf_v0.json"
+    idf_path = idf_cfg if idf_cfg.exists() else idf_fix
     idf: dict[str, float] = json.loads(idf_path.read_text(encoding="utf-8")) if idf_path.exists() else {}
 
     sku_records = load_catalog_with_fichas(repo)
@@ -287,6 +301,7 @@ def enqueue_probabilistic_candidates(
         }
         sql = """
 BEGIN;
+SELECT pg_advisory_xact_lock(918273645);
 CREATE TEMP TABLE tmp_v (
     version_id VARCHAR(80), kind VARCHAR(16), semver VARCHAR(32), content_hash VARCHAR(64), metadata JSONB
 ) ON COMMIT DROP;
