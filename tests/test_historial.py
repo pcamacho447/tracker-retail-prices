@@ -357,4 +357,114 @@ def test_open_history_mismo_producto_with_identity_parquet_includes_tottus_n2(tm
         con.close()
 
 
+def test_open_history_equivalentes_ranks_cheapest_by_unit_price_across_brands(tmp_path):
+    import duckdb
+    import polars as pl
+    from scripts.matching.fichas import build_fichas
+
+    repo = tmp_path
+    period = "2026-11_2026-12"
+    dt = date(2026, 11, 25)
+    _write_test_precios(repo, dt, [
+        {"retailer": "metro", "sku_id": "m_cost", "selling_price": 4.5, "es_marketplace": False},
+        {"retailer": "tottus", "sku_id": "t_faraon", "selling_price": 4.0, "es_marketplace": False},
+        {"retailer": "plazavea", "sku_id": "p_mkt", "selling_price": 1.0, "es_marketplace": True},
+        {"retailer": "wong", "sku_id": "w_combo", "selling_price": 8.0, "es_marketplace": False},
+    ])
+    _write_test_productos(repo, period, [
+        {"retailer": "metro", "sku_id": "m_cost", "raw_name": "Arroz Extra Costeño Bolsa 750g", "brand": "COSTEÑO"},
+        {"retailer": "tottus", "sku_id": "t_faraon", "raw_name": "Arroz Extra Faraón Bolsa 1kg", "brand": "FARAON"},
+        {"retailer": "plazavea", "sku_id": "p_mkt", "raw_name": "Arroz Extra Marketplace 1kg", "brand": "X"},
+        {"retailer": "wong", "sku_id": "w_combo", "raw_name": "Pack Arroz Extra 750g + Aceite 900ml", "brand": "COSTEÑO"},
+    ])
+    build_fichas(repo)
+
+    id_dir = repo / "data" / "tablas" / "identidad"
+    id_dir.mkdir(parents=True, exist_ok=True)
+    cg_id = "aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa"
+    ti1 = "11111111-1111-1111-1111-111111111111"
+    ti2 = "22222222-2222-2222-2222-222222222222"
+    ti3 = "33333333-3333-3333-3333-333333333333"
+    ti4 = "44444444-4444-4444-4444-444444444444"
+
+    pl.DataFrame({
+        "trade_item_id": [ti1, ti2, ti3, ti4],
+        "brand": ["costeno", "faraon", "x", "costeno"],
+        "marca_madre": ["costeno", "faraon", "x", "costeno"],
+        "commercial_description": [
+            "Arroz Extra Costeño Bolsa 750g",
+            "Arroz Extra Faraón Bolsa 1kg",
+            "Arroz Extra Marketplace 1kg",
+            "Pack Arroz Extra 750g + Aceite 900ml",
+        ],
+        "pack_units": [1, 1, 1, 1],
+        "presentation": ["bolsa", "bolsa", "bolsa", "pack"],
+        "product_type": ["Arroz", "Arroz", "Arroz", "Arroz"],
+        "variant": [None, None, None, None],
+        "estado": ["confirmado", "confirmado", "provisional", "provisional"],
+        "rule_version": ["v1"] * 4,
+        "exact_key": ["k1", "k2", "k3", "k4"],
+        "combo": [False, False, False, True],
+        "al_peso": [False, False, False, False],
+        "contenido_total": [750.0, 1000.0, 1000.0, 750.0],
+        "contenido_unidad_base": ["g", "g", "g", "g"],
+        "core_key": ["arroz"] * 4,
+    }).write_parquet(id_dir / "dim_trade_item.parquet")
+
+    pl.DataFrame({
+        "bridge_id": [1, 2, 3, 4],
+        "retailer": ["metro", "tottus", "plazavea", "wong"],
+        "market_id": ["PE-LIM"] * 4,
+        "sku_id": ["m_cost", "t_faraon", "p_mkt", "w_combo"],
+        "trade_item_id": [ti1, ti2, ti3, ti4],
+        "match_method": ["N1", "N2", "PROVISIONAL", "PROVISIONAL"],
+        "confidence_score": [1.0, 0.99, 0.0, 0.0],
+        "match_status": ["confirmed", "confirmed", "provisional", "provisional"],
+        "rule_version": ["v1"] * 4,
+        "decision_id": ["d1", "d2", "d3", "d4"],
+        "sku_fingerprint": ["h1", "h2", "h3", "h4"],
+        "is_store_duplicate": [False] * 4,
+        "valid_from": ["2026-11-25T10:00:00-05:00"] * 4,
+    }).write_parquet(id_dir / "bridge_sku_trade_item_vigente.parquet")
+
+    pl.DataFrame({
+        "comparison_group_id": [cg_id],
+        "group_code": ["arroz:extra:750_1050g"],
+        "category_id": ["despensa"],
+        "comparison_unit": ["kg"],
+        "group_description": ["arroz extra, 750 g–1 kg, por kg"],
+        "rule_version": ["cg-v1.0.0+test"],
+    }).write_parquet(id_dir / "dim_comparison_group.parquet")
+
+    pl.DataFrame({
+        "trade_item_id": [ti1, ti2, ti3, ti4],
+        "comparison_group_id": [cg_id] * 4,
+        "rule_version": ["cg-v1.0.0+test"] * 4,
+    }).write_parquet(id_dir / "bridge_trade_item_comparison_group.parquet")
+
+    db_path, rejected = open_history(repo)
+    assert rejected == []
+    assert db_path is not None
+
+    con = duckdb.connect(str(db_path), read_only=True)
+    try:
+        tables = {r[0] for r in con.execute("SHOW TABLES").fetchall()}
+        assert {"dim_comparison_group", "bridge_trade_item_comparison_group", "equivalentes"} <= tables
+        rows = con.execute(
+            """
+            SELECT retailer, sku_id, marca_norm, precio_por_unidad_base,
+                   rank_barato_en_grupo, brecha_vs_barato_pct, n_tiendas_grupo, n_marcas_grupo
+            FROM equivalentes
+            ORDER BY rank_barato_en_grupo, retailer
+            """
+        ).fetchall()
+        # Marketplace (p_mkt) y combo (w_combo) deben quedar excluidos
+        assert rows == [
+            ("tottus", "t_faraon", "faraon", 4.0, 1, 0.0, 2, 2),
+            ("metro", "m_cost", "costeno", 6.0, 2, 50.0, 2, 2),
+        ]
+    finally:
+        con.close()
+
+
 

@@ -215,3 +215,40 @@ ORDER BY precio_por_unidad_base ASC
 LIMIT 10;
 ```
 
+### 4.5. Grupos de Comparación sin Marca (`equivalentes`, E1.8.5)
+Cuando se ejecuta `make equivalentes` (tras `make identidad`), PostgreSQL llena `dim_comparison_group` y `bridge_trade_item_comparison_group` con reglas declarativas de `config/matching/comparacion.json` (sin similitud textual, excluyendo combos, pesables y falsos positivos) y exporta los Parquet a `data/tablas/identidad/`. Al ejecutar `make historial`, DuckDB expone la vista Gold `equivalentes` para comparar alternativas equivalentes por **S/ por kg o L** entre marcas y tiendas propias (excluye marketplace):
+
+```sql
+-- Opción más barata por kg/L en cada grupo de canasta básica hoy
+SELECT
+    group_code,
+    group_description,
+    retailer,
+    marca_norm,
+    descripcion_canonica,
+    selling_price,
+    precio_por_unidad_base,
+    comparison_unit,
+    n_tiendas_grupo,
+    n_marcas_grupo
+FROM equivalentes
+WHERE dt = (SELECT max(dt) FROM precios)
+  AND rank_barato_en_grupo = 1
+ORDER BY category_id, group_code, retailer;
+
+-- Comparar todas las marcas y tiendas de arroz extra (750 g–1 kg) hoy
+SELECT
+    rank_barato_en_grupo,
+    retailer,
+    marca_norm,
+    descripcion_canonica,
+    selling_price,
+    precio_por_unidad_base,
+    brecha_vs_barato_pct
+FROM equivalentes
+WHERE dt = (SELECT max(dt) FROM precios)
+  AND group_code = 'arroz:extra:750_1050g'
+ORDER BY precio_por_unidad_base ASC
+LIMIT 15;
+```
+

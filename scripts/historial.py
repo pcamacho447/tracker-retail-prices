@@ -82,7 +82,10 @@ def open_history(repo: Path) -> tuple[Path | None, list[str]]:
     ti_file = id_dir / "dim_trade_item.parquet"
     br_file = id_dir / "bridge_sku_trade_item_vigente.parquet"
     gtin_id_file = id_dir / "trade_item_gtin.parquet"
+    cg_file = id_dir / "dim_comparison_group.parquet"
+    bcg_file = id_dir / "bridge_trade_item_comparison_group.parquet"
     has_identidad = ti_file.exists() and br_file.exists()
+    has_comparison_groups = cg_file.exists() and bcg_file.exists()
 
     if not precios_files and not productos_files and not has_kpis and not has_fichas and not has_identidad:
         if db_path.exists():
@@ -303,6 +306,80 @@ def open_history(repo: Path) -> tuple[Path | None, list[str]]:
                 HAVING count(DISTINCT retailer) >= 2
                 """
             )
+        if has_comparison_groups:
+            con.execute(
+                f"""
+                CREATE VIEW dim_comparison_group AS
+                SELECT * FROM read_parquet('{cg_file.as_posix()}')
+                """
+            )
+            con.execute(
+                f"""
+                CREATE VIEW bridge_trade_item_comparison_group AS
+                SELECT * FROM read_parquet('{bcg_file.as_posix()}')
+                """
+            )
+            if precios_files and has_fichas:
+                con.execute(
+                    """
+                    CREATE VIEW equivalentes AS
+                    WITH base AS (
+                        SELECT
+                            pu.dt,
+                            cg.comparison_group_id,
+                            cg.group_code,
+                            cg.category_id,
+                            cg.group_description,
+                            cg.comparison_unit,
+                            b.trade_item_id,
+                            ti.brand AS marca_norm,
+                            ti.commercial_description AS descripcion_canonica,
+                            pu.retailer,
+                            pu.sku_id,
+                            pu.selling_price,
+                            pu.card_price,
+                            pu.contenido_total,
+                            pu.contenido_unidad_base,
+                            pu.medida_base,
+                            pu.precio_por_unidad_base
+                        FROM precio_unitario pu
+                        JOIN bridge_sku_trade_item b USING (retailer, sku_id)
+                        JOIN dim_trade_item ti ON ti.trade_item_id = b.trade_item_id
+                        JOIN bridge_trade_item_comparison_group bcg ON bcg.trade_item_id = b.trade_item_id
+                        JOIN dim_comparison_group cg ON cg.comparison_group_id = bcg.comparison_group_id
+                        WHERE NOT coalesce(pu.es_marketplace, false)
+                          AND pu.precio_por_unidad_base IS NOT NULL
+                    ),
+                    grp AS (
+                        SELECT
+                            dt,
+                            comparison_group_id,
+                            count(DISTINCT retailer) AS n_tiendas_grupo,
+                            count(DISTINCT marca_norm) AS n_marcas_grupo,
+                            count(DISTINCT trade_item_id) AS n_productos_grupo,
+                            min(precio_por_unidad_base) AS min_precio_unidad_grupo
+                        FROM base
+                        GROUP BY dt, comparison_group_id
+                    )
+                    SELECT
+                        b.*,
+                        g.n_tiendas_grupo,
+                        g.n_marcas_grupo,
+                        g.n_productos_grupo,
+                        g.min_precio_unidad_grupo,
+                        ROUND(
+                            (b.precio_por_unidad_base - g.min_precio_unidad_grupo)
+                            / NULLIF(g.min_precio_unidad_grupo, 0) * 100.0,
+                            2
+                        ) AS brecha_vs_barato_pct,
+                        DENSE_RANK() OVER (
+                            PARTITION BY b.dt, b.comparison_group_id
+                            ORDER BY b.precio_por_unidad_base ASC
+                        ) AS rank_barato_en_grupo
+                    FROM base b
+                    JOIN grp g USING (dt, comparison_group_id)
+                    """
+                )
 
     con.close()
     return db_path, rejected

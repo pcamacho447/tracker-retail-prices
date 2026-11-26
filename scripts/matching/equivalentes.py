@@ -55,13 +55,26 @@ def classify_trade_item(
 
     cont_tot = ti.get("contenido_total")
     cont_ub = ti.get("contenido_unidad_base")
-    if cont_tot is None or cont_ub is None:
-        return None
-    try:
-        val = float(cont_tot)
-    except (TypeError, ValueError):
-        return None
-    if val <= 0:
+    pack_u = ti.get("pack_units")
+
+    val: float | None = None
+    unit: str | None = None
+    if cont_tot is not None and cont_ub is not None:
+        try:
+            v = float(cont_tot)
+            if v > 0:
+                val, unit = v, str(cont_ub)
+        except (TypeError, ValueError):
+            pass
+    elif pack_u is not None:
+        try:
+            pu = int(pack_u)
+            if pu > 0:
+                val, unit = float(pu), "u"
+        except (TypeError, ValueError):
+            pass
+
+    if val is None or unit is None:
         return None
 
     desc = norm_text(ti.get("commercial_description"))
@@ -71,7 +84,7 @@ def classify_trade_item(
         return None
 
     for tdef in rules.tipos:
-        if cont_ub not in tdef.get("allowed_units", []):
+        if unit not in tdef.get("allowed_units", []):
             continue
         if not any(re.search(pat, text) for pat in tdef.get("include_any", [])):
             continue
@@ -149,6 +162,7 @@ def sync_comparison_groups(
                product_type,
                combo,
                al_peso,
+               pack_units,
                contenido_total::double precision AS contenido_total,
                contenido_unidad_base
         FROM dim_trade_item
@@ -167,6 +181,7 @@ def sync_comparison_groups(
             "product_type": r["product_type"],
             "combo": r["combo"] in ("t", "true", True),
             "al_peso": r["al_peso"] in ("t", "true", True),
+            "pack_units": int(r["pack_units"]) if r["pack_units"] is not None else None,
             "contenido_total": float(r["contenido_total"]) if r["contenido_total"] is not None else None,
             "contenido_unidad_base": r["contenido_unidad_base"],
         }
