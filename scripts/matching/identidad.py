@@ -234,14 +234,14 @@ def plan_identity_updates(
         return {
             "trade_item_id": ti_id,
             "gtin": rec.get("gtin"),
-            "brand": ext.get("marca_norm"),
-            "marca_madre": ext.get("marca_madre"),
+            "brand": (ext.get("marca_norm") or "")[:128] or None,
+            "marca_madre": (ext.get("marca_madre") or "")[:128] or None,
             "commercial_description": (rec.get("raw_name") or "")[:500],
             "net_quantity": ext.get("contenido_valor"),
-            "net_quantity_unit": ext.get("contenido_unidad"),
+            "net_quantity_unit": (ext.get("contenido_unidad") or "")[:32] or None,
             "pack_units": max(1, int(ext["unidades"])) if ext.get("unidades") is not None else 1,
-            "presentation": ext.get("envase"),
-            "product_type": rec.get("orig_tipo_producto"),
+            "presentation": (ext.get("envase") or "")[:64] or None,
+            "product_type": (rec.get("orig_tipo_producto") or "")[:128] or None,
             "variant": " ".join(ext.get("tokens_variante") or []) or None,
             "estado": estado,
             "rule_version": bundle.version,
@@ -249,7 +249,7 @@ def plan_identity_updates(
             "combo": bool(ext.get("combo", False)),
             "al_peso": bool(ext.get("al_peso", False)),
             "contenido_total": ext.get("contenido_total"),
-            "contenido_unidad_base": ext.get("contenido_unidad_base"),
+            "contenido_unidad_base": (ext.get("contenido_unidad_base") or "")[:16] or None,
             "core_key": ext.get("core_key") or None,
         }
 
@@ -996,9 +996,11 @@ def run_identity_sync(
     exported: dict[str, int] = {}
     if not dry_run:
         apply_identity_plan(plan, database=database, env=env)
-        if export_parquet:
+        id_dir = repo / "data" / "tablas" / "identidad"
+        parquet_ready = (id_dir / "bridge_sku_trade_item_vigente.parquet").exists() and (id_dir / "dim_trade_item.parquet").exists()
+        if export_parquet and (plan.skus_processed > 0 or not parquet_ready):
             exported = export_identity_parquet(
-                repo / "data" / "tablas" / "identidad",
+                id_dir,
                 database=database,
                 env=env,
             )

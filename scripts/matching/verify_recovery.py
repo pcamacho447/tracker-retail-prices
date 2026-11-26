@@ -13,6 +13,7 @@ from typing import Any
 from scripts.matching import load_rules
 from scripts.matching.db import (
     PostgresError,
+    _pg_bin,
     apply_migrations,
     backup_db,
     check_connection,
@@ -188,7 +189,7 @@ def verify_sandbox_recovery(
         # 6. Respaldo pg_dump del esquema sandbox y restauración real en esquema gemelo
         with tempfile.TemporaryDirectory(prefix="retail_restore_") as td:
             dump_p = Path(td) / "sandbox.dump"
-            cmd_dump = ["pg_dump", "--format=custom", "--no-owner", "--no-acl", "-n", sandbox_schema, "-f", str(dump_p)]
+            cmd_dump = [_pg_bin("pg_dump"), "--format=custom", "--no-owner", "--no-acl", "-n", sandbox_schema, "-f", str(dump_p)]
             if database:
                 cmd_dump.extend(["-d", database])
             merged_env = dict(env or {})
@@ -202,7 +203,7 @@ def verify_sandbox_recovery(
             # Restaurar: borrar sandbox_schema y restaurarlo desde dump_p con pg_restore
             before_restore = _table_counts(database=database, env=sb_env)
             run_sql(f"DROP SCHEMA {sandbox_schema} CASCADE;", database=database, env=env)
-            cmd_rest = ["pg_restore", "--no-owner", "--no-acl", "-d", database or full_env.get("PGDATABASE", "retail_intel"), str(dump_p)]
+            cmd_rest = [_pg_bin("pg_restore"), "--no-owner", "--no-acl", "-d", database or full_env.get("PGDATABASE", "retail_intel"), str(dump_p)]
             pr2 = subprocess.run(cmd_rest, text=True, capture_output=True, env=full_env, check=False)
             if pr2.returncode != 0:
                 raise PostgresError(f"pg_restore sandbox falló: {pr2.stderr}")

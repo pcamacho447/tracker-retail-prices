@@ -18,8 +18,16 @@ class PostgresError(RuntimeError):
     """Error ejecutando psql o pg_dump."""
 
 
+def _pg_bin(name: str) -> str:
+    """Resuelve el binario de PostgreSQL 14 si coexisten clústeres 12 y 14 en Ubuntu/Debian."""
+    pg14 = Path(f"/usr/lib/postgresql/14/bin/{name}")
+    if pg14.exists():
+        return str(pg14)
+    return name
+
+
 def _base_psql_cmd(database: str | None = None, extra_args: Sequence[str] = ()) -> list[str]:
-    cmd = ["psql", "-v", "ON_ERROR_STOP=1", "--no-psqlrc", "--quiet"]
+    cmd = [_pg_bin("psql"), "-v", "ON_ERROR_STOP=1", "--no-psqlrc", "--quiet"]
     if database:
         cmd.extend(["-d", database])
     cmd.extend(extra_args)
@@ -226,7 +234,7 @@ def backup_db(
     out_path.parent.mkdir(parents=True, exist_ok=True)
     tmp_path = out_path.with_suffix(out_path.suffix + ".tmp")
 
-    cmd = ["pg_dump", "--format=custom", "--no-owner", "--no-acl", "-f", str(tmp_path)]
+    cmd = [_pg_bin("pg_dump"), "--format=custom", "--no-owner", "--no-acl", "-f", str(tmp_path)]
     if database:
         cmd.extend(["-d", database])
 
