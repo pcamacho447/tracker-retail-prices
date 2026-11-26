@@ -107,6 +107,7 @@ class CompiledRules:
         self.marcas_genericas = frozenset(brand_key_norm(w) for w in m.get("genericas", []))
         self.marcas_alias: dict[str, str] = {brand_key_norm(k): brand_key_norm(v) for k, v in m.get("alias", {}).items()}
         self.marcas_submarcas: dict[str, str] = {brand_key_norm(k): brand_key_norm(v) for k, v in m.get("submarcas", {}).items()}
+        self.marcas_propias: frozenset[str] = frozenset(brand_key_norm(w) for w in m.get("marcas_propias", []))
 
         # Stopwords y variantes
         self.stopwords = frozenset(norm_text(w) for w in bundle.stopwords if norm_text(w))
@@ -526,6 +527,7 @@ def extract_record_v1(
         "marca_norm": marca_norm,
         "marca_madre": marca_madre,
         "marca_estado": marca_estado,
+        "es_marca_propia": bool(marca_madre and marca_madre in compiled.marcas_propias),
         "combo": is_combo,
         "al_peso": is_al_peso,
         "unidades": unidades,
@@ -570,6 +572,7 @@ def extract_v1(df: pl.DataFrame, rules: RulesBundle | None = None) -> pl.DataFra
         "marca_norm": pl.String,
         "marca_madre": pl.String,
         "marca_estado": pl.String,
+        "es_marca_propia": pl.Boolean,
         "combo": pl.Boolean,
         "al_peso": pl.Boolean,
         "unidades": pl.Int64,

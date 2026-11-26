@@ -23,11 +23,26 @@
     "oralb": "oralb",
     "haagendazs": "haagendazs"
   },
+  "marcas_propias": [
+    "bells",
+    "metro",
+    "cuisineco",
+    "maxima",
+    "tottus",
+    "preciouno",
+    "wong",
+    "homecare",
+    "dest",
+    "boreal"
+  ],
   "submarcas": {
     "sbelt": "laive",
     "dore": "nestle",
     "untadeli": "delice",
     "tentacion": "victoria",
-    "casino": "victoria"
+    "casino": "victoria",
+    "bellsfrescos": "bells",
+    "bellsseleccion": "bells",
+    "tottusxplend": "tottus"
   }
 }
