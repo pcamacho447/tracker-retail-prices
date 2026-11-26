@@ -158,6 +158,8 @@ def open_history(repo: Path) -> tuple[Path | None, list[str]]:
             ) WHERE rn = 1
             """
         )
+        from scripts.analisis.segmentacion_campana import define_campaign_views
+        define_campaign_views(con)
 
     if productos_files:
         prod_paths = ", ".join(f"'{p.as_posix()}'" for p in productos_files)
