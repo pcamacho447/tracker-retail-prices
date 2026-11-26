@@ -46,7 +46,7 @@ def calcular_costo_canasta_ponderada(
         it = items_by_type[type_id]
         qty = float(it["cantidad_mensual_hogar"])
         w = float(it["peso_relativo"])
-        weighted_cost += float(price) * qty * w
+        weighted_cost += float(price) * qty
         present_weight += w
 
     if present_weight <= 0.0:
@@ -90,17 +90,15 @@ def comparar_canasta_lider_vs_propia(
         lider_prices = {tid: median(vals) for tid, vals in buckets[retailer]["lider"].items() if vals}
         propia_prices = {tid: median(vals) for tid, vals in buckets[retailer]["propia"].items() if vals}
         shared_types = set(lider_prices) & set(propia_prices)
-        if shared_types:
-            costo_lider = calcular_costo_canasta_ponderada({k: lider_prices[k] for k in shared_types}, cfg)
-            costo_propia = calcular_costo_canasta_ponderada({k: propia_prices[k] for k in shared_types}, cfg)
-        else:
-            costo_lider = calcular_costo_canasta_ponderada(lider_prices, cfg)
-            costo_propia = calcular_costo_canasta_ponderada(propia_prices, cfg)
+        if not shared_types:
+            continue
+        costo_lider = calcular_costo_canasta_ponderada({k: lider_prices[k] for k in shared_types}, cfg)
+        costo_propia = calcular_costo_canasta_ponderada({k: propia_prices[k] for k in shared_types}, cfg)
         ahorro_pct = round((costo_lider - costo_propia) / costo_lider * 100.0, 2) if costo_lider > 0 else 0.0
         results.append(
             {
                 "retailer": retailer,
-                "n_tipos_comparados": len(shared_types) if shared_types else len(lider_prices),
+                "n_tipos_comparados": len(shared_types),
                 "costo_lider": costo_lider,
                 "costo_propia": costo_propia,
                 "ahorro_pct": ahorro_pct,

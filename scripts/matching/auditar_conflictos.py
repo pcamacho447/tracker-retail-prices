@@ -8,6 +8,7 @@ from pathlib import Path
 from typing import Any
 
 from scripts.matching.db import query_csv
+from scripts.matching.extractor import brand_key_norm
 from scripts.matching.revisar import _load_product_info_map
 
 
@@ -70,8 +71,8 @@ def summarize_conflicts(rows: list[dict[str, Any]]) -> dict[str, Any]:
     by_ret = Counter(str(r.get("retailer") or "") for r in rows)
     divergences = 0
     for r in rows:
-        b_sku = str(r.get("sku_brand") or "").strip().lower()
-        b_cand = str(r.get("cand_brand") or "").strip().lower()
+        b_sku = brand_key_norm(r.get("sku_brand"))
+        b_cand = brand_key_norm(r.get("cand_brand"))
         if b_sku and b_cand and b_sku != b_cand:
             divergences += 1
     return {
@@ -92,7 +93,9 @@ def format_conflicts_report(rows: list[dict[str, Any]]) -> str:
     for r in rows:
         b_sku = str(r.get("sku_brand") or "").strip()
         b_cand = str(r.get("cand_brand") or "").strip()
-        diff_flag = "*" if (b_sku and b_cand and b_sku.lower() != b_cand.lower()) else " "
+        norm_sku = brand_key_norm(b_sku)
+        norm_cand = brand_key_norm(b_cand)
+        diff_flag = "*" if (norm_sku and norm_cand and norm_sku != norm_cand) else " "
         lines.append(
             f"{diff_flag} [{r.get('queue_id')}] {r.get('retailer')}:{r.get('sku_id')} gtin={r.get('gtin') or '—'} | "
             f"SKU='{b_sku or '—'}' vs TI='{b_cand or '—'}' ({r.get('cand_description') or ''})"

@@ -7,6 +7,10 @@ from pathlib import Path
 
 import duckdb
 
+_REPO_ROOT = Path(__file__).resolve().parent.parent
+if str(_REPO_ROOT) not in sys.path:
+    sys.path.insert(0, str(_REPO_ROOT))
+
 
 def verify_package(pkg_dir: Path) -> list[str]:
     """Verifies SHA256SUMS for a bimonthly package. Returns list of problems found, or [] if valid."""
@@ -373,7 +377,9 @@ def open_history(repo: Path) -> tuple[Path | None, list[str]]:
                                 WHEN cg.comparison_unit = 'L' THEN
                                     CASE
                                         WHEN pu.medida_base = 'L' AND pu.precio_por_unidad_base IS NOT NULL THEN pu.precio_por_unidad_base
+                                        WHEN (cg.group_code LIKE 'pasta_dental:%' OR cg.group_code LIKE 'desodorante:%') AND pu.medida_base = 'kg' AND pu.precio_por_unidad_base IS NOT NULL THEN pu.precio_por_unidad_base
                                         WHEN ti.contenido_total IS NOT NULL AND ti.contenido_total > 0 AND ti.contenido_unidad_base = 'ml' THEN ROUND(pu.selling_price / (ti.contenido_total / 1000.0), 4)
+                                        WHEN (cg.group_code LIKE 'pasta_dental:%' OR cg.group_code LIKE 'desodorante:%') AND ti.contenido_total IS NOT NULL AND ti.contenido_total > 0 AND ti.contenido_unidad_base = 'g' THEN ROUND(pu.selling_price / (ti.contenido_total / 1000.0), 4)
                                         ELSE NULL
                                     END
                                 ELSE NULL

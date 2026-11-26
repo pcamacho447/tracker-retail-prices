@@ -7,14 +7,17 @@ from datetime import date, datetime, timedelta, timezone
 from html import escape
 from pathlib import Path
 from string import Template
+import sys
 from typing import Any
 
 import duckdb
 
+REPO_ROOT = Path(__file__).resolve().parent.parent
+if str(REPO_ROOT) not in sys.path:
+    sys.path.insert(0, str(REPO_ROOT))
+
 from scripts.analisis.canasta_ponderada import comparar_canasta_lider_vs_propia
 from scripts.analisis.shrinkflation import detect_shrinkflation_from_duckdb
-
-REPO_ROOT = Path(__file__).resolve().parent.parent
 DEFAULT_TEMPLATE = REPO_ROOT / "config" / "analisis" / "template_reporte.html"
 DEFAULT_DB = REPO_ROOT / "data" / "historial.duckdb"
 LIMA_TZ = timezone(timedelta(hours=-5))

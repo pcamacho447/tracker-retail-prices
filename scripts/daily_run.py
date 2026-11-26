@@ -535,6 +535,28 @@ def summarize_day(
         collected = 0
 
         all_queries = set(latest_stop_reason.keys()) | set(max_total_available.keys())
+        # Excluir subtramos padre VTEX reemplazados tras split en subtramos hijo más finos
+        parsed_slices: list[tuple[str, str, float, float]] = []
+        for q_name in all_queries:
+            m_slice = _SLICE_QUERY_RE.match(q_name)
+            if m_slice:
+                parsed_slices.append(
+                    (q_name, m_slice.group(1), float(m_slice.group(2)), float(m_slice.group(3)))
+                )
+        superseded_parents = {
+            q_parent
+            for q_parent, cat_p, lo_p, hi_p in parsed_slices
+            if any(
+                q_child != q_parent
+                and cat_c == cat_p
+                and lo_p - 1e-9 <= lo_c
+                and hi_c <= hi_p + 1e-9
+                and (hi_c - lo_c) < (hi_p - lo_p) - 1e-9
+                for q_child, cat_c, lo_c, hi_c in parsed_slices
+            )
+        }
+        all_queries -= superseded_parents
+
         for q in sorted(all_queries):
             tot = max_total_available.get(q)
             coll = distinct_by_query.get(q, 0)
