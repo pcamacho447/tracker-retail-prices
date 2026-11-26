@@ -1,4 +1,4 @@
-.PHONY: verify verify-rust verify-py gate release daily daily-dry-run install-timer tablas subido historial kpis kpis-backfill tercera-revision fichas fichas-dry-run identidad-migrate identidad identidad-dry-run identidad-backup identidad-verify-recovery identidad-candidatos revisar-cola auditar-conflictos equivalentes analisis
+.PHONY: verify verify-rust verify-py gate release daily daily-dry-run install-timer tablas subido historial kpis kpis-backfill tercera-revision fichas fichas-dry-run identidad-migrate identidad identidad-dry-run identidad-backup identidad-verify-recovery identidad-candidatos revisar-cola auditar-conflictos equivalentes analisis reporte-semanal
 
 verify: verify-rust verify-py
 
@@ -117,6 +117,9 @@ analisis:
 	fi
 	$(VENV_ANALISIS)/bin/python analisis/construir_notebook.py
 	$(VENV_ANALISIS)/bin/python analisis/auditar_cifras.py
+
+reporte-semanal:
+	$(VENV_ANALISIS)/bin/python scripts/reporte_semanal.py
 
 
 

@@ -1,0 +1,172 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Reporte Semanal Retail Pricing Perú — $report_date</title>
+  <style>
+    :root {
+      --bg: #f8fafc;
+      --card: #ffffff;
+      --text: #0f172a;
+      --muted: #475569;
+      --border: #e2e8f0;
+      --accent: #0f766e;
+      --warn: #b45309;
+      --danger: #b91c1c;
+    }
+    @media (prefers-color-scheme: dark) {
+      :root {
+        --bg: #0b1120;
+        --card: #111827;
+        --text: #f1f5f9;
+        --muted: #94a3b8;
+        --border: #1e293b;
+        --accent: #2dd4bf;
+        --warn: #fbbf24;
+        --danger: #f87171;
+      }
+    }
+    body.light { --bg:#f8fafc; --card:#ffffff; --text:#0f172a; --muted:#475569; --border:#e2e8f0; --accent:#0f766e; }
+    body.dark { --bg:#0b1120; --card:#111827; --text:#f1f5f9; --muted:#94a3b8; --border:#1e293b; --accent:#2dd4bf; }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      padding: 24px;
+      font-family: system-ui, -apple-system, Segoe UI, Roboto, sans-serif;
+      background: var(--bg);
+      color: var(--text);
+      line-height: 1.5;
+    }
+    .wrap { max-width: 1120px; margin: 0 auto; }
+    header {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      flex-wrap: wrap;
+      gap: 12px;
+      margin-bottom: 24px;
+      border-bottom: 1px solid var(--border);
+      padding-bottom: 16px;
+    }
+    h1 { margin: 0; font-size: 1.6rem; }
+    .meta { color: var(--muted); font-size: 0.92rem; }
+    button.theme-btn {
+      background: var(--card);
+      color: var(--text);
+      border: 1px solid var(--border);
+      padding: 8px 12px;
+      border-radius: 8px;
+      cursor: pointer;
+    }
+    .grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
+      gap: 16px;
+      margin-bottom: 24px;
+    }
+    .card {
+      background: var(--card);
+      border: 1px solid var(--border);
+      border-radius: 12px;
+      padding: 16px;
+    }
+    .kpi-label { font-size: 0.85rem; color: var(--muted); }
+    .kpi-val { font-size: 1.7rem; font-weight: 700; color: var(--accent); margin-top: 4px; }
+    section { margin-bottom: 28px; }
+    h2 { font-size: 1.2rem; margin: 0 0 12px 0; }
+    table { width: 100%; border-collapse: collapse; font-size: 0.92rem; }
+    th, td { text-align: left; padding: 10px 12px; border-bottom: 1px solid var(--border); }
+    th { cursor: pointer; user-select: none; color: var(--muted); font-weight: 600; }
+    th:hover { color: var(--accent); }
+    .num { text-align: right; font-variant-numeric: tabular-nums; }
+    .badge-warn { color: var(--warn); font-weight: 600; }
+    .badge-danger { color: var(--danger); font-weight: 600; }
+    svg text { fill: var(--text); font-family: inherit; }
+  </style>
+</head>
+<body>
+  <div class="wrap">
+    <header>
+      <div>
+        <h1>Retail Pricing Intelligence Perú — Reporte Semanal</h1>
+        <div class="meta">Corte: $report_date · Ventana analizada: últimos $days días · Generado offline ($0/mes)</div>
+      </div>
+      <button class="theme-btn" type="button" onclick="toggleTheme()">Cambiar tema</button>
+    </header>
+
+    <div class="grid">
+      <div class="card"><div class="kpi-label">Productos comparados (≥2 tiendas)</div><div class="kpi-val">$kpi_mismo_producto</div></div>
+      <div class="card"><div class="kpi-label">Canasta Básica INEI (ahorro MP)</div><div class="kpi-val">$kpi_ahorro_mp</div></div>
+      <div class="card"><div class="kpi-label">Descuentos Ficticios detectados</div><div class="kpi-val">$kpi_descuentos_ficticios</div></div>
+      <div class="card"><div class="kpi-label">Alertas de Shrinkflation</div><div class="kpi-val">$kpi_shrinkflation</div></div>
+    </div>
+
+    <section class="card">
+      <h2>Canasta Básica INEI: Marcas Líderes vs. Marca Propia</h2>
+      $svg_canasta
+      <table data-sortable>
+        <thead>
+          <tr><th>Cadena</th><th class="num">Tipos</th><th class="num">Canasta Líder (S/)</th><th class="num">Marca Propia (S/)</th><th class="num">Ahorro (%)</th></tr>
+        </thead>
+        <tbody>$rows_canasta</tbody>
+      </table>
+    </section>
+
+    <section class="card">
+      <h2>Top Dispersión en Productos Idénticos (mismo_producto)</h2>
+      <table data-sortable>
+        <thead>
+          <tr><th>Producto</th><th>Marca</th><th class="num">Tiendas</th><th class="num">Mín (S/)</th><th class="num">Máx (S/)</th><th class="num">Brecha (%)</th></tr>
+        </thead>
+        <tbody>$rows_mismo_producto</tbody>
+      </table>
+    </section>
+
+    <section class="card">
+      <h2>Auditoría de Descuentos Ficticios (30d)</h2>
+      <table data-sortable>
+        <thead>
+          <tr><th>Fecha</th><th>Cadena</th><th>SKU</th><th class="num">Lista (S/)</th><th class="num">Venta (S/)</th><th class="num">Inflación Lista (%)</th><th class="num">vs Mediana 30d (%)</th></tr>
+        </thead>
+        <tbody>$rows_descuentos</tbody>
+      </table>
+    </section>
+
+    <section class="card">
+      <h2>Alertas de Shrinkflation</h2>
+      <table data-sortable>
+        <thead>
+          <tr><th>Cadena</th><th>SKU / Producto</th><th class="num">Contenido Ant.</th><th class="num">Contenido Act.</th><th class="num">Var. Tamaño (%)</th><th class="num">Alza Unitaria (%)</th></tr>
+        </thead>
+        <tbody>$rows_shrinkflation</tbody>
+      </table>
+    </section>
+  </div>
+  <script>
+    function toggleTheme() {
+      var b = document.body;
+      if (b.classList.contains('dark')) { b.classList.remove('dark'); b.classList.add('light'); }
+      else { b.classList.remove('light'); b.classList.add('dark'); }
+    }
+    document.querySelectorAll('table[data-sortable] th').forEach(function(th) {
+      th.addEventListener('click', function() {
+        var table = th.closest('table');
+        var tbody = table.querySelector('tbody');
+        var idx = Array.from(th.parentNode.children).indexOf(th);
+        var asc = th.dataset.asc !== '1';
+        th.dataset.asc = asc ? '1' : '0';
+        var rows = Array.from(tbody.querySelectorAll('tr'));
+        rows.sort(function(a, b) {
+          var va = a.children[idx].innerText.replace(/[S\/%,\s]/g, '');
+          var vb = b.children[idx].innerText.replace(/[S\/%,\s]/g, '');
+          var na = parseFloat(va), nb = parseFloat(vb);
+          if (!isNaN(na) && !isNaN(nb)) return asc ? na - nb : nb - na;
+          return asc ? va.localeCompare(vb) : vb.localeCompare(va);
+        });
+        rows.forEach(function(r) { tbody.appendChild(r); });
+      });
+    });
+  </script>
+</body>
+</html>
