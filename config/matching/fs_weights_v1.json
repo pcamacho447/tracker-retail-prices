@@ -1,0 +1,57 @@
+{
+  "calibrated_on": "calibracion",
+  "content_hash": "ea10e5ac07d8c38dea93608f021716aef723a51e135ee5fd23c7fc0d4d552da1",
+  "model_version": "fs-v1.0.0+ea10e5ac07d8",
+  "n3_auto_enabled": false,
+  "n_cal_no_veto": 87,
+  "n_train_pairs": 388,
+  "rules_version": "v1.0.0+9fee9d8a84a8",
+  "schema_version": 1,
+  "semver": "fs-v1.0.0",
+  "trained_on": "entrenamiento",
+  "umbral_abstencion_bajo": 0.0,
+  "umbral_alto_informativo": 6.3412,
+  "weights": {
+    "g_cabeza": {
+      "c": -0.401769,
+      "e": 0.215378
+    },
+    "g_contenido": {
+      "c": -3.164562,
+      "e": 0.94417,
+      "u": -0.066317
+    },
+    "g_envase": {
+      "c": -2.699754,
+      "e": -0.595796,
+      "u": 0.422211
+    },
+    "g_marca": {
+      "c": -3.175736,
+      "e": 0.619258,
+      "u": 2.280077
+    },
+    "g_nucleo": {
+      "difiere": -1.439968,
+      "igual": 4.323469,
+      "subconjunto": 1.965768
+    },
+    "g_pack": {
+      "c": -2.578009,
+      "e": 0.406334,
+      "u": -0.385435
+    },
+    "g_residuo": {
+      "c": -1.13771,
+      "e": 4.323469,
+      "u": 1.767311
+    },
+    "tfidf_bin": {
+      "0.4": -0.795834,
+      "0.6": 0.000778,
+      "0.8": 2.832413,
+      "0.9": 4.230604,
+      "<0.4": -6.848218
+    }
+  }
+}

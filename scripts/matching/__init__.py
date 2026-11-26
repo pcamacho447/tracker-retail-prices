@@ -32,9 +32,9 @@ class RulesBundle:
 
 
 def compute_rules_hash(config_dir: Path) -> str:
-    """SHA-256 determinista sobre los nombres ordenados y bytes de todos los JSON en config_dir."""
+    """SHA-256 determinista sobre los nombres ordenados y bytes de los JSON de reglas requeridos."""
     h = hashlib.sha256()
-    json_files = sorted(config_dir.glob("*.json"))
+    json_files = sorted(config_dir / req for req in REQUIRED_CONFIG_FILES if (config_dir / req).exists())
     if not json_files:
         raise FileNotFoundError(f"No hay archivos JSON en {config_dir}")
     for fp in json_files:
