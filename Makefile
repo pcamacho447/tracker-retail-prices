@@ -1,4 +1,4 @@
-.PHONY: verify verify-rust verify-py gate release daily daily-dry-run install-timer tablas subido historial kpis kpis-backfill tercera-revision fichas fichas-dry-run identidad-migrate identidad identidad-dry-run identidad-backup identidad-verify-recovery identidad-candidatos revisar-cola auditar-conflictos equivalentes
+.PHONY: verify verify-rust verify-py gate release daily daily-dry-run install-timer tablas subido historial kpis kpis-backfill tercera-revision fichas fichas-dry-run identidad-migrate identidad identidad-dry-run identidad-backup identidad-verify-recovery identidad-candidatos revisar-cola auditar-conflictos equivalentes analisis
 
 verify: verify-rust verify-py
 
@@ -107,6 +107,16 @@ auditar-conflictos:
 
 equivalentes:
 	set -a; [ -f $(HOME)/.config/retail-intel-pe/env ] && . $(HOME)/.config/retail-intel-pe/env; set +a; .venv/bin/python -m scripts.matching.equivalentes
+
+VENV_ANALISIS ?= $(HOME)/.local/share/venvs/retail-analisis
+
+analisis:
+	@if [ ! -d "$(VENV_ANALISIS)" ]; then \
+		uv venv --python 3.12 $(VENV_ANALISIS); \
+		uv pip install --python $(VENV_ANALISIS)/bin/python -r analisis/requirements.txt; \
+	fi
+	$(VENV_ANALISIS)/bin/python analisis/construir_notebook.py
+	$(VENV_ANALISIS)/bin/python analisis/auditar_cifras.py
 
 
 
