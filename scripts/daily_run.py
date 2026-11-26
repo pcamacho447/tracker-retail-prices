@@ -8,8 +8,10 @@ from dataclasses import asdict, dataclass
 from datetime import date, datetime, timedelta, timezone
 import fcntl
 import json
+import math
 import os
 from pathlib import Path
+import re
 import shutil
 import subprocess
 import sys
@@ -136,6 +138,97 @@ def plan_is_fresh(plan_path: Path, dt: date) -> bool:
         return False
 
 
+_SLICE_QUERY_RE = re.compile(r"^(C:/[^/]+/)\s+P:\[(\d+\.\d+)\s+TO\s+(\d+\.\d+)\]$")
+
+
+def should_retry_subslice(error_msg: str, slice_def: dict[str, float]) -> list[dict[str, float]]:
+    """Splits a VTEX price slice in half when HTTP 500 cancellation persists."""
+    msg = error_msg.lower()
+    if "500" not in msg and "the operation was canceled" not in msg:
+        return []
+    lo = float(slice_def["from"])
+    hi = float(slice_def["to"])
+    if hi - lo <= 0.02:
+        return []
+    mid = round((lo + hi) / 2.0, 3)
+    return [
+        {"from": lo, "to": mid},
+        {"from": mid, "to": hi},
+    ]
+
+
+def _collect_target_path(argv: list[str], repo: Path) -> Path | None:
+    try:
+        cat_idx = argv.index("--categories-file")
+        return repo / argv[cat_idx + 1]
+    except (ValueError, IndexError):
+        return None
+
+
+def _split_failed_vtex_slices(plan_path: Path, log_path: Path) -> int:
+    """Replaces VTEX price-sliced queries that failed with HTTP 500 by half-ranges."""
+    if not plan_path.exists() or not log_path.exists():
+        return 0
+    try:
+        plan = json.loads(plan_path.read_text(encoding="utf-8"))
+    except (OSError, json.JSONDecodeError):
+        return 0
+
+    failed_errors: dict[str, str] = {}
+    for line in log_path.read_text(encoding="utf-8", errors="replace").splitlines():
+        line = line.strip()
+        if not line.startswith("{"):
+            continue
+        try:
+            rec = json.loads(line)
+        except json.JSONDecodeError:
+            continue
+        fields = rec.get("fields") or {}
+        cat = fields.get("category")
+        err = fields.get("error") or ""
+        if isinstance(cat, str) and isinstance(err, str) and ("500" in err or "canceled" in err.lower()):
+            failed_errors[cat] = err
+
+    if not failed_errors:
+        return 0
+
+    new_queries: list[dict[str, Any]] = []
+    split_count = 0
+    for q_obj in plan.get("queries", []):
+        q_str = q_obj.get("query", "")
+        err = failed_errors.get(q_str)
+        m = _SLICE_QUERY_RE.match(q_str) if err else None
+        if err and m:
+            cat_prefix, lo_s, hi_s = m.group(1), m.group(2), m.group(3)
+            sub_slices = should_retry_subslice(err, {"from": float(lo_s), "to": float(hi_s)})
+            if len(sub_slices) == 2:
+                mid_cents = math.floor(sub_slices[0]["to"] * 100.0)
+                lo_cents = round(float(lo_s) * 100.0)
+                hi_cents = round(float(hi_s) * 100.0)
+                if lo_cents <= mid_cents < hi_cents:
+                    left_hi = mid_cents / 100.0
+                    right_lo = (mid_cents + 1) / 100.0
+                    base_label = q_obj.get("label", cat_prefix)
+                    new_queries.append({
+                        "query": f"{cat_prefix} P:[{float(lo_s):.2f} TO {left_hi:.2f}]",
+                        "label": f"{base_label} (subtramo 1)",
+                    })
+                    new_queries.append({
+                        "query": f"{cat_prefix} P:[{right_lo:.2f} TO {float(hi_s):.2f}]",
+                        "label": f"{base_label} (subtramo 2)",
+                    })
+                    split_count += 1
+                    continue
+        new_queries.append(q_obj)
+
+    if split_count > 0:
+        plan["queries"] = new_queries
+        tmp_path = plan_path.with_suffix(".json.tmp")
+        tmp_path.write_text(json.dumps(plan, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
+        os.replace(tmp_path, plan_path)
+    return split_count
+
+
 def _discover_target_path(argv: list[str], repo: Path) -> Path | None:
     try:
         disc_idx = argv.index("--discover-categories")
@@ -251,6 +344,15 @@ def run_steps(
                             duration_secs=dur,
                         )
                     else:
+                        if step.retailer in VTEX_RETAILERS:
+                            cat_plan = _collect_target_path(step.argv, repo)
+                            if cat_plan is not None:
+                                split_n = _split_failed_vtex_slices(cat_plan, log_path)
+                                if split_n > 0:
+                                    log_file.write(
+                                        f"Split {split_n} failed VTEX 500 price slice(s) in {cat_plan} before retry\n"
+                                    )
+                                    log_file.flush()
                         sleep(RETRY_DELAY_SECS)
                         t_retry = time.monotonic()
                         res_retry = runner(
