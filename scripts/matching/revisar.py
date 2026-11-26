@@ -1,0 +1,429 @@
+"""Herramienta interactiva de revisión humana en terminal (`make revisar-cola`, § 7.8).
+
+Muestra cada caso pendiente de `match_review_queue` lado a lado (SKU vs Trade Item candidato)
+con nombres, atributos, candados, puntaje y motivo. Las decisiones quedan permanentes en
+`match_review_log`, `match_decision` (`level='H'`) y `bridge_sku_trade_item` (SCD2 atómico, A5).
+"""
+
+from __future__ import annotations
+
+import argparse
+import json
+import textwrap
+from datetime import datetime, timezone, timedelta
+from pathlib import Path
+from typing import Any, Callable
+
+import duckdb
+
+from scripts.matching import load_rules
+from scripts.matching.db import execute_transaction_with_csv, query_csv
+from scripts.matching.identidad import DEFAULT_MARKET_ID, det_uuid, export_identity_parquet
+
+LIMA_TZ = timezone(timedelta(hours=-5))
+
+
+def _load_product_info_map(repo: Path) -> dict[tuple[str, str], dict[str, Any]]:
+    """Carga raw_name, brand, category_path, gtin, gtin_interno y product_url desde productos/*.parquet."""
+    prod_dir = Path(repo) / "data" / "tablas" / "productos"
+    pqs = sorted(prod_dir.glob("*.parquet")) if prod_dir.exists() else []
+    if not pqs:
+        return {}
+    p_sql = ", ".join(f"'{p.as_posix()}'" for p in pqs)
+    con = duckdb.connect()
+    try:
+        rows = con.sql(
+            f"""
+            SELECT retailer, sku_id, raw_name, brand, category_path, gtin, coalesce(gtin_interno, false) AS gtin_interno, product_url
+            FROM (
+                SELECT *, ROW_NUMBER() OVER (PARTITION BY retailer, sku_id ORDER BY last_seen DESC) AS rn
+                FROM read_parquet([{p_sql}], union_by_name=true)
+            )
+            WHERE rn = 1
+            """
+        ).fetchall()
+    finally:
+        con.close()
+    return {
+        (str(r[0]), str(r[1])): {
+            "retailer": str(r[0]),
+            "sku_id": str(r[1]),
+            "raw_name": r[2] or "",
+            "brand": r[3] or "",
+            "category_path": r[4] or "",
+            "gtin": r[5],
+            "gtin_interno": bool(r[6]),
+            "product_url": r[7] or "",
+        }
+        for r in rows
+    }
+
+
+def fetch_pending_queue(
+    *,
+    motivo: str | None = None,
+    retailer: str | None = None,
+    limit: int = 50,
+    database: str | None = None,
+    env: dict[str, str] | None = None,
+) -> list[dict[str, Any]]:
+    """Obtiene los ítems pendientes de match_review_queue con datos del Trade Item candidato."""
+    clauses = ["q.status = 'pending'"]
+    # Validar filtros contra whitelist simple para cero riesgo SQL
+    valid_motivos = {"codigo_con_conflicto", "abstencion_n3", "multiples_trade_items", "colision_gtin_distinto", "cambio_sku_humano"}
+    valid_rets = {"plazavea", "metro", "wong", "tottus"}
+    if motivo:
+        if motivo not in valid_motivos:
+            raise ValueError(f"Motivo inválido: {motivo}")
+        clauses.append(f"q.reason = '{motivo}'")
+    if retailer:
+        r_low = retailer.lower()
+        if r_low not in valid_rets:
+            raise ValueError(f"Retailer inválido: {retailer}")
+        clauses.append(f"q.retailer = '{r_low}'")
+
+    where_sql = " AND ".join(clauses)
+    lim = max(1, min(int(limit), 500))
+
+    sql = f"""
+    SELECT
+        q.queue_id,
+        q.retailer,
+        q.sku_id,
+        q.candidate_trade_item_id::text AS candidate_trade_item_id,
+        q.reason,
+        q.priority::double precision AS priority,
+        q.evidence::text AS evidence_json,
+        b_own.bridge_id AS own_bridge_id,
+        b_own.trade_item_id::text AS own_trade_item_id,
+        b_own.sku_fingerprint AS own_fingerprint,
+        ti.commercial_description AS cand_description,
+        ti.brand AS cand_brand,
+        ti.pack_units AS cand_pack_units,
+        ti.contenido_total::double precision AS cand_contenido_total,
+        ti.contenido_unidad_base AS cand_contenido_unit,
+        ti.presentation AS cand_envase,
+        ti.estado AS cand_estado,
+        rep.retailer AS cand_rep_retailer,
+        rep.sku_id AS cand_rep_sku_id
+    FROM match_review_queue q
+    LEFT JOIN bridge_sku_trade_item b_own
+        ON b_own.retailer = q.retailer AND b_own.sku_id = q.sku_id AND b_own.valid_to IS NULL
+    LEFT JOIN dim_trade_item ti
+        ON ti.trade_item_id = q.candidate_trade_item_id
+    LEFT JOIN LATERAL (
+        SELECT retailer, sku_id
+        FROM bridge_sku_trade_item b2
+        WHERE b2.trade_item_id = q.candidate_trade_item_id AND b2.valid_to IS NULL
+        ORDER BY CASE WHEN b2.retailer <> q.retailer THEN 0 ELSE 1 END, b2.bridge_id ASC
+        LIMIT 1
+    ) rep ON TRUE
+    WHERE {where_sql}
+    ORDER BY q.priority DESC, q.created_at ASC, q.queue_id ASC
+    LIMIT {lim}
+    """
+    rows = query_csv(sql, database=database, env=env)
+    for r in rows:
+        try:
+            r["evidence"] = json.loads(r["evidence_json"]) if r.get("evidence_json") else {}
+        except Exception:
+            r["evidence"] = {}
+    return rows
+
+
+def render_review_card(
+    item: dict[str, Any],
+    sku_info: dict[str, Any],
+    cand_info: dict[str, Any] | None,
+    index: int,
+    total: int,
+    show_links: bool = False,
+) -> str:
+    """Formatea la pantalla lado a lado para la revisión humana."""
+    ev = item.get("evidence") or {}
+    guards = ev.get("guards") or {}
+    fs_score = ev.get("fs_score")
+    score_str = f"{fs_score:.2f}" if isinstance(fs_score, (int, float)) else "—"
+
+    lines = [
+        "=" * 92,
+        f"Revisión humana {index}/{total}  |  queue_id={item['queue_id']}  |  motivo={item['reason']}  |  prioridad={item.get('priority')}  |  FS={score_str}",
+        "-" * 92,
+        f"[A · SKU pendiente]  {item['retailer']} ({item['sku_id']})",
+        f"  Nombre : {sku_info.get('raw_name') or '(sin nombre)'}",
+        f"  Marca  : {sku_info.get('brand') or '—'}   |  GTIN: {sku_info.get('gtin') or '—'}",
+        f"  Cat    : {sku_info.get('category_path') or '—'}",
+    ]
+    if show_links and sku_info.get("product_url"):
+        lines.append(f"  URL    : {sku_info['product_url']}")
+
+    lines.append("-" * 92)
+    cand_ret = item.get("cand_rep_retailer") or "trade_item"
+    cand_sku = item.get("cand_rep_sku_id") or (item.get("candidate_trade_item_id") or "")[:12]
+    cand_name = (cand_info.get("raw_name") if cand_info else None) or item.get("cand_description") or "(sin descripción)"
+    cand_brand = (cand_info.get("brand") if cand_info else None) or item.get("cand_brand") or "—"
+    cand_gtin = cand_info.get("gtin") if cand_info else None
+    cand_cat = cand_info.get("category_path") if cand_info else None
+    lines.extend([
+        f"[B · Trade Item candidato]  {cand_ret} ({cand_sku})  [{item.get('cand_estado') or '—'}]",
+        f"  Nombre : {cand_name}",
+        f"  Marca  : {cand_brand}   |  GTIN: {cand_gtin or '—'}",
+        f"  Cat    : {cand_cat or '—'}",
+        f"  Ficha B: pack={item.get('cand_pack_units') or '—'} · cont={item.get('cand_contenido_total') or '—'}{item.get('cand_contenido_unit') or ''} · envase={item.get('cand_envase') or '—'}",
+    ])
+    if show_links and cand_info and cand_info.get("product_url"):
+        lines.append(f"  URL    : {cand_info['product_url']}")
+
+    lines.append("-" * 92)
+    if guards:
+        g_str = "  ".join(f"{k}={v}" for k, v in guards.items())
+        lines.append(f"Candados: {g_str}")
+    solo_a = ev.get("solo_a") or []
+    solo_b = ev.get("solo_b") or []
+    if solo_a or solo_b:
+        lines.append(f"Solo en A: {' · '.join(solo_a) if solo_a else '(ninguna)'}")
+        lines.append(f"Solo en B: {' · '.join(solo_b) if solo_b else '(ninguna)'}")
+    lines.append("=" * 92)
+    return "\n".join(lines)
+
+
+def apply_human_decision(
+    item: dict[str, Any],
+    decision: str,
+    *,
+    sku_info: dict[str, Any],
+    cand_info: dict[str, Any] | None,
+    note: str = "",
+    rule_version: str,
+    reviewer: str = "propietario",
+    database: str | None = None,
+    env: dict[str, str] | None = None,
+) -> str:
+    """Persiste la decisión humana en una sola transacción atómica (match_review_log + match_decision + SCD2 + queue)."""
+    if decision not in ("MATCH", "NON_MATCH", "UNCERTAIN"):
+        raise ValueError(f"Decisión inválida: {decision}")
+
+    now_iso = datetime.now(LIMA_TZ).isoformat()
+    ret = str(item["retailer"])
+    sid = str(item["sku_id"])
+    cand_ti = item.get("candidate_trade_item_id")
+    own_ti = item.get("own_trade_item_id")
+    own_bid = item.get("own_bridge_id")
+    own_fp = item.get("own_fingerprint") or ""
+    ev = item.get("evidence") or {}
+    model_ver = ev.get("model_version")
+
+    cand_a_json = json.dumps({
+        "retailer": ret,
+        "sku_id": sid,
+        "raw_name": sku_info.get("raw_name"),
+        "brand": sku_info.get("brand"),
+        "gtin": sku_info.get("gtin"),
+    }, ensure_ascii=False)
+    cand_b_json = json.dumps({
+        "trade_item_id": cand_ti,
+        "retailer": item.get("cand_rep_retailer"),
+        "sku_id": item.get("cand_rep_sku_id"),
+        "raw_name": (cand_info.get("raw_name") if cand_info else None) or item.get("cand_description"),
+        "brand": (cand_info.get("brand") if cand_info else None) or item.get("cand_brand"),
+    }, ensure_ascii=False)
+
+    outcome = {"MATCH": "match", "NON_MATCH": "no_match", "UNCERTAIN": "abstencion"}[decision]
+    target_ti = cand_ti if (decision == "MATCH" and cand_ti) else own_ti
+    did = det_uuid(f"human:{item['queue_id']}:{ret}:{sid}:{decision}:{now_iso}")
+    q_status = "dismissed" if decision == "UNCERTAIN" else "resolved"
+
+    dec_ev = json.dumps({
+        "queue_id": int(item["queue_id"]),
+        "reason": item.get("reason"),
+        "note": note,
+        "candidate_trade_item_id": cand_ti,
+        "prev_trade_item_id": own_ti,
+        "reviewer": reviewer,
+    }, ensure_ascii=False)
+
+    close_rows: list[list[Any]] = []
+    new_bridge_rows: list[list[Any]] = []
+    new_gtin_rows: list[list[Any]] = []
+    ti_confirm_rows: list[list[Any]] = []
+
+    if decision == "MATCH" and cand_ti:
+        if own_bid is not None:
+            close_rows.append([int(own_bid), now_iso])
+        new_bridge_rows.append([
+            ret, DEFAULT_MARKET_ID, sid, cand_ti, "H", 1.0, "confirmed",
+            model_ver, rule_version, now_iso, now_iso, did, own_fp, False,
+        ])
+        ti_confirm_rows.append([cand_ti, "confirmado"])
+        if sku_info.get("gtin") and not sku_info.get("gtin_interno"):
+            new_gtin_rows.append([str(sku_info["gtin"]), False, "global", cand_ti, now_iso])
+
+    payloads = {
+        "review_log": [[cand_a_json, cand_b_json, item.get("reason") or "abstencion", decision, reviewer, note or None, model_ver, now_iso]],
+        "decision": [[did, None, ret, sid, target_ti, "H", outcome, 1.0 if decision == "MATCH" else 0.0, dec_ev, rule_version, model_ver, now_iso]],
+        "close_b": close_rows,
+        "new_b": new_bridge_rows,
+        "confirm_ti": ti_confirm_rows,
+        "new_gtin": new_gtin_rows,
+        "queue_upd": [[int(item["queue_id"]), q_status, now_iso]],
+    }
+
+    sql = """
+BEGIN;
+
+CREATE TEMP TABLE tmp_rlog (
+    candidate_a JSONB, candidate_b JSONB, suggested_match VARCHAR(32), final_decision VARCHAR(32),
+    reviewer VARCHAR(128), decision_reason TEXT, model_version VARCHAR(64), reviewed_at TIMESTAMPTZ
+) ON COMMIT DROP;
+\\copy tmp_rlog FROM '{review_log}' WITH (FORMAT csv, NULL '__PG_NULL__')
+INSERT INTO match_review_log (
+    candidate_a, candidate_b, suggested_match, final_decision, reviewer, decision_reason, model_version, reviewed_at
+) SELECT * FROM tmp_rlog;
+
+CREATE TEMP TABLE tmp_dec (
+    decision_id UUID, run_id UUID, retailer VARCHAR(32), sku_id VARCHAR(64),
+    trade_item_id UUID, level VARCHAR(16), outcome VARCHAR(24), score NUMERIC(8,4),
+    evidence JSONB, rule_version VARCHAR(80), model_version VARCHAR(80), decided_at TIMESTAMPTZ
+) ON COMMIT DROP;
+\\copy tmp_dec FROM '{decision}' WITH (FORMAT csv, NULL '__PG_NULL__')
+INSERT INTO match_decision (
+    decision_id, run_id, retailer, sku_id, trade_item_id, level, outcome,
+    score, evidence, rule_version, model_version, decided_at
+) SELECT * FROM tmp_dec;
+
+CREATE TEMP TABLE tmp_cb (bridge_id BIGINT, valid_to TIMESTAMPTZ) ON COMMIT DROP;
+\\copy tmp_cb FROM '{close_b}' WITH (FORMAT csv, NULL '__PG_NULL__')
+UPDATE bridge_sku_trade_item b SET valid_to = c.valid_to FROM tmp_cb c
+WHERE b.bridge_id = c.bridge_id AND b.valid_to IS NULL;
+
+CREATE TEMP TABLE tmp_nb (
+    retailer VARCHAR(32), market_id VARCHAR(32), sku_id VARCHAR(64), trade_item_id UUID,
+    match_method VARCHAR(32), confidence_score NUMERIC(5,4), match_status VARCHAR(32),
+    model_version VARCHAR(64), rule_version VARCHAR(80), valid_from TIMESTAMPTZ,
+    verified_at TIMESTAMPTZ, decision_id UUID, sku_fingerprint VARCHAR(64), is_store_duplicate BOOLEAN
+) ON COMMIT DROP;
+\\copy tmp_nb FROM '{new_b}' WITH (FORMAT csv, NULL '__PG_NULL__')
+INSERT INTO bridge_sku_trade_item (
+    retailer, market_id, sku_id, trade_item_id, match_method, confidence_score, match_status,
+    model_version, rule_version, valid_from, verified_at, decision_id, sku_fingerprint, is_store_duplicate
+) SELECT * FROM tmp_nb;
+
+CREATE TEMP TABLE tmp_cti (trade_item_id UUID, estado VARCHAR(24)) ON COMMIT DROP;
+\\copy tmp_cti FROM '{confirm_ti}' WITH (FORMAT csv, NULL '__PG_NULL__')
+UPDATE dim_trade_item d SET estado = u.estado, updated_at = NOW()
+FROM tmp_cti u WHERE d.trade_item_id = u.trade_item_id AND d.estado <> u.estado;
+
+CREATE TEMP TABLE tmp_ng (
+    gtin VARCHAR(14), gtin_interno BOOLEAN, retailer_scope VARCHAR(32),
+    trade_item_id UUID, first_seen_at TIMESTAMPTZ
+) ON COMMIT DROP;
+\\copy tmp_ng FROM '{new_gtin}' WITH (FORMAT csv, NULL '__PG_NULL__')
+INSERT INTO trade_item_gtin (gtin, gtin_interno, retailer_scope, trade_item_id, first_seen_at)
+SELECT * FROM tmp_ng ON CONFLICT DO NOTHING;
+
+CREATE TEMP TABLE tmp_qu (queue_id BIGINT, status VARCHAR(24), resolved_at TIMESTAMPTZ) ON COMMIT DROP;
+\\copy tmp_qu FROM '{queue_upd}' WITH (FORMAT csv, NULL '__PG_NULL__')
+UPDATE match_review_queue q SET status = u.status, resolved_at = u.resolved_at
+FROM tmp_qu u WHERE q.queue_id = u.queue_id;
+
+COMMIT;
+"""
+    execute_transaction_with_csv(sql, payloads, database=database, env=env)
+    return did
+
+
+def run_review_session(
+    repo: Path,
+    *,
+    motivo: str | None = None,
+    retailer: str | None = None,
+    limit: int = 50,
+    input_fn: Callable[[str], str] = input,
+    database: str | None = None,
+    env: dict[str, str] | None = None,
+) -> dict[str, int]:
+    """Ejecuta la sesión interactiva de revisión humana en terminal."""
+    repo = Path(repo).resolve()
+    rules = load_rules()
+    queue = fetch_pending_queue(motivo=motivo, retailer=retailer, limit=limit, database=database, env=env)
+    if not queue:
+        print("No hay casos pendientes en match_review_queue con esos filtros.")
+        return {"reviewed": 0, "MATCH": 0, "NON_MATCH": 0, "UNCERTAIN": 0, "skipped": 0}
+
+    prod_map = _load_product_info_map(repo)
+    counts = {"reviewed": 0, "MATCH": 0, "NON_MATCH": 0, "UNCERTAIN": 0, "skipped": 0}
+    total = len(queue)
+
+    for idx, item in enumerate(queue, 1):
+        sku_info = prod_map.get((str(item["retailer"]), str(item["sku_id"])), {"retailer": item["retailer"], "sku_id": item["sku_id"]})
+        cand_key = (str(item.get("cand_rep_retailer") or ""), str(item.get("cand_rep_sku_id") or ""))
+        cand_info = prod_map.get(cand_key)
+        show_links = False
+        note = ""
+
+        while True:
+            print()
+            print(render_review_card(item, sku_info, cand_info, idx, total, show_links=show_links))
+            try:
+                ans = input_fn(
+                    "¿Es el mismo producto?  s sí (MATCH) · n no (NON_MATCH) · ? duda (UNCERTAIN) · l ver enlaces · a nota · k saltar · q salir\n> "
+                ).strip().lower()
+            except (EOFError, KeyboardInterrupt):
+                ans = "q"
+
+            if ans == "q":
+                print("Saliendo de revisión humana (todo lo decidido quedó guardado).")
+                break
+            if ans == "l":
+                show_links = True
+                continue
+            if ans == "a":
+                note = input_fn("Nota: ").strip()
+                continue
+            if ans == "k":
+                counts["skipped"] += 1
+                break
+            if ans in ("s", "n", "?"):
+                dec = {"s": "MATCH", "n": "NON_MATCH", "?": "UNCERTAIN"}[ans]
+                apply_human_decision(
+                    item,
+                    dec,
+                    sku_info=sku_info,
+                    cand_info=cand_info,
+                    note=note,
+                    rule_version=rules.version,
+                    database=database,
+                    env=env,
+                )
+                counts["reviewed"] += 1
+                counts[dec] += 1
+                print(f"Guardado: {dec} (nivel H permanente).")
+                break
+            print("Opción no válida. Usa s, n, ?, l, a, k o q.")
+
+        if ans == "q":
+            break
+
+    if counts["MATCH"] > 0:
+        export_identity_parquet(repo / "data" / "tablas" / "identidad", database=database, env=env)
+        from scripts.historial import open_history
+        open_history(repo)
+        print("Parquet de identidad y vistas Gold de historial.duckdb actualizados.")
+
+    return counts
+
+
+def main(argv: list[str] | None = None) -> int:
+    parser = argparse.ArgumentParser(description="Revisión humana interactiva de la cola de identidades (E1.8.4).")
+    parser.add_argument("--repo", default=".", help="Raíz del repositorio")
+    parser.add_argument("--motivo", default=None, help="Filtrar por motivo (abstencion_n3, codigo_con_conflicto, multiples_trade_items, cambio_sku_humano)")
+    parser.add_argument("--retailer", default=None, help="Filtrar por tienda (tottus, plazavea, metro, wong)")
+    parser.add_argument("--limite", type=int, default=50, help="Máximo de casos a mostrar en la sesión")
+    args = parser.parse_args(argv)
+
+    run_review_session(Path(args.repo), motivo=args.motivo, retailer=args.retailer, limit=args.limite)
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())
