@@ -559,6 +559,55 @@ def finalize_day(repo: Path, today: date) -> dict[str, Any]:
     }
 
 
+def run_identity_step(repo: Path, today: date) -> dict[str, Any]:
+    """Actualiza fichas Silver, identidades en PostgreSQL y vistas Gold fail-safely (§ 7.9).
+
+    Si PGDATABASE no está definido en el entorno, actualiza fichas Silver y omite PostgreSQL sin fallar.
+    Nunca lanza excepción hacia el llamador: si algo falla devuelve status='failed' para marcar D13_IDENTIDAD_FAILED.
+    """
+    t0 = time.monotonic()
+    repo = Path(repo)
+    if str(repo) not in sys.path:
+        sys.path.insert(0, str(repo))
+
+    if not os.environ.get("PGDATABASE"):
+        return {
+            "status": "skipped",
+            "reason": "PGDATABASE not configured",
+            "duration_secs": round(time.monotonic() - t0, 3),
+            "error": None,
+        }
+
+    try:
+        from scripts.matching.fichas import build_fichas
+        from scripts.matching.identidad import run_identity_sync
+        from scripts.historial import open_history
+
+        fichas_stats = build_fichas(repo, dt=today.isoformat())
+        id_stats = run_identity_sync(repo, dry_run=False, export_parquet=True)
+        open_history(repo)
+        dur = round(time.monotonic() - t0, 3)
+        return {
+            "status": "ok",
+            "duration_secs": dur,
+            "rule_version": id_stats.get("rule_version"),
+            "fichas_nuevos": fichas_stats.get("nuevos", 0),
+            "fichas_reprocesados": fichas_stats.get("reprocesados", 0),
+            "skus_total": id_stats.get("skus_total", 0),
+            "skus_skipped": id_stats.get("skus_skipped", 0),
+            "skus_processed": id_stats.get("skus_processed", 0),
+            "decisions": id_stats.get("decisions", {}),
+            "queued_review": id_stats.get("queued_review", 0),
+            "error": None,
+        }
+    except Exception as exc:
+        return {
+            "status": "failed",
+            "duration_secs": round(time.monotonic() - t0, 3),
+            "error": str(exc),
+        }
+
+
 def evaluate_daily(
     summary: dict[str, Any],
     previous: dict[str, Any] | None,
@@ -566,6 +615,7 @@ def evaluate_daily(
     missing_days: list[str],
     gate_violations: list[str],
     tables: dict[str, Any] | None = None,
+    identidad: dict[str, Any] | None = None,
 ) -> list[str]:
     """Evaluates business and operational rules D0-D6, D7, D9."""
     violations: list[str] = []
@@ -642,6 +692,9 @@ def evaluate_daily(
         if tables.get("prune_error") is not None:
             violations.append("D11_PRUNE_FAILED")
 
+    if identidad and identidad.get("status") == "failed":
+        violations.append("D13_IDENTIDAD_FAILED")
+
     return violations
 
 
@@ -657,6 +710,7 @@ def write_report(
     kpi_rows: list[dict[str, Any]] | None = None,
     sla_7d: float | None = None,
     kpi_error: str | None = None,
+    identidad: dict[str, Any] | None = None,
 ) -> tuple[Path, Path]:
     """Writes JSON and Markdown daily run reports."""
     report_dir.mkdir(parents=True, exist_ok=True)
@@ -679,6 +733,8 @@ def write_report(
         report_data["phase_timings"] = phase_timings
     if disk_free_gib is not None:
         report_data["disk_free_gib"] = disk_free_gib
+    if identidad is not None:
+        report_data["identidad"] = identidad
 
     json_path.write_text(json.dumps(report_data, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
 
@@ -749,6 +805,25 @@ def write_report(
             "",
             f"> [!WARNING] No fue posible registrar los KPIs diarios ({kpi_error}).",
         ])
+
+    if identidad is not None:
+        md_lines.extend(["", "## Identidad Canónica y Fichas (E1.8)", ""])
+        id_st = identidad.get("status")
+        if id_st == "ok":
+            decs = identidad.get("decisions") or {}
+            md_lines.append(
+                f"- **Estado:** `ok` · Reglas `{identidad.get('rule_version')}` · Tiempo `{identidad.get('duration_secs', 0.0):.2f} s`"
+            )
+            md_lines.append(
+                f"- **SKUs:** totales `{identidad.get('skus_total', 0):,}` · procesados `{identidad.get('skus_processed', 0):,}` · omitidos `{identidad.get('skus_skipped', 0):,}`"
+            )
+            md_lines.append(
+                f"- **Decisiones del día:** N1={decs.get('N1', 0)} · N1b={decs.get('N1b', 0)} · N2={decs.get('N2', 0)} · provisional={decs.get('provisional', 0)} · cola revisión nueva={identidad.get('queued_review', 0)}"
+            )
+        elif id_st == "skipped":
+            md_lines.append(f"- **Estado:** `skipped` ({identidad.get('reason', 'no configurado')})")
+        else:
+            md_lines.append(f"- **Estado:** `failed` (`D13_IDENTIDAD_FAILED`): {identidad.get('error')}")
 
     md_lines.extend(["", "## Para subir a Drive", ""])
     packages = tables.get("packages", []) if tables else []
@@ -866,6 +941,13 @@ def main(
     for pkg in tables.get("packages", []):
         notify(f"Paquete {Path(pkg).name} listo para subir a Drive")
 
+    # 5b. Fail-safe identity sync (fichas Silver + PostgreSQL + Gold DuckDB, § 7.9)
+    identidad: dict[str, Any] | None = None
+    if tables.get("status") == "ok":
+        identidad = run_identity_step(repo, today)
+    else:
+        identidad = {"status": "skipped", "reason": "tables step failed", "duration_secs": 0.0, "error": None}
+
     # Post-prune disk free GiB
     post_free_gib = shutil.disk_usage(data_dir if data_dir.exists() else repo).free / (1024**3)
     run_total_secs = time.monotonic() - run_started_t
@@ -874,6 +956,7 @@ def main(
         "discover_secs": discover_secs_total,
         "collect_secs": collect_secs_total,
         "tables_secs": float(tables.get("tables_secs") or 0.0),
+        "identidad_secs": float(identidad.get("duration_secs") or 0.0),
         "prune_secs": float(tables.get("prune_secs") or 0.0),
         "total_secs": run_total_secs,
     }
@@ -908,6 +991,7 @@ def main(
         missing_days,
         gate_violations,
         tables=tables,
+        identidad=identidad,
     )
 
     # Compute & record daily KPIs fail-safely
@@ -938,6 +1022,7 @@ def main(
         kpi_rows=kpi_rows,
         sla_7d=sla_7d,
         kpi_error=kpi_error,
+        identidad=identidad,
     )
 
     # 6. Clean old seen_hashes older than 7 days

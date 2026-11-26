@@ -1111,4 +1111,74 @@ def test_daily_run_main_survives_kpi_recording_failure(
     assert "No fue posible registrar los KPIs diarios" in rep_md.read_text(encoding="utf-8")
 
 
+def test_evaluate_daily_flags_d13_identidad_failed() -> None:
+    violations = evaluate_daily(
+        summary={},
+        previous=None,
+        step_results={},
+        missing_days=[],
+        gate_violations=[],
+        tables={"status": "ok"},
+        identidad={"status": "failed", "error": "pg down"},
+    )
+    assert "D13_IDENTIDAD_FAILED" in violations
+
+    violations_ok = evaluate_daily(
+        summary={},
+        previous=None,
+        step_results={},
+        missing_days=[],
+        gate_violations=[],
+        tables={"status": "ok"},
+        identidad={"status": "ok"},
+    )
+    assert "D13_IDENTIDAD_FAILED" not in violations_ok
+
+
+def test_run_identity_step_skips_when_pgdatabase_unset(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    from scripts.daily_run import run_identity_step
+
+    monkeypatch.delenv("PGDATABASE", raising=False)
+    res = run_identity_step(tmp_path, date(2026, 11, 25))
+    assert res["status"] == "skipped"
+
+
+def test_run_identity_step_fail_safe_on_error(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    from scripts.daily_run import run_identity_step
+
+    monkeypatch.setenv("PGDATABASE", "retail_intel_fake")
+    monkeypatch.setattr("scripts.matching.fichas.build_fichas", lambda *a, **k: (_ for _ in ()).throw(RuntimeError("boom")))
+    res = run_identity_step(tmp_path, date(2026, 11, 25))
+    assert res["status"] == "failed"
+    assert "boom" in res["error"]
+
+
+def test_write_report_includes_identidad_section(tmp_path: Path) -> None:
+    dt = date(2026, 11, 25)
+    jpath, mpath = write_report(
+        tmp_path,
+        dt,
+        summary={},
+        violations=[],
+        step_results={},
+        tables={"status": "ok", "precios_rows": 10, "productos_rows": 10},
+        identidad={
+            "status": "ok",
+            "rule_version": "v1.0.0+abc",
+            "duration_secs": 3.21,
+            "skus_total": 100,
+            "skus_processed": 2,
+            "skus_skipped": 98,
+            "decisions": {"N1": 1, "N1b": 0, "N2": 1, "provisional": 0},
+            "queued_review": 0,
+        },
+    )
+    data = json.loads(jpath.read_text(encoding="utf-8"))
+    assert data["identidad"]["status"] == "ok"
+    md = mpath.read_text(encoding="utf-8")
+    assert "## Identidad Canónica y Fichas (E1.8)" in md
+    assert "N1=1" in md and "N2=1" in md
+
+
+
 
