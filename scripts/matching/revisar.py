@@ -63,6 +63,7 @@ def _load_product_info_map(repo: Path) -> dict[tuple[str, str], dict[str, Any]]:
 def fetch_pending_queue(
     *,
     motivo: str | None = None,
+    reason: str | None = None,
     retailer: str | None = None,
     limit: int = 50,
     database: str | None = None,
@@ -73,10 +74,11 @@ def fetch_pending_queue(
     # Validar filtros contra whitelist simple para cero riesgo SQL
     valid_motivos = {"codigo_con_conflicto", "abstencion_n3", "multiples_trade_items", "colision_gtin_distinto", "cambio_sku_humano"}
     valid_rets = {"plazavea", "metro", "wong", "tottus"}
-    if motivo:
-        if motivo not in valid_motivos:
-            raise ValueError(f"Motivo inválido: {motivo}")
-        clauses.append(f"q.reason = '{motivo}'")
+    eff_motivo = reason or motivo
+    if eff_motivo:
+        if eff_motivo not in valid_motivos:
+            raise ValueError(f"Motivo inválido: {eff_motivo}")
+        clauses.append(f"q.reason = '{eff_motivo}'")
     if retailer:
         r_low = retailer.lower()
         if r_low not in valid_rets:
@@ -425,6 +427,7 @@ def run_review_session(
     repo: Path,
     *,
     motivo: str | None = None,
+    reason: str | None = None,
     retailer: str | None = None,
     limit: int = 50,
     input_fn: Callable[[str], str] = input,
@@ -434,7 +437,8 @@ def run_review_session(
     """Ejecuta la sesión interactiva de revisión humana en terminal."""
     repo = Path(repo).resolve()
     rules = load_rules()
-    queue = fetch_pending_queue(motivo=motivo, retailer=retailer, limit=limit, database=database, env=env)
+    eff_motivo = reason or motivo
+    queue = fetch_pending_queue(motivo=eff_motivo, retailer=retailer, limit=limit, database=database, env=env)
     if not queue:
         print("No hay casos pendientes en match_review_queue con esos filtros.")
         return {"reviewed": 0, "MATCH": 0, "NON_MATCH": 0, "UNCERTAIN": 0, "skipped": 0}
@@ -526,7 +530,7 @@ def run_review_session(
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description="Revisión humana interactiva de la cola de identidades (E1.8.4).")
     parser.add_argument("--repo", default=".", help="Raíz del repositorio")
-    parser.add_argument("--motivo", default=None, help="Filtrar por motivo (abstencion_n3, codigo_con_conflicto, multiples_trade_items, cambio_sku_humano)")
+    parser.add_argument("--motivo", "--reason", dest="motivo", default=None, help="Filtrar por motivo (abstencion_n3, codigo_con_conflicto, multiples_trade_items, cambio_sku_humano)")
     parser.add_argument("--retailer", default=None, help="Filtrar por tienda (tottus, plazavea, metro, wong)")
     parser.add_argument("--limite", type=int, default=50, help="Máximo de casos a mostrar en la sesión")
     args = parser.parse_args(argv)
