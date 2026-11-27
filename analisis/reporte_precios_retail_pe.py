@@ -13,8 +13,9 @@
 # | ¿Qué cadena es más barata en **el mismo producto**? ¿Metro y Wong cobran igual? | §2 |
 # | ¿Cómo cambian los precios con descuentos y tarjetas (Oh!, CMR, Cencosud)? | §3 |
 # | ¿Cuánto cuesta la **canasta sin marca** por kg/L/u y cuánto ahorra la **marca propia**? | §4 |
-# | ¿Qué tan dinámicos son los precios en las 8 capturas? | §5 |
-# | Síntesis, recomendaciones y retroalimentación al motor E1.8 | §6 |
+# | ¿Qué tan dinámicos son los precios en las capturas recientes? | §5 |
+# | Canasta INEI, promociones multicombo y corte Black Friday (`27 nov`) | §6 |
+# | Visualizaciones interactivas (Plotly) y exportación de cifras | §7 |
 #
 # **Reglas metodológicas fijas**
 # 1. Solo lectura sobre `historial.duckdb` (`read_only=True`) y PostgreSQL (`default_transaction_read_only=on`).
@@ -62,6 +63,10 @@ RNG = np.random.default_rng(SEED)
 N_BOOT = 10_000
 
 REPO = next(p for p in [Path.cwd(), *Path.cwd().parents] if (p / "Makefile").exists() and (p / "scripts").exists())
+if str(REPO) not in sys.path:
+    sys.path.insert(0, str(REPO))
+from scripts.analisis.canasta_ponderada import comparar_canasta_lider_vs_propia
+from scripts.matching.promociones import parse_promocion_texto
 _DB_LOCAL = REPO / "data" / "historial.duckdb"
 _DB_DEF = _DB_LOCAL if _DB_LOCAL.exists() else Path("/home/balonzifer/projects/tracker_retail_prices/data/historial.duckdb")
 DB = Path(os.environ.get("RETAIL_HISTORIAL_DB", str(_DB_DEF)))
@@ -230,7 +235,7 @@ for i, r in enumerate(CADENAS):
     ax.text(0.02, i, f"{comp.filas_propio.iloc[i]:.0%} propio", va="center", color="white", fontweight="bold", fontsize=9)
     if comp.filas_mkt.iloc[i] > 0.05:
         ax.text(0.98, i, f"{comp.filas_mkt.iloc[i]:.0%} marketplace", va="center", ha="right", fontsize=9)
-ax.set(title="Composición de filas (8 capturas)", xlabel=None)
+ax.set(title=f"Composición de filas ({len(FECHAS)} capturas)", xlabel=None)
 fig.suptitle("Fig. 1 — Cobertura del tracker: canal propio estable; Plaza Vea dominado por marketplace", fontweight="bold", x=0.01, ha="left")
 guardar_fig(fig, "fig01_cobertura")
 
@@ -286,7 +291,7 @@ for k in [2, 3, 4]:
 dup = sql(f"WITH base AS ({BASE_MP}) SELECT count(*) AS n FROM base WHERE n_skus > 1")["n"].iloc[0]
 dup_ult = sql(f"WITH base AS ({BASE_MP}) SELECT count(*) AS n FROM base WHERE n_skus > 1 AND dt = $ult", ult=ULT)["n"].iloc[0]
 cifra("dup_sku_por_trade_item_total", int(dup)); cifra("dup_sku_por_trade_item_ult", int(dup_ult))
-print(f"Combinaciones (día, trade item, tienda) con >1 SKU propio: {dup:,} en 8 capturas ({dup_ult} el {ULT}); se usa el mínimo.")
+print(f"Combinaciones (día, trade item, tienda) con >1 SKU propio: {dup:,} en {len(FECHAS)} capturas ({dup_ult} el {ULT}); se usa el mínimo.")
 mp_piv
 
 # %% [markdown]
@@ -369,8 +374,8 @@ if cola is not None:
 #
 # Se construye el panel de precios por **unidad canónica** (`trade_item_id × retailer`):
 # precio diario = mínimo de `selling_price` entre los SKUs propios de esa tienda ese día;
-# precio del estudio = mediana sobre los días observados (exigiendo ≥ 4 de 8 capturas;
-# se verifica sensibilidad con `2026-11-25` y con la mediana entre SKUs).
+# precio del estudio = mediana sobre los días observados (exigiendo ≥ 4 capturas;
+# se verifica sensibilidad con la última captura y con la mediana entre SKUs).
 
 # %%
 DIARIO_TI = sql(f"""
@@ -405,7 +410,7 @@ kendall_w = stat_friedman / (len(W_B4) * (len(CADENAS) - 1))
 cifra("friedman_chi2", stat_friedman, 2)
 cifra("friedman_p", p_friedman, 6)
 cifra("kendall_w", kendall_w, 4)
-print(f"Canasta B4: n={len(W_B4)} (25-nov: {len(W_B4_25)}) | Friedman χ²(3)={stat_friedman:.2f}, p={p_friedman:.2e}, W={kendall_w:.4f}")
+print(f"Canasta B4: n={len(W_B4)} ({ULT}: {len(W_B4_25)}) | Friedman χ²(3)={stat_friedman:.2f}, p={p_friedman:.2e}, W={kendall_w:.4f}")
 pd.DataFrame({"costo_total_S": costo_b4.round(2), "indice_plazavea_100": idx_b4})
 
 # %%
@@ -716,7 +721,9 @@ piv_dep = piv_dep.sort_values("plazavea", ascending=True)
 sns.heatmap(piv_dep, annot=True, fmt=".0f", cmap="YlOrRd", vmin=0, vmax=80, linewidths=0.6, ax=axes[1],
             xticklabels=[ETQ[r] for r in CADENAS], cbar_kws={"label": "% SKUs con descuento"})
 axes[1].set(title="Incidencia de descuento (%) por departamento homologado", xlabel=None, ylabel=None)
-fig.suptitle("Fig. 3 — En B4 (25 nov), Plaza Vea lidera en el 70 % de productos; Tottus alcanza 61 % con tarjeta", fontweight="bold", x=0.01, ha="left")
+lid_pv_v = lid_df.query("reg_key == 'venta' and retailer == 'plazavea'")["pct_mas_barato"].iloc[0]
+lid_tot_e = lid_df.query("reg_key == 'efectivo' and retailer == 'tottus'")["pct_mas_barato"].iloc[0]
+fig.suptitle(f"Fig. 3 — En B4 ({ULT}), Plaza Vea lidera en el {lid_pv_v:.0f} % de productos; Tottus alcanza {lid_tot_e:.0f} % con tarjeta", fontweight="bold", x=0.01, ha="left")
 guardar_fig(fig, "fig03_descuentos_y_tarjetas")
 lid_df.pivot(index="regimen", columns="cadena", values="costo_canasta").round(2)
 
@@ -877,7 +884,7 @@ fig.suptitle("Fig. 4 — Marca propia ahorra 16.2 % frente al líder nacional; l
 guardar_fig(fig, "fig04_marca_propia_y_equivalentes")
 
 # %% [markdown]
-# ## §5. Dinámica temporal (15–25 de noviembre, 8 capturas)
+# ## §5. Dinámica temporal (15–27 de noviembre, capturas balanceadas)
 #
 # Entre capturas consecutivas hay huecos de 1, 2 y 3 días (`18→21` nov: 3 días; `22→24` nov: 2 días).
 # Para comparar tasas de cambio sin sesgo por longitud del intervalo, ajustamos un GLM binomial con
@@ -891,7 +898,7 @@ ts = sql("""
 """)
 ts["dt"] = pd.to_datetime(ts["dt"])
 
-# Panel balanceado (SKUs presentes en las 8 capturas)
+# Panel balanceado (SKUs presentes en todas las capturas)
 n_dias_sku = ts.groupby(["retailer", "sku_id"])["dt"].nunique()
 bal_idx = n_dias_sku[n_dias_sku == len(FECHAS)].index
 ts_bal = ts.set_index(["retailer", "sku_id"]).loc[bal_idx].reset_index().sort_values(["retailer", "sku_id", "dt"])
@@ -990,28 +997,200 @@ ax.set(title="Tasa diaria de cambio de precio (hazard GLM cloglog)", ylabel="% S
 for c in ax.containers:
     ax.bar_label(c, fmt="%.1f%%", fontsize=8, padding=2)
 ax.legend()
-fig.suptitle("Fig. 5 — Tottus rota más precios (6.3 %/día), pero Plaza Vea lidera la caída neta (-2.0 %)", fontweight="bold", x=0.01, ha="left")
+tot_haz = din_df.set_index("retailer").loc["tottus", "hazard_sell_dia"]
+pv_jev = din_df.set_index("retailer").loc["plazavea", "jevons_acum_pct"]
+fig.suptitle(f"Fig. 5 — Tottus rota más precios ({tot_haz:.1f} %/día), Plaza Vea lidera la caída neta ({pv_jev:+.2f} %)", fontweight="bold", x=0.01, ha="left")
 guardar_fig(fig, "fig05_dinamica_temporal")
 din_df.round(3)
 
 # %% [markdown]
-# ## §6. Visualizaciones interactivas (Plotly) y exportación de cifras
+# ## §6. Nuevas capas post-v0.1.8: Canasta INEI, multicombo y corte Black Friday
 #
-# Cuatro gráficos interactivos (exportados en HTML interactivo y PNG estático para el reporte):
+# 1. **Canasta Básica Ponderada INEI (`scripts/analisis/canasta_ponderada.py`):** costo mensual ponderado (S/) entre marcas líderes y marcas propias por cadena en `equivalentes` el último día (`2026-11-27`).
+# 2. **Promociones multicombo (`scripts/matching/promociones.py`):** incidencia en canal propio y reducción porcentual efectiva en `2x1`, `3x2`, `2do al X%` (incl. `Tag-p2con40`) y combos de precio fijo (incl. `Tag-p2x23.90`).
+# 3. **Corte Black Friday (`campana_bf_resumen` + `auditoria_ofertas_30d`):** comparación Pre-Black Friday (`15–26 nov`) vs. Black Friday (`27 nov`) en incidencia/profundidad de descuentos, índice Jevons y detección de saltos de `list_price > 15 %` en 7 días. *(Nota: la regla de mediana 30d exige `n_obs_30d >= 10` capturas previas; con 10 fechas totales, el máximo observado es `n_obs_30d = 9`, por lo que esa regla aún requiere más días de historia).*
+
+# %%
+# 6.1 Canasta Básica Ponderada INEI (2026-11-27)
+inei_df = pd.DataFrame(comparar_canasta_lider_vs_propia(con, dt=ULT)).set_index("retailer").reindex(CADENAS)
+for r in CADENAS:
+    cifra(f"inei_tipos_{r}", int(inei_df.loc[r, "n_tipos_comparados"]))
+    cifra(f"inei_lider_{r}", float(inei_df.loc[r, "costo_lider"]), 2)
+    cifra(f"inei_propia_{r}", float(inei_df.loc[r, "costo_propia"]), 2)
+    cifra(f"inei_ahorro_{r}", float(inei_df.loc[r, "ahorro_pct"]), 2)
+display(inei_df)
+
+# %%
+# 6.2 Promociones multicombo en canal propio (2026-11-27)
+promo_raw = sql("""
+    SELECT retailer, sku_id, selling_price, promociones
+    FROM precios
+    WHERE dt = $ult
+      AND NOT coalesce(es_marketplace, false)
+      AND selling_price > 0
+""", ult=ULT)
+
+mc_rows = []
+for row in promo_raw.itertuples(index=False):
+    promos = row.promociones
+    if promos is None or len(promos) == 0:
+        continue
+    best = None
+    for p_txt in promos:
+        parsed = parse_promocion_texto(str(p_txt), float(row.selling_price))
+        if parsed is not None and (best is None or parsed.precio_unitario_efectivo < best.precio_unitario_efectivo):
+            best = parsed
+    if best is not None:
+        ahorro_eff = (1.0 - best.precio_unitario_efectivo / float(row.selling_price)) * 100.0
+        fam = "2do_al_X" if best.tipo_promo.startswith("2do_al_") else best.tipo_promo
+        mc_rows.append({
+            "retailer": row.retailer,
+            "sku_id": row.sku_id,
+            "tipo_promo": best.tipo_promo,
+            "familia": fam,
+            "unidades": best.unidades,
+            "ahorro_eff_pct": ahorro_eff,
+        })
+
+mc_df = pd.DataFrame(mc_rows)
+tot_skus_ult = promo_raw.groupby("retailer")["sku_id"].nunique().reindex(CADENAS)
+mc_res = mc_df.groupby("retailer").agg(
+    skus_mc=("sku_id", "nunique"),
+    ahorro_eff_med=("ahorro_eff_pct", "median"),
+    ahorro_eff_p25=("ahorro_eff_pct", lambda s: np.percentile(s, 25)),
+    ahorro_eff_p75=("ahorro_eff_pct", lambda s: np.percentile(s, 75)),
+).reindex(CADENAS).fillna(0.0)
+mc_res["skus_propio"] = tot_skus_ult
+mc_res["pct_mc"] = mc_res["skus_mc"] / mc_res["skus_propio"] * 100.0
+
+cifra("promo_mc_total_skus", int(mc_res["skus_mc"].sum()))
+for r in CADENAS:
+    cifra(f"promo_mc_skus_{r}", int(mc_res.loc[r, "skus_mc"]))
+    cifra(f"promo_mc_pct_{r}", float(mc_res.loc[r, "pct_mc"]), 2)
+    cifra(f"promo_mc_ahorro_med_{r}", float(mc_res.loc[r, "ahorro_eff_med"]), 2)
+
+mc_fam = mc_df.groupby("familia", as_index=False).agg(
+    skus=("sku_id", "count"),
+    ahorro_med=("ahorro_eff_pct", "median"),
+).sort_values("skus", ascending=False)
+for _, frow in mc_fam.iterrows():
+    slug = str(frow.familia).lower()
+    cifra(f"promo_fam_skus_{slug}", int(frow.skus))
+    cifra(f"promo_fam_ahorro_{slug}", float(frow.ahorro_med), 2)
+display(mc_res.round(2))
+display(mc_fam.round(2))
+
+# %%
+# 6.3 Corte Black Friday (`PRE_BF` 15-26 nov vs `BLACK_FRIDAY` 27 nov) y auditoría 30d/7d
+bf_df = sql("""
+    SELECT retailer, fase_campana, n_obs, n_skus, pct_con_descuento, variacion_jevons_pct
+    FROM campana_bf_resumen
+    WHERE fase_campana IN ('PRE_BF', 'BLACK_FRIDAY')
+    ORDER BY retailer, fase_campana
+""")
+bf_prof = sql("""
+    SELECT retailer,
+           CASE WHEN dt <= DATE '2026-11-26' THEN 'PRE_BF' ELSE 'BLACK_FRIDAY' END AS fase_campana,
+           ROUND(median((list_price - selling_price) / list_price * 100.0), 2) AS desc_med_pct
+    FROM precios
+    WHERE NOT coalesce(es_marketplace, false)
+      AND selling_price > 0
+      AND list_price > selling_price + 0.005
+    GROUP BY ALL
+""")
+bf_df = bf_df.merge(bf_prof, on=["retailer", "fase_campana"], how="left")
+for row in bf_df.itertuples(index=False):
+    pref = "bf_pre" if row.fase_campana == "PRE_BF" else "bf_day"
+    cifra(f"{pref}_desc_pct_{row.retailer}", float(row.pct_con_descuento), 2)
+    cifra(f"{pref}_jevons_{row.retailer}", float(row.variacion_jevons_pct), 2)
+    cifra(f"{pref}_prof_med_{row.retailer}", float(row.desc_med_pct), 2)
+
+aud_meta = sql("""
+    SELECT count(*) AS filas,
+           max(n_obs_30d) AS max_obs_30d,
+           count(*) FILTER (WHERE n_obs_30d >= 10) AS filas_regla_30d,
+           count(*) FILTER (WHERE es_descuento_ficticio) AS total_saltos_7d,
+           count(*) FILTER (WHERE dt = $ult AND es_descuento_ficticio) AS bf_saltos_7d
+    FROM auditoria_ofertas_30d
+""", ult=ULT).iloc[0]
+cifra("aud_max_obs_30d", int(aud_meta.max_obs_30d))
+cifra("aud_filas_regla_30d", int(aud_meta.filas_regla_30d))
+cifra("aud_saltos_7d_total", int(aud_meta.total_saltos_7d))
+cifra("aud_saltos_7d_bf", int(aud_meta.bf_saltos_7d))
+
+aud_ret = sql("""
+    SELECT retailer,
+           count(*) FILTER (WHERE es_descuento_ficticio) AS saltos_7d_total,
+           count(*) FILTER (WHERE dt = $ult AND es_descuento_ficticio) AS saltos_7d_bf,
+           ROUND(median(list_price_inflado_pct) FILTER (WHERE es_descuento_ficticio), 1) AS inflado_med_pct
+    FROM auditoria_ofertas_30d
+    GROUP BY retailer
+""", ult=ULT).set_index("retailer").reindex(CADENAS)
+for r in CADENAS:
+    cifra(f"aud_saltos_7d_{r}", int(aud_ret.loc[r, "saltos_7d_total"]))
+    cifra(f"aud_saltos_7d_bf_{r}", int(aud_ret.loc[r, "saltos_7d_bf"]))
+
+display(bf_df)
+display(aud_ret)
+
+# %%
+# Fig. 6 — Canasta INEI, promociones multicombo y corte Black Friday (27 nov)
+fig, axes = plt.subplots(1, 3, figsize=(15.5, 4.8), layout="constrained")
+
+ax = axes[0]
+x = np.arange(len(CADENAS)); w = 0.36
+ax.bar(x - w / 2, inei_df.costo_lider, w, color="0.65", label="Marca líder")
+ax.bar(x + w / 2, inei_df.costo_propia, w, color=[COLOR[r] for r in CADENAS], label="Marca propia")
+ax.set_xticks(x, [ETQ[r] for r in CADENAS])
+ax.set(title=f"Canasta INEI S/ mes ({ULT})", ylabel="Costo mensual ponderado (S/)", ylim=(0, inei_df.costo_lider.max() * 1.18))
+for i, r in enumerate(CADENAS):
+    ax.text(i + w / 2, inei_df.loc[r, "costo_propia"] + 15, f"-{inei_df.loc[r, 'ahorro_pct']:.1f}%",
+            ha="center", va="bottom", fontsize=8.5, fontweight="bold", color=COLOR[r])
+ax.legend(loc="upper left", fontsize=8.5)
+
+ax = axes[1]
+bars = ax.barh(np.arange(len(CADENAS)), mc_res.pct_mc, color=[COLOR[r] for r in CADENAS])
+ax.set_yticks(np.arange(len(CADENAS)), [ETQ[r] for r in CADENAS]); ax.invert_yaxis()
+ax.set(title=f"Multicombo en catálogo ({ULT})", xlabel="% SKUs propios con multicombo", xlim=(0, max(mc_res.pct_mc.max() * 1.45, 5.0)))
+for i, r in enumerate(CADENAS):
+    ax.text(mc_res.loc[r, "pct_mc"] + 0.08, i,
+            f"{mc_res.loc[r, 'pct_mc']:.2f}% ({int(mc_res.loc[r, 'skus_mc'])} SKUs · -{mc_res.loc[r, 'ahorro_eff_med']:.1f}% eff.)",
+            va="center", fontsize=8)
+
+ax = axes[2]
+bf_piv = bf_df.pivot(index="retailer", columns="fase_campana", values="pct_con_descuento").reindex(CADENAS)
+ax.bar(x - w / 2, bf_piv["PRE_BF"], w, color="0.72", label="Pre-BF (15–26 nov)")
+ax.bar(x + w / 2, bf_piv["BLACK_FRIDAY"], w, color=[COLOR[r] for r in CADENAS], label="Black Friday (27 nov)")
+ax.set_xticks(x, [ETQ[r] for r in CADENAS])
+ax.set(title="Incidencia de descuento: Pre-BF vs. 27 nov", ylabel="% filas con descuento abierto", ylim=(0, 62))
+for i, r in enumerate(CADENAS):
+    jv = bf_df[(bf_df.retailer == r) & (bf_df.fase_campana == "BLACK_FRIDAY")]["variacion_jevons_pct"].iloc[0]
+    ax.text(i + w / 2, bf_piv.loc[r, "BLACK_FRIDAY"] + 1.2, f"{bf_piv.loc[r, 'BLACK_FRIDAY']:.1f}%\n({jv:+.2f}% Jev.)",
+            ha="center", va="bottom", fontsize=7.8, fontweight="bold", color=COLOR[r])
+ax.legend(loc="upper right", fontsize=8.5)
+
+fig.suptitle("Fig. 6 — Canasta INEI, promociones multicombo y choque Black Friday (27 nov 2026)", fontweight="bold", x=0.01, ha="left")
+guardar_fig(fig, "fig06_black_friday_inei_multicombo")
+
+# %% [markdown]
+# ## §7. Visualizaciones interactivas (Plotly) y exportación de cifras
+#
+# Cinco gráficos interactivos (exportados en HTML interactivo y PNG estático para el reporte):
 # 1. **Treemap** de estructura de catálogo propio por cadena y departamento homologado.
 # 2. **Scatter interactivo** de la canasta común de 4 tiendas (`mismo_producto`): precio mínimo vs. brecha (%) con hover enriquecido.
 # 3. **Dumbbell / dispersión interactiva** de grupos equivalentes sin marca (brecha % frente al más barato por macro-categoría).
 # 4. **Mapa de volatilidad vs. frecuencia de descuento** por departamento homologado y cadena.
+# 5. **Corte Black Friday** por cadena (`Pre-BF` 15–26 nov vs. `Black Friday` 27 nov).
 
 # %%
-# Plotly 1: Treemap de catálogo propio (25-nov)
+# Plotly 1: Treemap de catálogo propio (última captura)
 tm_df = p_ult.groupby(["retailer", "depto_hom"], as_index=False).agg(skus=("sku_id", "count"), med_precio=("selling_price", "median"))
 tm_df["cadena"] = tm_df.retailer.map(ETQ)
 fig_p1 = px.treemap(
-    tm_df, path=[px.Constant("Canal propio (25 nov 2026)"), "cadena", "depto_hom"],
+    tm_df, path=[px.Constant(f"Canal propio ({ULT})"), "cadena", "depto_hom"],
     values="skus", color="cadena", color_discrete_map=COLOR_ETQ,
     hover_data={"med_precio": ":.2f", "skus": ":,"},
-    title="Estructura del catálogo propio por cadena y departamento homologado (25 nov 2026)",
+    title=f"Estructura del catálogo propio por cadena y departamento homologado ({ULT})",
 )
 fig_p1.update_traces(textinfo="label+value+percent parent")
 guardar_plotly(fig_p1, "plotly01_treemap_catalogo")
@@ -1048,7 +1227,7 @@ fig_p3 = px.strip(
     eq_pl, x="brecha", y="category_id", color="cadena", color_discrete_map=COLOR_ETQ,
     hover_name="group_description", hover_data={"min_u": ":.2f", "marca": True, "brecha": ":.1f"},
     labels={"brecha": "Brecha vs. opción más barata del grupo (%)", "category_id": "Macro-categoría", "cadena": "Cadena"},
-    title="Brecha frente a la opción más barata por macro-categoría (equivalentes sin marca, 25 nov 2026)",
+    title=f"Brecha frente a la opción más barata por macro-categoría (equivalentes sin marca, {ULT})",
 )
 fig_p3.update_xaxes(range=[-2, 160])
 guardar_plotly(fig_p3, "plotly03_equivalentes_brecha")
@@ -1076,10 +1255,25 @@ fig_p4 = px.scatter(
     p4_df, x="pct_desc", y="tasa_dia_pct", size="n", color="cadena", color_discrete_map=COLOR_ETQ,
     hover_name="depto_hom", hover_data={"n": ":,", "pct_desc": ":.1f", "tasa_dia_pct": ":.2f"},
     render_mode="svg",
-    labels={"pct_desc": "% SKUs con descuento (25 nov)", "tasa_dia_pct": "Tasa diaria de cambio de precio (%)", "cadena": "Cadena"},
+    labels={"pct_desc": f"% SKUs con descuento ({ULT})", "tasa_dia_pct": "Tasa diaria de cambio de precio (%)", "cadena": "Cadena"},
     title="Dinamismo vs. intensidad promocional por departamento homologado",
 )
 guardar_plotly(fig_p4, "plotly04_volatilidad_vs_descuento")
+
+# %%
+# Plotly 5: Corte Black Friday (Pre-BF vs 27 nov) en descuento abierto vs variación Jevons
+p5_df = bf_df.copy()
+p5_df["cadena"] = p5_df.retailer.map(ETQ)
+p5_df["fase"] = p5_df.fase_campana.map({"PRE_BF": "Pre-BF (15–26 nov)", "BLACK_FRIDAY": "Black Friday (27 nov)"})
+fig_p5 = px.scatter(
+    p5_df, x="pct_con_descuento", y="variacion_jevons_pct", color="cadena", symbol="fase",
+    size="n_skus", color_discrete_map=COLOR_ETQ, render_mode="svg",
+    hover_data={"desc_med_pct": ":.1f", "n_skus": ":,", "pct_con_descuento": ":.2f", "variacion_jevons_pct": ":.2f"},
+    labels={"pct_con_descuento": "% filas con descuento abierto", "variacion_jevons_pct": "Variación Jevons vs. mediana Pre-BF (%)", "cadena": "Cadena", "fase": "Fase"},
+    title="Choque Black Friday: incidencia de descuentos vs. deflación Jevons por cadena",
+)
+fig_p5.add_hline(y=0, line_dash="dash", line_color="gray")
+guardar_plotly(fig_p5, "plotly05_black_friday_campana")
 
 # %%
 # Exportar todas las cifras registradas para auditoría automática del reporte Markdown
