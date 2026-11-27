@@ -127,42 +127,47 @@ def detect_shrinkflation_from_duckdb(con: duckdb.DuckDBPyConnection) -> list[dic
     tables = {str(r[0]) for r in con.execute("SHOW TABLES").fetchall()}
     if "precios" not in tables or "fichas" not in tables:
         return []
+    precios_cols = {str(r[0]) for r in con.execute("DESCRIBE precios").fetchall()}
+    mkt_clause = "AND NOT COALESCE(p.es_marketplace, false)" if "es_marketplace" in precios_cols else ""
     has_productos = "productos" in tables
     prod_select = "pr.gtin, pr.raw_name" if has_productos else "NULL::VARCHAR AS gtin, NULL::VARCHAR AS raw_name"
     prod_join = "LEFT JOIN productos pr USING (retailer, sku_id)" if has_productos else ""
     rows = con.execute(
         f"""
         SELECT
-            p.dt,
             p.retailer,
             p.sku_id,
             f.contenido_total,
-            p.selling_price AS precio,
+            f.contenido_unidad_base,
             {prod_select},
-            f.contenido_unidad_base
+            min(p.dt) AS dt_min,
+            arg_min(p.selling_price, p.dt) AS precio_min_dt,
+            max(p.dt) AS dt_max,
+            arg_max(p.selling_price, p.dt) AS precio_max_dt
         FROM precios p
         JOIN fichas f USING (retailer, sku_id)
         {prod_join}
-        WHERE NOT COALESCE(p.es_marketplace, false)
-          AND NOT COALESCE(f.combo, false)
+        WHERE NOT COALESCE(f.combo, false)
           AND NOT COALESCE(f.al_peso, false)
           AND f.contenido_total IS NOT NULL
           AND f.contenido_total > 0
           AND p.selling_price IS NOT NULL
           AND p.selling_price > 0
+          {mkt_clause}
+        GROUP BY p.retailer, p.sku_id, f.contenido_total, f.contenido_unidad_base, gtin, raw_name
         """
     ).fetchall()
-    events = [
-        {
-            "dt": str(r[0]),
-            "retailer": r[1],
-            "sku_id": r[2],
-            "contenido_total": float(r[3]),
-            "precio": float(r[4]),
-            "gtin": r[5],
-            "raw_name": r[6],
-            "contenido_unidad_base": r[7],
+    events: list[dict[str, Any]] = []
+    for retailer, sku_id, cont, unit, gtin, raw_name, dt_min, p_min, dt_max, p_max in rows:
+        base = {
+            "retailer": retailer,
+            "sku_id": sku_id,
+            "contenido_total": float(cont),
+            "contenido_unidad_base": unit,
+            "gtin": gtin,
+            "raw_name": raw_name,
         }
-        for r in rows
-    ]
+        events.append({**base, "dt": str(dt_min), "precio": float(p_min)})
+        if str(dt_max) != str(dt_min):
+            events.append({**base, "dt": str(dt_max), "precio": float(p_max)})
     return detect_shrinkflation_events(events)

@@ -47,8 +47,10 @@ def verify_package(pkg_dir: Path) -> list[str]:
 
 def define_mismo_producto_view(con: duckdb.DuckDBPyConnection) -> None:
     """Define la vista Gold mismo_producto excluyendo marketplace y deduplicando por tienda."""
+    cols = {str(r[0]) for r in con.execute("DESCRIBE precios").fetchall()}
+    mkt_clause = "AND NOT COALESCE(p.es_marketplace, false)" if "es_marketplace" in cols else ""
     con.execute(
-        """
+        f"""
         CREATE OR REPLACE VIEW mismo_producto AS
         WITH per_retailer AS (
             SELECT
@@ -66,7 +68,7 @@ def define_mismo_producto_view(con: duckdb.DuckDBPyConnection) -> None:
             JOIN dim_trade_item ti ON ti.trade_item_id = b.trade_item_id
             WHERE p.selling_price IS NOT NULL
               AND p.selling_price > 0
-              AND NOT COALESCE(p.es_marketplace, false)
+              {mkt_clause}
             GROUP BY p.dt, b.trade_item_id, p.retailer
         )
         SELECT

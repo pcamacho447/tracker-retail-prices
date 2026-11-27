@@ -36,6 +36,8 @@ def classify_campaign_phase(dt: date | datetime | str) -> str:
 
 def define_campaign_views(con: duckdb.DuckDBPyConnection) -> None:
     """Crea la vista `campana_bf_resumen` sobre `precios` (canal propio) con Jevons vs `PRE_BF`."""
+    cols = {str(r[0]) for r in con.execute("DESCRIBE precios").fetchall()}
+    mkt_clause = "AND NOT COALESCE(es_marketplace, false)" if "es_marketplace" in cols else ""
     con.execute(
         f"""
         CREATE OR REPLACE VIEW campana_bf_resumen AS
@@ -58,9 +60,9 @@ def define_campaign_views(con: duckdb.DuckDBPyConnection) -> None:
                     ELSE 0.0
                 END AS tiene_descuento
             FROM precios
-            WHERE NOT COALESCE(es_marketplace, false)
-              AND selling_price IS NOT NULL
+            WHERE selling_price IS NOT NULL
               AND selling_price > 0
+              {mkt_clause}
         ),
         baseline AS (
             SELECT

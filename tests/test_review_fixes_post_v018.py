@@ -19,13 +19,19 @@ from scripts.analisis.canasta_ponderada import (
     calcular_costo_canasta_ponderada,
     comparar_canasta_lider_vs_propia,
 )
+from scripts.analisis.segmentacion_campana import define_campaign_views
 from scripts.analisis.shrinkflation import (
     detect_shrinkflation_events,
     detect_shrinkflation_from_duckdb,
 )
 from scripts.daily_run import StepResult, evaluate_daily, summarize_day
-from scripts.historial import open_history
+from scripts.historial import define_mismo_producto_view, open_history
 from scripts.matching.auditar_conflictos import format_conflicts_report, summarize_conflicts
+from scripts.reporte_semanal import (
+    _collect_mock_data,
+    _render_canasta_svg,
+    generate_weekly_report,
+)
 
 
 def test_cli_scripts_run_directly_without_pythonpath(tmp_path: Path) -> None:
@@ -391,3 +397,178 @@ def test_auditar_conflictos_normalizes_brands() -> None:
     rep = format_conflicts_report(rows)
     assert "divergencia_marca=0" in rep
     assert not any(line.startswith("* ") for line in rep.splitlines())
+
+
+def test_weekly_report_kpis_untruncated_and_negative_savings_svg(tmp_path: Path) -> None:
+    """Post-review 1: KPIs de descuentos y shrinkflation sin truncar a 30 y SVG sin `--`."""
+    mock = _collect_mock_data()
+    assert mock["descuentos_total"] == 1
+    assert mock["shrinkflation_total"] == 1
+
+    svg_neg = _render_canasta_svg(
+        [{"retailer": "wong", "costo_lider": 100.0, "costo_propia": 105.0, "ahorro_pct": -5.0}]
+    )
+    assert "(+5.0%)" in svg_neg
+    assert "--5.0%" not in svg_neg
+
+    db_path = tmp_path / "weekly_full.duckdb"
+    con = duckdb.connect(str(db_path))
+    con.execute(
+        """
+        CREATE TABLE precios (
+            dt DATE, retailer VARCHAR, sku_id VARCHAR, selling_price DOUBLE, es_marketplace BOOLEAN
+        );
+        CREATE TABLE fichas (
+            retailer VARCHAR, sku_id VARCHAR, combo BOOLEAN, al_peso BOOLEAN,
+            contenido_total DOUBLE, contenido_unidad_base VARCHAR
+        );
+        CREATE TABLE productos (
+            retailer VARCHAR, sku_id VARCHAR, gtin VARCHAR, raw_name VARCHAR
+        );
+        CREATE TABLE auditoria_ofertas_30d (
+            dt DATE, retailer VARCHAR, sku_id VARCHAR, list_price DOUBLE, selling_price DOUBLE,
+            list_price_inflado_pct DOUBLE, selling_vs_mediana_30d_pct DOUBLE, es_descuento_ficticio BOOLEAN
+        );
+        CREATE TABLE equivalentes (
+            dt DATE, retailer VARCHAR, group_code VARCHAR, marca_norm VARCHAR, precio_por_unidad_base DOUBLE
+        );
+        """
+    )
+
+    for i in range(35):
+        con.execute(
+            "INSERT INTO auditoria_ofertas_30d VALUES ('2026-11-26', 'metro', ?, 20.0, 15.0, 33.3, 5.0, true)",
+            [f"desc_{i}"],
+        )
+        old_sku = f"old_{i}"
+        new_sku = f"new_{i}"
+        gtin = f"7759000{i:03d}"
+        con.execute(
+            "INSERT INTO productos VALUES ('plazavea', ?, ?, ?), ('plazavea', ?, ?, ?)",
+            [old_sku, gtin, f"Prod {i} 1000g", new_sku, gtin, f"Prod {i} 900g"],
+        )
+        con.execute(
+            "INSERT INTO fichas VALUES ('plazavea', ?, false, false, 1000.0, 'g'), ('plazavea', ?, false, false, 900.0, 'g')",
+            [old_sku, new_sku],
+        )
+        con.execute(
+            "INSERT INTO precios VALUES ('2026-11-20', 'plazavea', ?, 10.0, false), ('2026-11-26', 'plazavea', ?, 10.0, false)",
+            [old_sku, new_sku],
+        )
+
+    # Canasta con marca propia más cara que líder -> ahorro negativo (-5.0%)
+    con.execute(
+        """
+        INSERT INTO equivalentes VALUES
+            ('2026-11-26', 'plazavea', 'arroz:extra:750_1050g', 'costeno', 4.00),
+            ('2026-11-26', 'plazavea', 'arroz:extra:750_1050g', 'bells', 4.20);
+        """
+    )
+    con.close()
+
+    out_html = tmp_path / "weekly_35.html"
+    generate_weekly_report(output_path=out_html, days=7, db_path=db_path, mock_data=False)
+    html = out_html.read_text(encoding="utf-8")
+    assert '<div class="kpi-label">Descuentos Ficticios detectados</div><div class="kpi-val">35</div>' in html
+    assert '<div class="kpi-label">Alertas de Shrinkflation</div><div class="kpi-val">35</div>' in html
+    assert "(+5.0%)" in html
+    assert "--5.0%" not in html
+
+
+def test_shrinkflation_duckdb_preaggregates_and_handles_missing_es_marketplace(monkeypatch) -> None:
+    """Post-review 2: `detect_shrinkflation_from_duckdb` pre-agrega en DuckDB y tolera `precios` sin `es_marketplace`."""
+    con = duckdb.connect(":memory:")
+    con.execute(
+        """
+        CREATE TABLE precios (
+            dt DATE, retailer VARCHAR, sku_id VARCHAR, selling_price DOUBLE
+        );
+        CREATE TABLE fichas (
+            retailer VARCHAR, sku_id VARCHAR, combo BOOLEAN, al_peso BOOLEAN,
+            contenido_total DOUBLE, contenido_unidad_base VARCHAR
+        );
+        CREATE TABLE productos (
+            retailer VARCHAR, sku_id VARCHAR, gtin VARCHAR, raw_name VARCHAR
+        );
+        INSERT INTO productos VALUES
+            ('tottus', 'old_sku', '7751234', 'Producto Old 1000g'),
+            ('tottus', 'new_sku', '7751234', 'Producto New 900g'),
+            ('tottus', 'single_sku', '7759999', 'Producto Único 500g');
+        INSERT INTO fichas VALUES
+            ('tottus', 'old_sku', false, false, 1000.0, 'g'),
+            ('tottus', 'new_sku', false, false, 900.0, 'g'),
+            ('tottus', 'single_sku', false, false, 500.0, 'g');
+        """
+    )
+    # 10 días para old_sku, 10 días para new_sku, 1 día para single_sku
+    for d in range(1, 11):
+        con.execute("INSERT INTO precios VALUES (?, 'tottus', 'old_sku', 10.0)", [f"2026-11-{d:02d}"])
+    for d in range(11, 21):
+        con.execute("INSERT INTO precios VALUES (?, 'tottus', 'new_sku', 10.0)", [f"2026-11-{d:02d}"])
+    con.execute("INSERT INTO precios VALUES ('2026-11-15', 'tottus', 'single_sku', 5.0)")
+
+    import scripts.analisis.shrinkflation as shrink_mod
+
+    captured_events: list[dict] = []
+    orig_detect = shrink_mod.detect_shrinkflation_events
+
+    def spy_detect(events, **kwargs):
+        captured_events.extend(events)
+        return orig_detect(events, **kwargs)
+
+    monkeypatch.setattr(shrink_mod, "detect_shrinkflation_events", spy_detect)
+
+    alerts = detect_shrinkflation_from_duckdb(con)
+    con.close()
+
+    # 2 eventos para old_sku + 2 eventos para new_sku + 1 evento para single_sku = 5 (no 21)
+    assert len(captured_events) == 5
+    assert len(alerts) == 1
+    assert alerts[0]["dt_anterior"] == "2026-11-10"
+    assert alerts[0]["dt_actual"] == "2026-11-11"
+    assert alerts[0]["delta_contenido_pct"] == -10.0
+
+
+def test_campaign_and_mismo_producto_views_without_es_marketplace() -> None:
+    """Post-review 3: `define_campaign_views` y `define_mismo_producto_view` toleran `precios` sin `es_marketplace`."""
+    con = duckdb.connect(":memory:")
+    con.execute(
+        """
+        CREATE TABLE precios (
+            dt DATE, retailer VARCHAR, sku_id VARCHAR, list_price DOUBLE, selling_price DOUBLE
+        );
+        CREATE TABLE bridge_sku_trade_item (
+            retailer VARCHAR, sku_id VARCHAR, trade_item_id VARCHAR, match_method VARCHAR
+        );
+        CREATE TABLE dim_trade_item (
+            trade_item_id VARCHAR, brand VARCHAR, commercial_description VARCHAR, estado VARCHAR
+        );
+        INSERT INTO dim_trade_item VALUES ('ti_1', 'GLORIA', 'Leche 400g', 'VERIFICADO');
+        INSERT INTO bridge_sku_trade_item VALUES
+            ('plazavea', 'pv1', 'ti_1', 'N1'),
+            ('metro', 'm1', 'ti_1', 'N1');
+        INSERT INTO precios VALUES
+            ('2026-11-20', 'plazavea', 'pv1', 5.0, 5.0),
+            ('2026-11-28', 'plazavea', 'pv1', 5.0, 4.0),
+            ('2026-11-28', 'metro', 'm1', 5.0, 4.5);
+        """
+    )
+    define_campaign_views(con)
+    define_mismo_producto_view(con)
+
+    camp_rows = con.execute("SELECT COUNT(*) FROM campana_bf_resumen").fetchone()[0]
+    mp_rows = con.execute("SELECT n_tiendas FROM mismo_producto WHERE trade_item_id = 'ti_1'").fetchone()
+    con.close()
+
+    assert camp_rows >= 2
+    assert mp_rows == (2,)
+
+
+def test_systemd_weekly_service_and_makefile_use_project_venv() -> None:
+    """Post-review 4: `retail-intel-weekly.service` y `Makefile` usan el `.venv` del proyecto."""
+    service_text = (ROOT_DIR / "ops" / "systemd" / "retail-intel-weekly.service").read_text(encoding="utf-8")
+    assert "ExecStart=%h/projects/tracker_retail_prices/.venv/bin/python scripts/reporte_semanal.py" in service_text
+    assert "retail-analisis" not in service_text
+
+    makefile_text = (ROOT_DIR / "Makefile").read_text(encoding="utf-8")
+    assert "reporte-semanal:\n\t.venv/bin/python scripts/reporte_semanal.py" in makefile_text

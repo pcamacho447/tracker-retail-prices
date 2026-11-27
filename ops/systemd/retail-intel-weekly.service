@@ -5,6 +5,6 @@ After=network.target
 [Service]
 Type=oneshot
 WorkingDirectory=%h/projects/tracker_retail_prices
-ExecStart=%h/.local/share/venvs/retail-analisis/bin/python scripts/reporte_semanal.py
+ExecStart=%h/projects/tracker_retail_prices/.venv/bin/python scripts/reporte_semanal.py
 StandardOutput=journal
 StandardError=journal

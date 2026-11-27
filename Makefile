@@ -121,7 +121,7 @@ analisis:
 	$(VENV_ANALISIS)/bin/python analisis/auditar_cifras.py
 
 reporte-semanal:
-	$(VENV_ANALISIS)/bin/python scripts/reporte_semanal.py
+	.venv/bin/python scripts/reporte_semanal.py
 
 
 

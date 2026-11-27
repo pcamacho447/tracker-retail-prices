@@ -45,7 +45,9 @@ def _render_canasta_svg(canasta_rows: list[dict[str, Any]]) -> str:
         parts.append(f'<rect x="110" y="{y}" width="{w_lid:.1f}" height="{bar_h}" rx="4" fill="#64748b" />')
         parts.append(f'<text x="{118 + w_lid:.1f}" y="{y + 16}" font-size="12">Líder S/ {c_lid:.2f}</text>')
         parts.append(f'<rect x="110" y="{y + bar_h + 4}" width="{w_mp:.1f}" height="{bar_h}" rx="4" fill="#0f766e" />')
-        parts.append(f'<text x="{118 + w_mp:.1f}" y="{y + bar_h + 20}" font-size="12">Propia S/ {c_mp:.2f} (-{float(r["ahorro_pct"]):.1f}%)</text>')
+        ahorro = float(r["ahorro_pct"])
+        ahorro_str = f"-{ahorro:.1f}%" if ahorro >= 0 else f"+{abs(ahorro):.1f}%"
+        parts.append(f'<text x="{118 + w_mp:.1f}" y="{y + bar_h + 20}" font-size="12">Propia S/ {c_mp:.2f} ({ahorro_str})</text>')
         y += bar_h * 2 + gap
     parts.append("</svg>")
     return "\n".join(parts)
@@ -71,6 +73,8 @@ def _collect_mock_data() -> dict[str, Any]:
             {"retailer": "plazavea", "sku_id": "demo_arroz", "raw_name": "Arroz Demo", "contenido_anterior": 1000.0, "contenido_actual": 900.0, "delta_contenido_pct": -10.0, "alza_precio_unitario_pct": 11.1},
         ],
         "mismo_producto_total": 8385,
+        "descuentos_total": 1,
+        "shrinkflation_total": 1,
     }
 
 
@@ -112,7 +116,15 @@ def _collect_duckdb_data(db_path: Path, days: int) -> dict[str, Any]:
                 )
 
         desc_rows = []
+        desc_total = 0
         if "auditoria_ofertas_30d" in tables:
+            desc_total = int(
+                con.execute(
+                    "SELECT COUNT(*) FROM auditoria_ofertas_30d WHERE es_descuento_ficticio AND dt >= ?",
+                    [cutoff],
+                ).fetchone()[0]
+                or 0
+            )
             for r in con.execute(
                 """
                 SELECT dt, retailer, sku_id, list_price, selling_price, list_price_inflado_pct, selling_vs_mediana_30d_pct
@@ -135,7 +147,9 @@ def _collect_duckdb_data(db_path: Path, days: int) -> dict[str, Any]:
                     }
                 )
 
-        shrink = detect_shrinkflation_from_duckdb(con)[:30]
+        all_shrink = detect_shrinkflation_from_duckdb(con)
+        shrinkflation_total = len(all_shrink)
+        shrink = all_shrink[:30]
         return {
             "report_date": str(max_dt),
             "canasta": canasta,
@@ -143,6 +157,8 @@ def _collect_duckdb_data(db_path: Path, days: int) -> dict[str, Any]:
             "descuentos": desc_rows,
             "shrinkflation": shrink,
             "mismo_producto_total": mp_total,
+            "descuentos_total": desc_total,
+            "shrinkflation_total": shrinkflation_total,
         }
     finally:
         con.close()
@@ -205,8 +221,8 @@ def generate_weekly_report(
         days=int(days),
         kpi_mismo_producto=f"{int(data['mismo_producto_total']):,}",
         kpi_ahorro_mp=avg_ahorro,
-        kpi_descuentos_ficticios=str(len(data["descuentos"])),
-        kpi_shrinkflation=str(len(data["shrinkflation"])),
+        kpi_descuentos_ficticios=str(data.get("descuentos_total", len(data["descuentos"]))),
+        kpi_shrinkflation=str(data.get("shrinkflation_total", len(data["shrinkflation"]))),
         svg_canasta=_render_canasta_svg(canasta),
         rows_canasta=rows_canasta,
         rows_mismo_producto=rows_mp,
