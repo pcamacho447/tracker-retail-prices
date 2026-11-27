@@ -15,9 +15,9 @@ _RE_FIXED_DECIMAL = re.compile(
     r"(?:tag-p)?(\d+)\s*[xX]\s*(\d+\.\d+)\b",
     re.IGNORECASE,
 )
-# 2. Segundo al X%: "2do al 70% de descuento", "Tag-p2con40|..."
+# 2. Segundo al/a/con X%: "2do al 70% de descuento", "2do a 50%", "Tag-p2con40|..."
 _RE_SECOND_PCT = re.compile(
-    r"(?:(?:2do|segundo)\s*(?:al|con)\s*(\d+)%|tag-p2con(\d+))",
+    r"(?:(?:2do|segundo)\s*(?:a|al|con)\s*(\d+)%|tag-p2con(\d+))",
     re.IGNORECASE,
 )
 # 3. Lleva N paga M: "2x1", "3x2", "Tag-p3x2|..." (entero M < N, sin punto decimal)

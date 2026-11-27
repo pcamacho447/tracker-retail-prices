@@ -39,6 +39,13 @@ def test_parse_segundo_al_porcentaje() -> None:
     assert res_tag.precio_total == 16.00
     assert res_tag.precio_unitario_efectivo == 8.00
 
+    res_tottus_a = parse_promocion_texto("2do a 50% en seleccionados", selling_price=12.00)
+    assert res_tottus_a is not None
+    assert res_tottus_a.unidades == 2
+    assert res_tottus_a.precio_total == 18.00
+    assert res_tottus_a.precio_unitario_efectivo == 9.00
+    assert res_tottus_a.tipo_promo == "2do_al_50pct"
+
 
 def test_parse_nx_precio_fijo_y_tags_reales() -> None:
     res = parse_promocion_texto("Lleva 3 por S/ 12.00", selling_price=5.00)
