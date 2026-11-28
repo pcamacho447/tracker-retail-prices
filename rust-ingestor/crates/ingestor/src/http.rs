@@ -11,7 +11,7 @@ use reqwest::header::{HeaderMap, HeaderValue, ACCEPT, ACCEPT_LANGUAGE, RETRY_AFT
 pub const DEFAULT_USER_AGENT: &str = concat!(
     "retail-intel-pe/",
     env!("CARGO_PKG_VERSION"),
-    " (proyecto personal no comercial; +https://github.com/pcamacho447/retail-intel-pe)"
+    " (proyecto personal no comercial; +https://github.com/pcamacho447/tracker-retail-prices)"
 );
 
 pub const HTTP_5XX_MIN_BASE_BACKOFF_MS: u64 = 4_000;
@@ -663,7 +663,7 @@ mod tests {
             "expected prefix {prefix}, got {DEFAULT_USER_AGENT}"
         );
         assert!(
-            DEFAULT_USER_AGENT.contains("+https://github.com/pcamacho447/retail-intel-pe"),
+            DEFAULT_USER_AGENT.contains("+https://github.com/pcamacho447/tracker-retail-prices"),
             "expected repo url in user agent, got {DEFAULT_USER_AGENT}"
         );
         assert!(DEFAULT_USER_AGENT.is_ascii());

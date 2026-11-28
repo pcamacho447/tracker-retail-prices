@@ -41,7 +41,7 @@ Todos los controles HTTP están centralizados en `RateLimitedHttpClient` (`rust-
 | **Condiciones reintentables** | HTTP `429`, HTTP `5xx` (`500..=599`), errores de transporte y lectura | Espera y reintenta; respeta cabecera `Retry-After` si viene en 429 |
 | **Condiciones NO reintentables** | Otros códigos `4xx` (p. ej. `403`, `404`) | Abortan inmediatamente la petición sin reintento local |
 | **Cabeceras por defecto** | `Accept: application/json, text/html, application/xhtml+xml;q=0.9, */*;q=0.8`; `Accept-Language: es-PE,es;q=0.9,en;q=0.8` | Cabeceras estándar de contenido y localización |
-| **User-Agent identificado** | `retail-intel-pe/<versión> (proyecto personal no comercial; +https://github.com/pcamacho447/retail-intel-pe)` | Identifica el proyecto y su repositorio público de forma transparente |
+| **User-Agent identificado** | `retail-intel-pe/<versión> (proyecto personal no comercial; +https://github.com/pcamacho447/tracker-retail-prices)` | Identifica el proyecto y su repositorio público de forma transparente |
 
 ### Freno ante Bloqueos (2 consecutivas con 403/429)
 
@@ -81,7 +81,7 @@ En la corrida completa con alcance de supermercado y partición por tramos de pr
 
 1. **Identificación del `User-Agent`:**
    - **DECIDIDO (15-nov-2026):** Se implementó el User-Agent identificado del proyecto con enlace al repositorio público y sin correo electrónico:
-     `retail-intel-pe/<versión> (proyecto personal no comercial; +https://github.com/pcamacho447/retail-intel-pe)`.
+     `retail-intel-pe/<versión> (proyecto personal no comercial; +https://github.com/pcamacho447/tracker-retail-prices)`.
 
 2. **Revisión de Términos de Servicio (ToS) y `robots.txt` por retailer:**
    - `robots.txt` revisado en E1.7: ninguna de las rutas consultadas (`/api/catalog_system/...`, `/tottus-pe/category/...`) está prohibida por directivas de exclusión de robots (ver detalle en `docs/catalog-discovery.md`).

@@ -12,7 +12,7 @@
 1. **Inmutabilidad Bronze (append-only):** Las observaciones crudas extraídas desde las plataformas e-commerce se escriben en particiones `data/bronze/dt=YYYY-MM-DD/retailer=<name>/part-<run_id>.parquet` sin mutar corridas previas, aplicando deduplicación de `raw_payload` por SHA-256 (`seen_hashes.json`).
 2. **Separación `1:N` (`Product` vs. `SkuItem`):** Cada adaptador implementa `RetailerAdapter`, modela un `Product` padre con `Vec<SkuItem>` hijos y expande a nivel SKU (`BronzeSkuRow`) al materializar Parquet.
 3. **Trazabilidad y Contrato Fuerte:** Toda fila conserva `(retailer, market_id, store_id, sku_id, product_id, scraped_at, extraction_run_id, extractor_version, source_endpoint, http_status, payload_hash)`. El `extractor_version` embebe el commit Git exacto desde `build.rs` y se audita con el **Contrato Bronze v2**.
-4. **Política de Tráfico Cortés y Freno Automático:** Límite estricto `<= 2 req/s` por cadena (`governor`), backoff exponencial ante fallas transitorias (`500ms * 2^attempt`) con ventana extendida `4s / 8s / 16s` en `5xx` (evitando caché negativa de CDN) y freno inmediato ante HTTP `403`/`429` (`BlockedError`, exit code `20`).
+4. **Política de Tráfico Cortés y Freno Automático:** Límite estricto `<= 2 req/s` por cadena (`governor`), backoff exponencial ante fallas transitorias (`500ms * 2^attempt`) con ventana extendida `4s / 8s / 16s` en `5xx` (evitando caché negativa de CDN) y freno inmediato ante HTTP `403`/`429` (`BlockedError`, exit code `3`).
 5. **Separación Estricta de Capas y Almacenamiento:**
    - **Bronze (`E1`–`E1.6`):** Parquet crudo ZSTD-3 con retención local de 7 días.
    - **Tablas Bimestrales (`E1.7`):** `precios` y `productos` consolidados, con archivo local/Drive y limpieza verificada por `SHA256SUMS`.
@@ -32,7 +32,7 @@ flowchart TB
 
     subgraph E1["Bronze & Ingestor Rust (E1-E1.6)"]
         RUST["rust-ingestor v1.5.0<br/>governor <= 2 req/s, 5xx 4s/8s/16s, 403/429 freno"]
-        BRONZE["data/bronze/dt=...<br/>Parquet ZSTD-3 (29 cols) + seen_hashes"]
+        BRONZE["data/bronze/dt=...<br/>Parquet ZSTD-3 (40 cols) + seen_hashes"]
         GATE["Contrato Bronze v2<br/>inspect_bronze.py (G1-G6)"]
     end
 
@@ -85,10 +85,10 @@ Implementado en Rust (`edition = 2021`, `rust-version = 1.82`, `tokio`, `reqwest
 - **Resiliencia HTTP:**
   - `governor::RateLimiter` a máximo **2 req/s** por adaptador.
   - Reintentos con backoff exponencial (`500ms * 2^attempt`) para errores de red transitorios, y **backoff extendido `4s / 8s / 16s` en respuestas `5xx`** para evitar la caché negativa breve de CDN en VTEX.
-  - Freno inmediato en HTTP `403` o `429`, abortando la corrida con código de salida `20` para alertar bloqueo sin insistir sobre el sitio.
-- **Esquema `BronzeSkuRow` (29 columnas):** conserva los campos definidos originalmente en [`docs/architecture-e1.md`](architecture-e1.md) (`retailer`, `market_id`, `store_id`, `sku_id`, `product_id`, `ean`, `seller_id`, `raw_name`, `brand`, `category_path`, `raw_description`, `product_url`, `image_url`, `list_price`, `selling_price`, `card_price`, `card_program`, `available_qty`, `currency`, `sales_channel`, `postal_code`, `scraped_at`, `extraction_run_id`, `extractor_version`, `source_endpoint`, `http_status`, `payload_hash`, `is_duplicate_payload`, `raw_payload`).
+  - Freno inmediato en HTTP `403` o `429`, abortando la corrida con código de salida `3` para alertar bloqueo sin insistir sobre el sitio.
+- **Esquema `BronzeSkuRow` (40 columnas):** amplía los 29 campos originales de [`docs/architecture-e1.md`](architecture-e1.md) (`retailer`, `market_id`, `store_id`, `sku_id`, `product_id`, `ean`, `seller_id`, `raw_name`, `brand`, `category_path`, `raw_description`, `product_url`, `image_url`, `list_price`, `selling_price`, `card_price`, `card_program`, `available_qty`, `currency`, `sales_channel`, `postal_code`, `scraped_at`, `extraction_run_id`, `extractor_version`, `source_endpoint`, `http_status`, `payload_hash`, `is_duplicate_payload`, `raw_payload`) con las columnas del Contrato Bronze v2.
 - **Contrato Bronze v2 ([`scripts/inspect_bronze.py`](../scripts/inspect_bronze.py), `make gate`):** valida 6 compuertas obligatorias sobre `data/bronze`:
-  - `G1_SCHEMA`: exactamente las 29 columnas y tipos Arrow esperados.
+  - `G1_SCHEMA`: exactamente las 40 columnas y tipos Arrow esperados.
   - `G2_MONETARY_INVARIANTS`: precios finitos no negativos y coherencia monetaria (`PEN`).
   - `G3_GTIN_MOD10`: todo `ean` no nulo cumple longitud válida (8/12/13/14) y dígito verificador GS1 Mod-10.
   - `G4_EXTRACTOR_VERSION`: `extractor_version` con SHA Git limpio (rechaza `-dirty` o `+nogit` en corridas productivas).
@@ -107,7 +107,7 @@ Implementado en Rust (`edition = 2021`, `rust-version = 1.82`, `tokio`, `reqwest
   5. Materialización en tablas bimestrales (`precios` y `productos` mediante [`scripts/tables.py`](../scripts/tables.py)).
   6. Sincronización Silver/Identidad (`fichas` e `identidad`) y reconstrucción de vistas Gold (`historial.py`).
   7. Cálculo de métricas SRE (`kpis.py`) y rotación local: retención de **7 días** para Bronze crudo/logs/metrics.
-- **Reglas Operativas (`D0`–`D13`):** documentadas en [`docs/operacion-diaria.md`](operacion-diaria.md), cubren SLA mínimo de cobertura, manejo de bloqueos (`exit 20`), validación de esquemas y alertas.
+- **Reglas Operativas (`D0`–`D13`):** documentadas en [`docs/operacion-diaria.md`](operacion-diaria.md), cubren SLA mínimo de cobertura, manejo de bloqueos (`exit 3`), validación de esquemas y alertas.
 - **Archivo Bimestral y Telemetría:** [`scripts/tables.py`](../scripts/tables.py) empaqueta bimestres con `SHA256SUMS` y respaldo PostgreSQL para Google Drive (`make subido PERIODO=YYYY-MM_YYYY-MM`), mientras [`scripts/kpis.py`](../scripts/kpis.py) mantiene la serie histórica en `data/metrics/kpis_diarios.parquet`.
 
 ---
