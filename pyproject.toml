@@ -1,0 +1,61 @@
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "retail-intel-pe"
+version = "0.2.0"
+description = "Local-first retail pricing intelligence lakehouse for Peruvian supermarkets"
+readme = "README.md"
+requires-python = ">=3.12"
+license = { file = "LICENSE" }
+authors = [{ name = "Paul Alonso Camacho Abadie" }]
+dependencies = [
+    "duckdb>=2.0.0",
+    "polars>=2.1.0",
+    "pyarrow>=26.0.0",
+    "pytest>=9.0.0",
+]
+
+[project.optional-dependencies]
+dev = [
+    "ruff>=0.8,<1",
+    "mypy>=1.13,<2",
+]
+
+[tool.pytest.ini_options]
+markers = [
+    "pg_integration: integration tests against a live PostgreSQL 14 server",
+]
+addopts = "-m 'not pg_integration'"
+
+[tool.ruff]
+target-version = "py312"
+line-length = 120
+
+[tool.ruff.lint]
+select = ["E", "F", "W", "B", "UP"]
+ignore = ["E501"]
+
+[tool.mypy]
+python_version = "3.12"
+explicit_package_bases = true
+files = ["scripts"]
+check_untyped_defs = true
+disallow_incomplete_defs = true
+no_implicit_optional = true
+warn_redundant_casts = true
+warn_unused_ignores = true
+warn_unreachable = true
+pretty = true
+
+[[tool.mypy.overrides]]
+module = [
+    "duckdb",
+    "duckdb.*",
+    "polars",
+    "polars.*",
+    "pyarrow",
+    "pyarrow.*",
+]
+ignore_missing_imports = true

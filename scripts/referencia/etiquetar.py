@@ -12,7 +12,8 @@ import sys
 import textwrap
 import time
 import unicodedata
-from typing import Any, Callable
+from typing import Any
+from collections.abc import Callable
 
 from scripts.referencia.muestreo import stable_key
 
@@ -421,8 +422,8 @@ def render_pair(item: dict[str, Any], width: int = 100) -> str:
             f"Cat:    {cat}",
         ]
         wrapped = []
-        for l in lines:
-            wrapped.extend(textwrap.wrap(l, width=half) or [""])
+        for line_txt in lines:
+            wrapped.extend(textwrap.wrap(line_txt, width=half) or [""])
         return wrapped
 
     lines_a = format_side(item["a"])
@@ -436,7 +437,7 @@ def render_pair(item: dict[str, Any], width: int = 100) -> str:
     out.append("=" * width)
     out.append(f"Par: {item.get('item_id', '')}")
     out.append("-" * width)
-    for la, lb in zip(lines_a, lines_b):
+    for la, lb in zip(lines_a, lines_b, strict=True):
         out.append(f"{la:<{half}} | {lb:<{half}}")
     out.append("-" * width)
     izq, der = only_in_each_side(item["a"].get("raw_name") or "", item["b"].get("raw_name") or "")
@@ -671,13 +672,13 @@ def ask_pair(
                         if res_reasons is True:
                             volver_main = True
                             break
-                        return res_reasons
+                        return res_reasons or None
                     if ans2 == "?":
                         res_reasons = _ask_reasons("UNCERTAIN", list(palabras_revisadas), "duda")
                         if res_reasons is True:
                             volver_main = True
                             break
-                        return res_reasons
+                        return res_reasons or None
                     print(f"Para decir que es el mismo, escribe: {pedidas_str}. Si alguna cambia el artículo, responde n; si no sabes, ?.")
                 if volver_main:
                     continue
@@ -703,7 +704,7 @@ def ask_pair(
             res_reasons = _ask_reasons(etiqueta, None, None)
             if res_reasons is True:
                 continue
-            return res_reasons
+            return res_reasons or None
 
         print("Opción no válida.")
 
@@ -839,6 +840,8 @@ def ask_name(
                             print(f"Error: {e}. Ejemplo: '390 g', '1.5 l', '5 lb', '12 oz' o '-' si no dice.")
                             continue
 
+                        if parsed_c is None:
+                            continue
                         cont_valor, cont_unidad = parsed_c
                         if nombre and not numero_en_nombre(cont_valor, nombre):
                             print(f"El nombre no dice {resp_cont}. Escribe el peso o volumen tal como aparece en el nombre, o - si no dice ninguno. Si lo dice de otra forma (por ejemplo 1/2 kg), responde - y explícalo en la nota.")
@@ -930,7 +933,6 @@ def main(argv: list[str] | None = None) -> int:
         return 1
 
     fixtures_dir = Path(args.fixtures)
-    labels_pri = load_labels(fixtures_dir / "etiquetas_pares.jsonl")
     labels_rev = load_labels(fixtures_dir / "etiquetas_pares_revision.jsonl")
 
     if args.adjudicar:

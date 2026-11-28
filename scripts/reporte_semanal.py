@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import argparse
-from datetime import date, datetime, timedelta, timezone
+from datetime import datetime, timedelta, timezone
 from html import escape
 from pathlib import Path
 from string import Template
@@ -16,9 +16,9 @@ REPO_ROOT = Path(__file__).resolve().parent.parent
 if str(REPO_ROOT) not in sys.path:
     sys.path.insert(0, str(REPO_ROOT))
 
-from scripts.analisis.canasta_ponderada import comparar_canasta_lider_vs_propia
-from scripts.analisis.segmentacion_campana import classify_calendar_event
-from scripts.analisis.shrinkflation import detect_shrinkflation_from_duckdb
+from scripts.analisis.canasta_ponderada import comparar_canasta_lider_vs_propia  # noqa: E402
+from scripts.analisis.segmentacion_campana import classify_calendar_event  # noqa: E402
+from scripts.analisis.shrinkflation import detect_shrinkflation_from_duckdb  # noqa: E402
 DEFAULT_TEMPLATE = REPO_ROOT / "config" / "analisis" / "template_reporte.html"
 DEFAULT_DB = REPO_ROOT / "data" / "historial.duckdb"
 LIMA_TZ = timezone(timedelta(hours=-5))
@@ -124,9 +124,8 @@ def _collect_duckdb_data(db_path: Path, days: int) -> dict[str, Any]:
             mp_cols = {str(r[0]) for r in con.execute("DESCRIBE mismo_producto").fetchall()}
             mp_desc_expr = "descripcion_canonica" if "descripcion_canonica" in mp_cols else "NULL AS descripcion_canonica"
             mp_marca_expr = "marca_norm" if "marca_norm" in mp_cols else "NULL AS marca_norm"
-            mp_total = int(
-                con.execute("SELECT COUNT(*) FROM mismo_producto WHERE dt = ?", [max_dt]).fetchone()[0] or 0
-            )
+            mp_cnt_row = con.execute("SELECT COUNT(*) FROM mismo_producto WHERE dt = ?", [max_dt]).fetchone()
+            mp_total = int(mp_cnt_row[0]) if mp_cnt_row and mp_cnt_row[0] is not None else 0
             for r in con.execute(
                 f"""
                 SELECT {mp_desc_expr}, {mp_marca_expr}, n_tiendas, precio_min, precio_max, brecha_pct
@@ -160,13 +159,11 @@ def _collect_duckdb_data(db_path: Path, days: int) -> dict[str, Any]:
         p_brand_expr = "p.brand" if "brand" in prod_cols else "NULL AS brand"
         p_url_expr = "p.product_url" if "product_url" in prod_cols else "NULL AS product_url"
         if "auditoria_ofertas_30d" in tables:
-            desc_total = int(
-                con.execute(
-                    "SELECT COUNT(*) FROM auditoria_ofertas_30d WHERE es_descuento_ficticio AND dt >= ?",
-                    [cutoff],
-                ).fetchone()[0]
-                or 0
-            )
+            desc_cnt_row = con.execute(
+                "SELECT COUNT(*) FROM auditoria_ofertas_30d WHERE es_descuento_ficticio AND dt >= ?",
+                [cutoff],
+            ).fetchone()
+            desc_total = int(desc_cnt_row[0]) if desc_cnt_row and desc_cnt_row[0] is not None else 0
             if has_productos:
                 desc_sql = f"""
                     SELECT a.dt, a.retailer, a.sku_id, {p_raw_expr}, {p_brand_expr}, {p_url_expr},

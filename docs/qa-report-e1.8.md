@@ -70,7 +70,7 @@ Python: .venv/bin/pytest -q
   293 passed in 15.65s
 
 $ make identidad-migrate
-PostgreSQL conectado: db=retail_intel user=balonzifer ver=14.24 (Ubuntu 14.24-0ubuntu0.22.04.1)
+PostgreSQL conectado: db=retail_intel user=<db_user> ver=14.24 (Ubuntu 14.24-0ubuntu0.22.04.1)
 Migraciones aplicadas=['003_e185_align_varchar.sql'] omitidas=['001_base_schema.sql', '002_e183_identidad.sql']
 
 $ make equivalentes && make historial

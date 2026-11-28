@@ -15,14 +15,12 @@ from scripts.matching.db import (
     PostgresError,
     _pg_bin,
     apply_migrations,
-    backup_db,
     check_connection,
     query_csv,
     run_sql,
 )
 from scripts.matching.identidad import (
     apply_identity_plan,
-    load_catalog_with_fichas,
     load_pg_state,
     plan_identity_updates,
 )
@@ -106,7 +104,7 @@ def verify_sandbox_recovery(
         apply_migrations(database=database, env=sb_env)
         rules = load_rules()
 
-        skus = [
+        skus: list[dict[str, Any]] = [
             {
                 "retailer": "metro", "sku_id": "sb_m1", "raw_name": "Leche Gloria Lata 390g",
                 "brand": "GLORIA", "category_path": "/Lacteos", "gtin": "07750000000011",
@@ -142,7 +140,7 @@ def verify_sandbox_recovery(
         results["idempotencia_d3_c2"] = {"ok": True, "skus_processed": 0, "secs": round(t_noop, 3)}
 
         # 3. Interrupción simulada a mitad de corrida -> rollback atómico completo
-        skus_mut = [dict(s) for s in skus]
+        skus_mut: list[dict[str, Any]] = [dict(s) for s in skus]
         skus_mut[0]["raw_name"] = "Leche Gloria Lata 900g"  # cambio crítico
         ab, tis, gts = load_pg_state(database=database, env=sb_env)
         p_fail = plan_identity_updates(skus_mut, active_bridges=ab, existing_trade_items=tis, existing_gtins=gts, rules=rules)

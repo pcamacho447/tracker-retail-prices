@@ -104,7 +104,7 @@ def detect_shrinkflation_events(
         for sku_id in sorted(by_sku):
             sku_series = sorted(by_sku[sku_id], key=lambda r: r["dt"])
             sku_windows.append(sku_series)
-            for prev, curr in zip(sku_series, sku_series[1:]):
+            for prev, curr in zip(sku_series, sku_series[1:], strict=False):
                 alert = _build_shrinkflation_alert(prev, curr, **thresholds)
                 if alert is not None:
                     alerts.append(alert)
@@ -112,7 +112,7 @@ def detect_shrinkflation_events(
         # Si coexisten múltiples sku_id bajo un GTIN, solo comparar reemplazos no solapados en fechas
         if len(sku_windows) > 1:
             sku_windows.sort(key=lambda w: (w[0]["dt"], w[-1]["dt"], w[0]["sku_id"]))
-            for prev_w, curr_w in zip(sku_windows, sku_windows[1:]):
+            for prev_w, curr_w in zip(sku_windows, sku_windows[1:], strict=False):
                 if curr_w[0]["dt"] > prev_w[-1]["dt"]:
                     alert = _build_shrinkflation_alert(prev_w[-1], curr_w[0], **thresholds)
                     if alert is not None:

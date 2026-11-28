@@ -35,7 +35,7 @@ def seleccionar(
     c_rapida = 0
     c_repeticion = 0
 
-    for item_id, it in items.items():
+    for item_id, _it in items.items():
         lbl = etiquetas.get(item_id)
         if not lbl:
             continue

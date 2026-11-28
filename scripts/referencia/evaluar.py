@@ -3,10 +3,8 @@
 from __future__ import annotations
 
 import argparse
-import hashlib
 import json
 import math
-import os
 import resource
 import time
 from collections import Counter, defaultdict
@@ -32,9 +30,6 @@ from scripts.referencia.estadistica import (
 from scripts.referencia.etiquetar import load_labels, strip_accents
 from scripts.referencia.muestreo import (
     compute_file_sha256,
-    ZONAS,
-    PAREJAS,
-    CATEGORIAS,
 )
 from scripts.referencia.universo import load_features, score_pairs, build_universe
 
@@ -127,7 +122,7 @@ def fit_fs(rows: list[dict[str, Any]]) -> dict[str, dict[str, float]]:
         cap_w = max(med_w * 20.0, 1e-9)
         capped = [min(w, cap_w) for w in raw_w]
         mean_c = (sum(capped) / len(capped)) if capped else 1.0
-        for r, w in zip(cls_rows, capped):
+        for r, w in zip(cls_rows, capped, strict=True):
             rc = dict(r)
             if "tfidf_bin" not in rc:
                 rc["tfidf_bin"] = tfidf_bin(rc.get("tfidf"))
@@ -557,7 +552,7 @@ def compute_blind_consistency(fixtures: Path) -> dict[str, Any]:
                 orig_etq.append(e_o)
 
     n_rep_p = len(rep_etq)
-    matches_rep_p = sum(1 for a, b in zip(rep_etq, orig_etq) if a == b)
+    matches_rep_p = sum(1 for a, b in zip(rep_etq, orig_etq, strict=True) if a == b)
     acuerdo_p = matches_rep_p / n_rep_p if n_rep_p else 1.0
     lo_p, hi_p = wilson(matches_rep_p, n_rep_p)
     kappa_p = cohen_kappa(rep_etq, orig_etq) if n_rep_p else 1.0
@@ -994,7 +989,7 @@ def evaluate(fixtures: Path, division: str, motor: str = "v0") -> dict[str, Any]
         version_motor = bundle.version
 
     # Anotar etiquetas vigentes y decisión (v0 o v1) en todas las divisiones
-    for div_key, div_pairs in pairs_by_div.items():
+    for _div_key, div_pairs in pairs_by_div.items():
         for p in div_pairs:
             v = vigentes_pares.get(
                 p["item_id"],
@@ -1463,8 +1458,12 @@ def pilot_report(fixtures: Path, ronda: int = 3) -> dict[str, Any]:
     horas_proyectadas = (mean_capped_p * 1260 + mean_capped_n * 420) / 3600.0
 
     # Desgloses de pares por zona y por pareja con atributo
-    por_zona = defaultdict(lambda: {"MATCH": 0, "NON_MATCH": 0, "UNCERTAIN": 0, "atributos": defaultdict(int)})
-    por_pareja = defaultdict(lambda: {"MATCH": 0, "NON_MATCH": 0, "UNCERTAIN": 0, "atributos": defaultdict(int)})
+    por_zona: defaultdict[str, dict[str, Any]] = defaultdict(
+        lambda: {"MATCH": 0, "NON_MATCH": 0, "UNCERTAIN": 0, "atributos": defaultdict(int)}
+    )
+    por_pareja: defaultdict[str, dict[str, Any]] = defaultdict(
+        lambda: {"MATCH": 0, "NON_MATCH": 0, "UNCERTAIN": 0, "atributos": defaultdict(int)}
+    )
 
     for i_id, rec in l_pares.items():
         p_info = pilot_pairs_map.get(i_id, {})
@@ -1504,7 +1503,7 @@ def pilot_report(fixtures: Path, ronda: int = 3) -> dict[str, Any]:
     desconocidos = {}
     conteo_combo = 0
     conteo_al_peso = 0
-    forzado_por_campo = defaultdict(int)
+    forzado_por_campo: defaultdict[str, int] = defaultdict(int)
 
     if ronda == 1:
         campos_eval = ["marca", "contenido", "pack", "piezas", "presentacion"]

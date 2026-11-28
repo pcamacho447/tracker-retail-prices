@@ -5,7 +5,7 @@ from __future__ import annotations
 
 import argparse
 from dataclasses import asdict, is_dataclass
-from datetime import date, datetime, timedelta
+from datetime import date, timedelta
 import json
 import os
 from pathlib import Path
@@ -80,7 +80,7 @@ def kpis_path(repo: Path) -> Path:
 
 def _read_rust_metrics(bronze_retailer_dir: Path) -> dict[str, Any]:
     """Aggregates metrics-*.json files for a given retailer directory."""
-    res = {
+    res: dict[str, Any] = {
         "duration_secs": 0.0,
         "skus_recovered": 0,
         "avg_latency_ms": 0.0,
@@ -279,7 +279,7 @@ def compute_day_kpis(
         if precios_today_path.exists():
             with duckdb.connect(database=":memory:") as con:
                 q_join = f"""
-                    SELECT 
+                    SELECT
                         COUNT(*) as cnt,
                         COUNT(CASE WHEN pr.gtin IS NOT NULL THEN 1 END) as gtin_cnt,
                         COUNT(CASE WHEN pr.brand IS NOT NULL AND TRIM(pr.brand) != '' THEN 1 END) as brand_cnt,
@@ -294,7 +294,7 @@ def compute_day_kpis(
                         ON p.retailer = pr.retailer AND p.sku_id = pr.sku_id
                     """
                 else:
-                    q_join += f"""
+                    q_join += """
                         LEFT JOIN (SELECT NULL as retailer, NULL as sku_id, NULL as gtin, NULL as brand, NULL as measurement_unit) pr
                         ON false
                     """
@@ -318,7 +318,7 @@ def compute_day_kpis(
                         prev AS (
                             SELECT sku_id, selling_price FROM read_parquet('{precios_prev_path.as_posix()}') WHERE retailer = '{r}'
                         )
-                        SELECT 
+                        SELECT
                             (SELECT COUNT(*) FROM curr) as curr_cnt,
                             (SELECT COUNT(*) FROM prev) as prev_cnt,
                             (SELECT COUNT(*) FROM curr c WHERE NOT EXISTS (SELECT 1 FROM prev p WHERE p.sku_id = c.sku_id)) as new_cnt,
@@ -504,7 +504,7 @@ def compute_sla_days(repo: Path, dt: date, window_days: int = 7) -> float | None
         with duckdb.connect(database=":memory:") as con:
             res = con.execute(
                 f"""
-                SELECT 
+                SELECT
                     COUNT(DISTINCT dt) as total_days,
                     COUNT(DISTINCT CASE WHEN run_clean THEN dt END) as clean_days
                 FROM read_parquet('{path.as_posix()}')
@@ -560,16 +560,17 @@ def format_kpis_summary(repo: Path, days: int = 7) -> str:
 
     with duckdb.connect(database=":memory:") as con:
         con.execute(f"CREATE VIEW kpis AS SELECT * FROM read_parquet('{path.as_posix()}')")
-        latest_dt = con.execute("SELECT MAX(dt) FROM kpis").fetchone()[0]
+        latest_dt_row = con.execute("SELECT MAX(dt) FROM kpis").fetchone()
+        latest_dt = latest_dt_row[0] if latest_dt_row else None
         if not latest_dt:
             return "No hay datos de KPIs registrados."
 
         cutoff = latest_dt - timedelta(days=days - 1)
 
         out: list[str] = [
-            f"================================================================================",
+            "================================================================================",
             f"       RETAIL PRICING INTELLIGENCE — KPIs DE INGENIERÍA Y CALIDAD ({latest_dt})",
-            f"================================================================================",
+            "================================================================================",
             "",
             "1. INGENIERÍA DE INGESTA (RUST — RENDIMIENTO Y RESILIENCIA):",
             "--------------------------------------------------------------------------------",
@@ -682,8 +683,8 @@ def main(argv: list[str] | None = None) -> int:
         return 0
 
     if args.command == "backfill":
-        p, cnt = backfill_kpis(repo)
-        print(f"Backfilled KPIs for {cnt} dates into {p}")
+        backfill_path, cnt = backfill_kpis(repo)
+        print(f"Backfilled KPIs for {cnt} dates into {backfill_path}")
         return 0
 
     if args.command == "show":

@@ -112,7 +112,7 @@ def _trade_item_to_ext(ti: dict[str, Any]) -> dict[str, Any]:
     net_u = (ti.get("net_quantity_unit") or "").lower()
     if pack_u is not None and pack_u > 1 and cont_tot is not None and net_q_raw not in (None, ""):
         try:
-            nq = float(net_q_raw)
+            nq = float(str(net_q_raw))
             fac = 1000.0 if net_u in ("kg", "k", "kilo", "kilos", "l", "lt", "lts", "litro", "litros") else 1.0
             if nq > 0 and abs(nq * fac - cont_tot) <= 0.02 * max(cont_tot, 1.0):
                 contenido_es = "total"
@@ -402,7 +402,6 @@ def plan_identity_updates(
 
         # Verificar si el SKU ya existía y si sus atributos críticos realmente cambiaron (§ 7.5)
         if prev_br is not None:
-            prev_ti = ti_map.get(prev_br["trade_item_id"])
             prev_crit_sig = prev_br.get("critical_sig")
             # Si conocemos la firma crítica previa (guardada en evidence) y no cambió -> solo refrescar huella sin cerrar vínculo
             if prev_crit_sig and prev_crit_sig == crit_sig and prev_br.get("rule_version") == bundle.version:
@@ -682,12 +681,13 @@ def load_pg_state(*, database: str | None = None, env: dict[str, str] | None = N
         env=env,
     )
     existing_tis: dict[str, dict[str, Any]] = {}
-    for r in ti_rows:
-        r["combo"] = r["combo"] == "t" or r["combo"] == "true"
-        r["al_peso"] = r["al_peso"] == "t" or r["al_peso"] == "true"
-        r["pack_units"] = int(r["pack_units"]) if r["pack_units"] is not None else 1
-        r["contenido_total"] = float(r["contenido_total"]) if r["contenido_total"] is not None else None
-        existing_tis[r["trade_item_id"]] = r
+    for raw_ti in ti_rows:
+        parsed: dict[str, Any] = dict(raw_ti)
+        parsed["combo"] = raw_ti["combo"] == "t" or raw_ti["combo"] == "true"
+        parsed["al_peso"] = raw_ti["al_peso"] == "t" or raw_ti["al_peso"] == "true"
+        parsed["pack_units"] = int(raw_ti["pack_units"]) if raw_ti["pack_units"] is not None else 1
+        parsed["contenido_total"] = float(raw_ti["contenido_total"]) if raw_ti["contenido_total"] is not None else None
+        existing_tis[raw_ti["trade_item_id"]] = parsed
 
     gtin_rows = query_csv(
         "SELECT gtin, gtin_interno, retailer_scope, trade_item_id FROM trade_item_gtin",
@@ -1189,8 +1189,8 @@ def main(argv: list[str] | None = None) -> int:
             return 0
         today = datetime.now(LIMA_TZ).strftime("%Y-%m-%d")
         out_path = repo / "data" / "backups" / f"retail_intel_{today}.dump"
-        res = backup_db(out_path, database=args.database)
-        print(f"Respaldo generado: {res['dump_path']} (sha256={res['sha256'][:16]}...)")
+        backup_res = backup_db(out_path, database=args.database)
+        print(f"Respaldo generado: {backup_res['dump_path']} (sha256={backup_res['sha256'][:16]}...)")
         return 0
 
     st = run_identity_sync(repo, dry_run=args.dry_run, database=args.database)

@@ -15,7 +15,7 @@
 - No modificar `state/tottus_ean_cache.json` ni añadirlo al commit en ningún momento.
 - Mantener `requirements.lock.txt` estrictamente sin cambios (stdlib + Polars 2.1.0 + DuckDB 2.0.0 + PyArrow).
 - `make verify` (`cargo fmt`, `clippy -D warnings`, `cargo test`, `pytest -q`) debe pasar al 100 % al finalizar cada tarea.
-- Ejecutar los comandos sobre `/home/balonzifer/projects/tracker_retail_prices` y el worktree activo sin desincronizar Git.
+- Ejecutar los comandos sobre `<repo_root>` y el worktree activo sin desincronizar Git.
 
 ## Review Focus
 
@@ -201,17 +201,17 @@ git commit -m "fix(daily): add subslice fallback for VTEX HTTP 500 cancellation 
 
 **Interfaces:**
 - Consumes: `main` (tag `v0.1.8`), rama `worktree/clear-field-6512` y rama `analysis/eda-resultados-retail`.
-- Produces: `main` sincronizado con los 3 notebooks EDA en `notebooks/`, el estudio en `docs/analisis/` y el timer de systemd activado en el usuario `balonzifer`.
+- Produces: `main` sincronizado con los 3 notebooks EDA en `notebooks/`, el estudio en `docs/analisis/` y el timer de systemd activado en el usuario `<operador>`.
 
 - [ ] **Step 1: Verificar status y protección de `state/tottus_ean_cache.json`**
 
-Run: `git -C /home/balonzifer/projects/tracker_retail_prices status -s`
+Run: `git -C <repo_root> status -s`
 Expected: `state/tottus_ean_cache.json` marcado como modificado pero fuera del área de preparación (stage).
 
 - [ ] **Step 2: Mergear `analysis/eda-resultados-retail` y `worktree/clear-field-6512` a `main`**
 
 ```bash
-cd /home/balonzifer/projects/tracker_retail_prices
+cd <repo_root>
 git checkout main
 git merge --no-ff analysis/eda-resultados-retail -m "merge: add notebooks 01-03 from analysis/eda-resultados-retail"
 git merge --no-ff worktree/clear-field-6512 -m "merge: add report and notebook from worktree/clear-field-6512"

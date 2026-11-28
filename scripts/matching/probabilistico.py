@@ -116,10 +116,10 @@ def generate_probabilistic_candidates(
         if dep_f_norm and dep_f_norm not in cat_path.lower():
             continue
 
-        br = active_bridges.get((ret, sid))
-        if br is None or br.get("match_method") != "PROVISIONAL":
+        br_opt = active_bridges.get((ret, sid))
+        if br_opt is None or br_opt.get("match_method") != "PROVISIONAL":
             continue
-        own_ti = br["trade_item_id"]
+        own_ti = br_opt["trade_item_id"]
 
         ext = extract_record_v1(rec.get("raw_name"), rec.get("brand"), rec.get("measurement_unit"), compiled)
         if ext.get("combo") or ext.get("al_peso"):
@@ -280,7 +280,7 @@ def enqueue_probabilistic_candidates(
     run_id = det_uuid(f"prob:{model.model_version}:{now_iso}:{len(cands)}")
 
     if not dry_run and cands:
-        payloads = {
+        payloads: dict[str, list[list[Any]]] = {
             "versions": [
                 [rules.version, "rules", RULES_SEMVER, rules.rules_hash, json.dumps({"engine": "v1"})],
                 [model.model_version, "model", FS_MODEL_SEMVER, model.content_hash, json.dumps({"n3_auto_enabled": False})],

@@ -19,7 +19,7 @@ from scripts.matching.extractor import CompiledRules, extract_record_v1
 LIMA_TZ = timezone(timedelta(hours=-5))
 _RE_WS = re.compile(r"\s+")
 
-FICHAS_SCHEMA: dict[str, pl.DataType] = {
+FICHAS_SCHEMA: dict[str, pl.DataType | type[pl.DataType]] = {
     "retailer": pl.String,
     "sku_id": pl.String,
     "huella": pl.String,
