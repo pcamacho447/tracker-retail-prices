@@ -186,10 +186,22 @@ make identidad-candidatos
 # Revisar manualmente la cola (decisiones humanas permanentes, nunca sobrescritas):
 make revisar-cola
 
-# Generar respaldo pg_dump (se incluye en paquetes bimestrales) y verificar recuperación en sandbox:
+# Generar respaldo pg_dump rotativo (conserva los últimos 4 dumps en data/backups/) y verificar recuperación en sandbox:
 make identidad-backup
 make identidad-verify-recovery
 ```
+
+### 5.5. Notificaciones Remotas Opcionales (`$0/mes`)
+`scripts/daily_run.py` envía alertas con nivel `CRITICAL` (`D1_RETAILER_FAILED`, `D6_GATE`, `D12_BLOCKED`, `D13_IDENTIDAD_FAILED`) o `WARN` (resto de violaciones `D0–D13`) de forma *fail-safe* sin interrumpir la corrida. Puedes habilitar canales en `~/.config/retail-intel-pe/env`:
+```bash
+# Canal ntfy (público o auto-hospedado)
+RETAIL_NOTIFY_NTFY_URL="https://ntfy.sh/tu-topico-privado"
+
+# Canal Telegram Bot API (requiere ambos valores)
+RETAIL_NOTIFY_TELEGRAM_TOKEN="123456:ABC..."
+RETAIL_NOTIFY_TELEGRAM_CHAT_ID="-100123456789"
+```
+Si ninguno está configurado (o falla la red), mantiene `notify-send` como fallback local.
 
 ---
 

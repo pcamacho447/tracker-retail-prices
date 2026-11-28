@@ -12,8 +12,10 @@ if str(ROOT_DIR) not in sys.path:
     sys.path.insert(0, str(ROOT_DIR))
 
 from scripts.analisis.segmentacion_campana import (
+    classify_calendar_event,
     classify_campaign_phase,
     define_campaign_views,
+    load_campaigns_config,
 )
 
 
@@ -63,3 +65,46 @@ def test_define_campaign_views_computes_phase_metrics_and_jevons() -> None:
     assert rows["BLACK_FRIDAY"][1] == pytest.approx(100.0)
     assert rows["BLACK_FRIDAY"][2] == pytest.approx(-20.0, abs=0.1)
     assert rows["CYBER"][2] == pytest.approx(-10.0, abs=0.1)
+
+
+def test_declarative_calendar_events_and_auto_baseline() -> None:
+    cfg = load_campaigns_config()
+    ids = {c["id"] for c in cfg["campaigns"]}
+    assert {
+        "escolar_2026",
+        "dia_madre_2026",
+        "cyber_wow_julio_2026",
+        "fiestas_patrias_2026",
+        "black_friday_cyber_2026",
+        "navidad_2026",
+        "ano_nuevo_2027",
+    }.issubset(ids)
+
+    # Automatic pre-campaign baseline for Navidad (starts 2026-12-15, baseline 12 days -> 2026-12-03..2026-12-14)
+    ev_pre_nav = classify_calendar_event(date(2026, 12, 3))
+    assert ev_pre_nav["campaign_id"] == "navidad_2026"
+    assert ev_pre_nav["phase"] == "PRE_BASELINE"
+
+    ev_nav = classify_calendar_event(date(2026, 12, 24))
+    assert ev_nav["campaign_id"] == "navidad_2026"
+    assert ev_nav["phase"] == "NAVIDAD_2026"
+
+    ev_ny = classify_calendar_event(date(2027, 1, 1))
+    assert ev_ny["campaign_id"] == "ano_nuevo_2027"
+
+    ev_esc = classify_calendar_event(date(2026, 2, 1))
+    assert ev_esc["campaign_id"] == "escolar_2026"
+    assert ev_esc["phase"] == "PRE_BASELINE"
+
+    ev_madre = classify_calendar_event(date(2026, 5, 10))
+    assert ev_madre["campaign_id"] == "dia_madre_2026"
+
+    ev_cw = classify_calendar_event(date(2026, 7, 8))
+    assert ev_cw["campaign_id"] == "cyber_wow_julio_2026"
+
+    ev_fp = classify_calendar_event(date(2026, 7, 28))
+    assert ev_fp["campaign_id"] == "fiestas_patrias_2026"
+
+    ev_reg = classify_calendar_event(date(2026, 9, 15))
+    assert ev_reg["campaign_id"] == "regular"
+    assert ev_reg["phase"] == "REGULAR"

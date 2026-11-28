@@ -5,6 +5,7 @@ from __future__ import annotations
 import argparse
 import hashlib
 import json
+import os
 import uuid
 from dataclasses import dataclass, field
 from datetime import datetime, timezone, timedelta
@@ -1169,6 +1170,7 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--migrate-only", action="store_true", help="Solo aplicar migraciones pendientes")
     parser.add_argument("--dry-run", action="store_true", help="Planificar sin escribir en Postgres ni Parquet")
     parser.add_argument("--backup", action="store_true", help="Generar respaldo pg_dump en data/backups/")
+    parser.add_argument("--if-configured", action="store_true", help="Con --backup, omitir sin error si PGDATABASE no está definido")
     parser.add_argument("--database", default=None, help="Nombre de base PostgreSQL (opcional, usa PGDATABASE)")
     args = parser.parse_args(argv)
 
@@ -1182,6 +1184,9 @@ def main(argv: list[str] | None = None) -> int:
         return 0
 
     if args.backup:
+        if args.if_configured and not args.database and not os.environ.get("PGDATABASE", "").strip():
+            print("Respaldo pg_dump omitido (PGDATABASE no configurado).")
+            return 0
         today = datetime.now(LIMA_TZ).strftime("%Y-%m-%d")
         out_path = repo / "data" / "backups" / f"retail_intel_{today}.dump"
         res = backup_db(out_path, database=args.database)

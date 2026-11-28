@@ -45,10 +45,100 @@ def verify_package(pkg_dir: Path) -> list[str]:
     return problems
 
 
+def _extract_best_promo(
+    promos: list[str] | tuple[str, ...] | None,
+    selling_price: float | None,
+) -> tuple[str | None, int | None, float | None]:
+    """Evalúa la lista de textos promocionales y devuelve la mejor promo multicombo."""
+    if not promos or selling_price is None or selling_price <= 0:
+        return None, None, None
+    from scripts.matching.promociones import parse_promocion_texto
+
+    best = None
+    for txt in promos:
+        parsed = parse_promocion_texto(txt, float(selling_price))
+        if parsed is not None:
+            if best is None or parsed.precio_unitario_efectivo < best.precio_unitario_efectivo:
+                best = parsed
+    if best is None:
+        return None, None, None
+    return best.tipo_promo, int(best.unidades), float(best.precio_unitario_efectivo)
+
+
+def build_promo_lookup_table(con: duckdb.DuckDBPyConnection) -> bool:
+    """Materializa `_promo_lookup` desde `precios.promociones` usando `parse_promocion_texto`."""
+    cols = {str(r[0]) for r in con.execute("DESCRIBE precios").fetchall()}
+    if "promociones" not in cols:
+        return False
+
+    import pyarrow as pa
+
+    distinct_rows = con.execute(
+        """
+        SELECT DISTINCT promociones, selling_price
+        FROM precios
+        WHERE promociones IS NOT NULL
+          AND len(promociones) > 0
+          AND selling_price IS NOT NULL
+          AND selling_price > 0
+        """
+    ).fetchall()
+
+    p_lists: list[list[str]] = []
+    s_prices: list[float] = []
+    tipos: list[str | None] = []
+    unidades: list[int | None] = []
+    eff_prices: list[float | None] = []
+
+    for promos, sp in distinct_rows:
+        tipo, unid, eff = _extract_best_promo(promos, sp)
+        if tipo is not None:
+            p_lists.append(list(promos))
+            s_prices.append(float(sp))
+            tipos.append(tipo)
+            unidades.append(unid)
+            eff_prices.append(eff)
+
+    tbl = pa.Table.from_arrays(
+        [
+            pa.array(p_lists, type=pa.list_(pa.string())),
+            pa.array(s_prices, type=pa.float64()),
+            pa.array(tipos, type=pa.string()),
+            pa.array(unidades, type=pa.int32()),
+            pa.array(eff_prices, type=pa.float64()),
+        ],
+        names=["promociones", "selling_price", "promo_tipo", "promo_unidades", "precio_efectivo_promo"],
+    )
+    con.register("_tmp_promo_arrow", tbl)
+    try:
+        con.execute("CREATE OR REPLACE TABLE _promo_lookup AS SELECT * FROM _tmp_promo_arrow")
+    finally:
+        con.unregister("_tmp_promo_arrow")
+    return True
+
+
 def define_mismo_producto_view(con: duckdb.DuckDBPyConnection) -> None:
     """Define la vista Gold mismo_producto excluyendo marketplace y deduplicando por tienda."""
     cols = {str(r[0]) for r in con.execute("DESCRIBE precios").fetchall()}
+    tables = {str(r[0]) for r in con.execute("SHOW TABLES").fetchall()}
+    has_promo = "_promo_lookup" in tables or build_promo_lookup_table(con)
     mkt_clause = "AND NOT COALESCE(p.es_marketplace, false)" if "es_marketplace" in cols else ""
+    promo_join = (
+        "LEFT JOIN _promo_lookup pl ON p.promociones = pl.promociones AND p.selling_price = pl.selling_price"
+        if has_promo and "promociones" in cols
+        else ""
+    )
+    promo_inner_sel = (
+        """
+                min(pl.precio_efectivo_promo) AS retailer_promo_price,
+                arg_min(pl.promo_tipo, pl.precio_efectivo_promo) AS retailer_promo_tipo,
+                arg_min(pl.promo_unidades, pl.precio_efectivo_promo) AS retailer_promo_unidades,"""
+        if promo_join
+        else """
+                CAST(NULL AS DOUBLE) AS retailer_promo_price,
+                CAST(NULL AS VARCHAR) AS retailer_promo_tipo,
+                CAST(NULL AS INTEGER) AS retailer_promo_unidades,"""
+    )
     con.execute(
         f"""
         CREATE OR REPLACE VIEW mismo_producto AS
@@ -62,10 +152,11 @@ def define_mismo_producto_view(con: duckdb.DuckDBPyConnection) -> None:
                 p.retailer,
                 min(p.selling_price) AS retailer_price,
                 count(*) AS skus_tienda,
-                list(DISTINCT b.match_method) AS metodos_tienda
+                list(DISTINCT b.match_method) AS metodos_tienda,{promo_inner_sel}
             FROM precios p
             JOIN bridge_sku_trade_item b USING (retailer, sku_id)
             JOIN dim_trade_item ti ON ti.trade_item_id = b.trade_item_id
+            {promo_join}
             WHERE p.selling_price IS NOT NULL
               AND p.selling_price > 0
               {mkt_clause}
@@ -84,7 +175,10 @@ def define_mismo_producto_view(con: duckdb.DuckDBPyConnection) -> None:
             min(retailer_price) AS precio_min,
             max(retailer_price) AS precio_max,
             ROUND((max(retailer_price) - min(retailer_price)) / NULLIF(min(retailer_price), 0) * 100.0, 2) AS brecha_pct,
-            false AS tiene_conflicto_ficha
+            false AS tiene_conflicto_ficha,
+            arg_min(retailer_promo_tipo, retailer_promo_price) AS promo_tipo,
+            arg_min(retailer_promo_unidades, retailer_promo_price) AS promo_unidades,
+            min(retailer_promo_price) AS precio_efectivo_promo
         FROM per_retailer
         GROUP BY dt, trade_item_id
         HAVING count(DISTINCT retailer) >= 2
@@ -150,6 +244,7 @@ def open_history(repo: Path) -> tuple[Path | None, list[str]]:
 
     con = duckdb.connect(str(tmp_db_path))
 
+    has_promo_lookup = False
     if precios_files:
         p_paths = ", ".join(f"'{p.as_posix()}'" for p in precios_files)
         con.execute(
@@ -164,6 +259,7 @@ def open_history(repo: Path) -> tuple[Path | None, list[str]]:
             ) WHERE rn = 1
             """
         )
+        has_promo_lookup = build_promo_lookup_table(con)
         from scripts.analisis.segmentacion_campana import define_campaign_views
         from scripts.analisis.auditoria_descuentos import define_auditoria_ofertas_view
         define_campaign_views(con)
@@ -201,8 +297,18 @@ def open_history(repo: Path) -> tuple[Path | None, list[str]]:
         )
 
         if precios_files:
+            promo_pu_join = (
+                "LEFT JOIN _promo_lookup pl ON p.promociones = pl.promociones AND p.selling_price = pl.selling_price"
+                if has_promo_lookup
+                else ""
+            )
+            promo_pu_cols = (
+                "pl.promo_tipo, pl.promo_unidades, pl.precio_efectivo_promo"
+                if has_promo_lookup
+                else "CAST(NULL AS VARCHAR) AS promo_tipo, CAST(NULL AS INTEGER) AS promo_unidades, CAST(NULL AS DOUBLE) AS precio_efectivo_promo"
+            )
             con.execute(
-                """
+                f"""
                 CREATE VIEW precio_unitario AS
                 SELECT
                     p.dt,
@@ -228,15 +334,27 @@ def open_history(repo: Path) -> tuple[Path | None, list[str]]:
                         WHEN p.selling_price IS NULL OR p.selling_price <= 0 THEN NULL
                         WHEN f.factor_base IS NULL OR f.factor_base <= 0 THEN NULL
                         ELSE ROUND(p.selling_price / f.factor_base, 4)
-                    END AS precio_por_unidad_base
+                    END AS precio_por_unidad_base,
+                    {promo_pu_cols}
                 FROM precios p
                 LEFT JOIN fichas f USING (retailer, sku_id)
+                {promo_pu_join}
                 """
             )
 
         if precios_files and productos_files and not has_identidad:
+            fallback_promo_join = (
+                "LEFT JOIN _promo_lookup pl ON p.promociones = pl.promociones AND p.selling_price = pl.selling_price"
+                if has_promo_lookup
+                else ""
+            )
+            fallback_promo_inner = (
+                "pl.promo_tipo, pl.promo_unidades, pl.precio_efectivo_promo,"
+                if has_promo_lookup
+                else "CAST(NULL AS VARCHAR) AS promo_tipo, CAST(NULL AS INTEGER) AS promo_unidades, CAST(NULL AS DOUBLE) AS precio_efectivo_promo,"
+            )
             con.execute(
-                """
+                f"""
                 CREATE VIEW mismo_producto AS
                 WITH base AS (
                     SELECT
@@ -252,6 +370,7 @@ def open_history(repo: Path) -> tuple[Path | None, list[str]]:
                         p.es_marketplace,
                         pr.raw_name,
                         p.selling_price,
+                        {fallback_promo_inner}
                         f.marca_norm,
                         f.marca_madre,
                         f.combo,
@@ -264,6 +383,7 @@ def open_history(repo: Path) -> tuple[Path | None, list[str]]:
                     FROM precios p
                     JOIN productos pr USING (retailer, sku_id)
                     LEFT JOIN fichas f USING (retailer, sku_id)
+                    {fallback_promo_join}
                     WHERE pr.gtin IS NOT NULL
                       AND p.selling_price IS NOT NULL
                       AND (
@@ -293,7 +413,12 @@ def open_history(repo: Path) -> tuple[Path | None, list[str]]:
                             )
                             OR (count(DISTINCT unidades) > 1)
                             OR (count(DISTINCT marca_madre) > 1)
-                        ) AS tiene_conflicto_ficha
+                        ) AS tiene_conflicto_ficha,
+                        arg_min(promo_tipo, precio_efectivo_promo) AS promo_tipo,
+                        arg_min(promo_unidades, precio_efectivo_promo) AS promo_unidades,
+                        min(precio_efectivo_promo) AS precio_efectivo_promo,
+                        any_value(marca_norm) AS marca_norm,
+                        any_value(raw_name) AS descripcion_canonica
                     FROM base
                     GROUP BY dt, grupo_codigo
                     HAVING count(DISTINCT retailer) >= 2
@@ -356,6 +481,9 @@ def open_history(repo: Path) -> tuple[Path | None, list[str]]:
                             pu.sku_id,
                             pu.selling_price,
                             pu.card_price,
+                            pu.promo_tipo,
+                            pu.promo_unidades,
+                            pu.precio_efectivo_promo,
                             coalesce(pu.contenido_total, ti.contenido_total) AS contenido_total,
                             coalesce(pu.contenido_unidad_base, ti.contenido_unidad_base) AS contenido_unidad_base,
                             cg.comparison_unit AS medida_base,

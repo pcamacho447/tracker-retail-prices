@@ -55,6 +55,71 @@ def test_generate_weekly_report_reads_real_duckdb_views(tmp_path: Path) -> None:
     assert "Leche Gloria 400g" in content
 
 
+def test_generate_weekly_report_enriched_sections_links_and_js_filter(tmp_path: Path) -> None:
+    db_path = tmp_path / "historial.duckdb"
+    con = duckdb.connect(str(db_path))
+    con.execute(
+        """
+        CREATE TABLE precios (
+            dt DATE, retailer VARCHAR, sku_id VARCHAR, list_price DOUBLE, selling_price DOUBLE, es_marketplace BOOLEAN
+        );
+        INSERT INTO precios VALUES
+            ('2026-11-20', 'plazavea', 'pv1', 10.0, 10.0, false),
+            ('2026-11-27', 'plazavea', 'pv1', 16.0, 11.0, false),
+            ('2026-11-27', 'metro', 'm1', 12.0, 12.0, false);
+        CREATE TABLE productos (
+            retailer VARCHAR, sku_id VARCHAR, raw_name VARCHAR, brand VARCHAR, product_url VARCHAR
+        );
+        INSERT INTO productos VALUES
+            ('plazavea', 'pv1', 'Aceite Primor 1L', 'Primor', 'https://www.plazavea.com.pe/aceite-primor-1l/p'),
+            ('metro', 'm1', 'Leche Gloria 400g', 'Gloria', 'https://www.metro.pe/leche-gloria/p');
+        CREATE TABLE mismo_producto (
+            dt DATE, trade_item_id VARCHAR, marca_norm VARCHAR, descripcion_canonica VARCHAR, n_tiendas BIGINT, precio_min DOUBLE, precio_max DOUBLE, brecha_pct DOUBLE
+        );
+        INSERT INTO mismo_producto VALUES ('2026-11-27', 'ti1', 'gloria', 'Leche Gloria 400g', 2, 4.10, 4.50, 9.76);
+        CREATE TABLE equivalentes (
+            dt DATE, retailer VARCHAR, group_code VARCHAR, marca_norm VARCHAR, precio_por_unidad_base DOUBLE
+        );
+        INSERT INTO equivalentes VALUES
+            ('2026-11-27', 'plazavea', 'arroz:extra:750_1050g', 'costeno', 5.0),
+            ('2026-11-27', 'plazavea', 'arroz:extra:750_1050g', 'bells', 3.8);
+        CREATE TABLE kpis_diarios (
+            dt DATE, retailer VARCHAR, run_clean BOOLEAN, duration_secs DOUBLE, coverage_rate DOUBLE, http_error_rate DOUBLE
+        );
+        INSERT INTO kpis_diarios VALUES
+            ('2026-11-26', 'plazavea', true, 600.0, 0.995, 0.0),
+            ('2026-11-27', 'plazavea', true, 580.0, 0.998, 0.001);
+        CREATE TABLE precio_unitario (
+            dt DATE, retailer VARCHAR, sku_id VARCHAR, selling_price DOUBLE, es_marketplace BOOLEAN,
+            promo_tipo VARCHAR, promo_unidades INTEGER, precio_efectivo_promo DOUBLE
+        );
+        INSERT INTO precio_unitario VALUES
+            ('2026-11-27', 'metro', 'm1', 12.0, false, '2x1', 2, 6.0);
+        """
+    )
+    from scripts.analisis.auditoria_descuentos import define_auditoria_ofertas_view
+    define_auditoria_ofertas_view(con)
+    con.close()
+
+    output_html = tmp_path / "enriched_report.html"
+    generate_weekly_report(output_path=output_html, days=7, db_path=db_path, mock_data=False)
+    content = output_html.read_text(encoding="utf-8")
+
+    # Descuentos ficticios con raw_name, brand y URL clickeable
+    assert "Aceite Primor 1L" in content
+    assert "Primor" in content
+    assert 'href="https://www.plazavea.com.pe/aceite-primor-1l/p"' in content
+
+    # Salud operativa SLA 7d, campaña actual, top promos multicombo y filtro JS client-side
+    assert "Salud Operativa" in content
+    assert "100.0%" in content
+    assert "Black Friday" in content
+    assert "Promociones Multicombo" in content
+    assert "2x1" in content
+    assert 'id="table-filter"' in content
+    assert "<script src=" not in content
+
+
 def test_weekly_systemd_units_aligned_with_daily_and_env_file() -> None:
     svc = (ROOT_DIR / "ops" / "systemd" / "retail-intel-weekly.service").read_text(encoding="utf-8")
     assert "EnvironmentFile=-%h/.config/retail-intel-pe/env" in svc
