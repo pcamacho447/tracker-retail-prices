@@ -1,0 +1,72 @@
+{
+  "schema_version": 1,
+  "default_baseline_days": 12,
+  "campaigns": [
+    {
+      "id": "escolar_2026",
+      "name": "Campaña Escolar 2026",
+      "start_date": "2026-02-15",
+      "end_date": "2026-03-15",
+      "baseline_days": 14
+    },
+    {
+      "id": "dia_madre_2026",
+      "name": "Día de la Madre 2026",
+      "start_date": "2026-05-01",
+      "end_date": "2026-05-10",
+      "baseline_days": 10
+    },
+    {
+      "id": "cyber_wow_julio_2026",
+      "name": "Cyber Wow Julio 2026",
+      "start_date": "2026-07-06",
+      "end_date": "2026-07-10",
+      "baseline_days": 10
+    },
+    {
+      "id": "fiestas_patrias_2026",
+      "name": "Fiestas Patrias 2026",
+      "start_date": "2026-07-20",
+      "end_date": "2026-07-31",
+      "baseline_days": 9
+    },
+    {
+      "id": "black_friday_cyber_2026",
+      "name": "Black Friday & Cyber 2026",
+      "start_date": "2026-11-27",
+      "end_date": "2026-12-02",
+      "baseline_days": 12,
+      "phases": [
+        {
+          "name": "PRE_BF",
+          "start_date": "2026-11-15",
+          "end_date": "2026-11-26"
+        },
+        {
+          "name": "BLACK_FRIDAY",
+          "start_date": "2026-11-27",
+          "end_date": "2026-11-29"
+        },
+        {
+          "name": "CYBER",
+          "start_date": "2026-11-30",
+          "end_date": "2026-12-02"
+        }
+      ]
+    },
+    {
+      "id": "navidad_2026",
+      "name": "Navidad 2026",
+      "start_date": "2026-12-15",
+      "end_date": "2026-12-25",
+      "baseline_days": 12
+    },
+    {
+      "id": "ano_nuevo_2027",
+      "name": "Año Nuevo 2027",
+      "start_date": "2026-12-26",
+      "end_date": "2027-01-03",
+      "baseline_days": 0
+    }
+  ]
+}

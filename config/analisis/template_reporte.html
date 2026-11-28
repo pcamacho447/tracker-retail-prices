@@ -82,6 +82,39 @@
     .num { text-align: right; font-variant-numeric: tabular-nums; }
     .badge-warn { color: var(--warn); font-weight: 600; }
     .badge-danger { color: var(--danger); font-weight: 600; }
+    .badge-ok { color: var(--accent); font-weight: 600; }
+    .banner {
+      background: var(--card);
+      border-left: 4px solid var(--accent);
+      border-top: 1px solid var(--border);
+      border-right: 1px solid var(--border);
+      border-bottom: 1px solid var(--border);
+      border-radius: 10px;
+      padding: 12px 16px;
+      margin-bottom: 20px;
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      flex-wrap: wrap;
+      gap: 12px;
+    }
+    .filter-bar {
+      margin-bottom: 20px;
+      display: flex;
+      gap: 12px;
+      align-items: center;
+    }
+    .filter-bar input {
+      flex: 1;
+      padding: 10px 14px;
+      border-radius: 8px;
+      border: 1px solid var(--border);
+      background: var(--card);
+      color: var(--text);
+      font-size: 0.95rem;
+    }
+    a.prod-link { color: var(--accent); text-decoration: none; font-weight: 500; }
+    a.prod-link:hover { text-decoration: underline; }
     svg text { fill: var(--text); font-family: inherit; }
   </style>
 </head>
@@ -95,12 +128,32 @@
       <button class="theme-btn" type="button" onclick="toggleTheme()">Cambiar tema</button>
     </header>
 
+    <div class="banner">
+      <div><strong>Campaña Activa:</strong> $campaign_label</div>
+      <div class="meta">$campaign_window</div>
+    </div>
+
     <div class="grid">
       <div class="card"><div class="kpi-label">Productos comparados (≥2 tiendas)</div><div class="kpi-val">$kpi_mismo_producto</div></div>
       <div class="card"><div class="kpi-label">Canasta Básica INEI (ahorro MP)</div><div class="kpi-val">$kpi_ahorro_mp</div></div>
       <div class="card"><div class="kpi-label">Descuentos Ficticios detectados</div><div class="kpi-val">$kpi_descuentos_ficticios</div></div>
       <div class="card"><div class="kpi-label">Alertas de Shrinkflation</div><div class="kpi-val">$kpi_shrinkflation</div></div>
+      <div class="card"><div class="kpi-label">SLA Corrida Limpia (7d)</div><div class="kpi-val">$kpi_sla_7d</div></div>
     </div>
+
+    <div class="filter-bar">
+      <input type="search" id="table-filter" placeholder="Filtrar tablas por producto, marca, cadena o promoción..." aria-label="Filtrar tablas" />
+    </div>
+
+    <section class="card">
+      <h2>Salud Operativa y SLA (últimos $days días)</h2>
+      <table data-sortable>
+        <thead>
+          <tr><th>Cadena</th><th class="num">Corridas</th><th class="num">Limpias (%)</th><th class="num">Duración Media (min)</th><th class="num">Cobertura (%)</th><th class="num">Error HTTP (%)</th></tr>
+        </thead>
+        <tbody>$rows_sla</tbody>
+      </table>
+    </section>
 
     <section class="card">
       <h2>Canasta Básica INEI: Marcas Líderes vs. Marca Propia</h2>
@@ -110,6 +163,16 @@
           <tr><th>Cadena</th><th class="num">Tipos</th><th class="num">Canasta Líder (S/)</th><th class="num">Marca Propia (S/)</th><th class="num">Ahorro (%)</th></tr>
         </thead>
         <tbody>$rows_canasta</tbody>
+      </table>
+    </section>
+
+    <section class="card">
+      <h2>Top Promociones Multicombo</h2>
+      <table data-sortable>
+        <thead>
+          <tr><th>Cadena</th><th>Producto</th><th>Tipo Promo</th><th class="num">Unidades</th><th class="num">Unit. Normal (S/)</th><th class="num">Efectivo c/u (S/)</th><th class="num">Ahorro (%)</th></tr>
+        </thead>
+        <tbody>$rows_promos</tbody>
       </table>
     </section>
 
@@ -127,7 +190,7 @@
       <h2>Auditoría de Descuentos Ficticios (30d)</h2>
       <table data-sortable>
         <thead>
-          <tr><th>Fecha</th><th>Cadena</th><th>SKU</th><th class="num">Lista (S/)</th><th class="num">Venta (S/)</th><th class="num">Inflación Lista (%)</th><th class="num">vs Mediana 30d (%)</th></tr>
+          <tr><th>Fecha</th><th>Cadena</th><th>Producto</th><th>Marca</th><th class="num">Lista (S/)</th><th class="num">Venta (S/)</th><th class="num">Inflación Lista (%)</th><th class="num">vs Mediana 30d (%)</th></tr>
         </thead>
         <tbody>$rows_descuentos</tbody>
       </table>
@@ -148,6 +211,17 @@
       var b = document.body;
       if (b.classList.contains('dark')) { b.classList.remove('dark'); b.classList.add('light'); }
       else { b.classList.remove('light'); b.classList.add('dark'); }
+    }
+    var filterInput = document.getElementById('table-filter');
+    if (filterInput) {
+      filterInput.addEventListener('input', function() {
+        var q = filterInput.value.trim().toLowerCase();
+        document.querySelectorAll('table[data-sortable] tbody tr').forEach(function(tr) {
+          if (tr.querySelector('td[colspan]')) return;
+          var txt = (tr.innerText || '').toLowerCase();
+          tr.style.display = (!q || txt.indexOf(q) !== -1) ? '' : 'none';
+        });
+      });
     }
     document.querySelectorAll('table[data-sortable] th').forEach(function(th) {
       th.addEventListener('click', function() {

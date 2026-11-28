@@ -1079,12 +1079,32 @@ def write_report(
 
 
 def notify(message: str) -> None:
-    """Sends desktop notification via notify-send if available."""
-    if shutil.which("notify-send"):
-        try:
-            subprocess.run(["notify-send", "retail-intel-pe daily run", message], check=False)
-        except Exception:
-            pass
+    """Sends notification via remote channels (ntfy/Telegram) and local notify-send fail-safely."""
+    try:
+        from scripts.notificador import send_notification
+
+        send_notification("retail-intel-pe daily run", message, severity="INFO")
+    except Exception:
+        if shutil.which("notify-send"):
+            try:
+                subprocess.run(["notify-send", "retail-intel-pe daily run", message], check=False)
+            except Exception:
+                pass
+
+
+_DEFAULT_NOTIFY = notify
+
+
+def _dispatch_notify(message: str, *, severity: str = "INFO") -> None:
+    if notify is not _DEFAULT_NOTIFY:
+        notify(message)
+        return
+    try:
+        from scripts.notificador import send_notification
+
+        send_notification("retail-intel-pe daily run", message, severity=severity)
+    except Exception:
+        notify(message)
 
 
 def main(
@@ -1116,7 +1136,7 @@ def main(
     free_gib = shutil.disk_usage(data_dir if data_dir.exists() else repo).free / (1024**3)
     if free_gib < MIN_FREE_GIB:
         msg = f"Insufficient disk space: {free_gib:.1f} GiB free, need {MIN_FREE_GIB} GiB"
-        notify(msg)
+        _dispatch_notify(msg, severity="CRITICAL")
         print(msg, file=sys.stderr)
         return 3
 
@@ -1124,7 +1144,7 @@ def main(
     binary = repo / "rust-ingestor" / "target" / "release" / "ingestor"
     if not args.dry_run and not binary.exists():
         msg = f"Ingestor binary not found at {binary}"
-        notify(msg)
+        _dispatch_notify(msg, severity="CRITICAL")
         print(msg, file=sys.stderr)
         return 4
 
@@ -1149,7 +1169,7 @@ def main(
 
     blocked_retailers = sorted({k[0] for k, res in step_results.items() if res.blocked})
     for r in blocked_retailers:
-        notify(f"{r}: la tienda respondió 403/429; se dejó por hoy")
+        _dispatch_notify(f"{r}: la tienda respondió 403/429; se dejó por hoy", severity="CRITICAL")
 
     # 4. In-process gate evaluation
     if str(repo) not in sys.path:
@@ -1277,7 +1297,10 @@ def main(
 
     # 7. Exit code
     if violations:
-        notify(f"Daily run finished with {len(violations)} violations: {', '.join(violations)}")
+        from scripts.notificador import classify_violation_severity
+
+        sev = classify_violation_severity(violations)
+        _dispatch_notify(f"Daily run finished with {len(violations)} violations: {', '.join(violations)}", severity=sev)
         return 1
 
     return 0

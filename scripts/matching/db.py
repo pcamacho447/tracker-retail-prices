@@ -236,13 +236,35 @@ def apply_migrations(
     return {"applied": newly_applied, "skipped": skipped}
 
 
+def rotate_backups(
+    backup_dir: Path,
+    *,
+    keep: int = 4,
+    pattern: str = "retail_intel_*.dump",
+) -> list[Path]:
+    """Conserva los `keep` respaldos `.dump` más recientes y elimina los antiguos (y su `.sha256`)."""
+    backup_dir = Path(backup_dir)
+    if keep < 1 or not backup_dir.exists():
+        return []
+    dumps = sorted(backup_dir.glob(pattern), key=lambda p: (p.stat().st_mtime, p.name), reverse=True)
+    deleted: list[Path] = []
+    for old_dump in dumps[keep:]:
+        sha_path = Path(str(old_dump) + ".sha256")
+        if sha_path.exists():
+            sha_path.unlink()
+        old_dump.unlink()
+        deleted.append(old_dump)
+    return deleted
+
+
 def backup_db(
     out_path: Path,
     *,
     database: str | None = None,
     env: dict[str, str] | None = None,
+    keep: int = 4,
 ) -> dict[str, str]:
-    """Genera un respaldo custom de PostgreSQL con pg_dump y escribe su archivo .sha256."""
+    """Genera un respaldo custom de PostgreSQL con pg_dump, escribe .sha256 y rota antiguos."""
     out_path = Path(out_path)
     out_path.parent.mkdir(parents=True, exist_ok=True)
     tmp_path = out_path.with_suffix(out_path.suffix + ".tmp")
@@ -267,4 +289,5 @@ def backup_db(
     sha = hashlib.sha256(out_path.read_bytes()).hexdigest()
     sha_path = Path(str(out_path) + ".sha256")
     sha_path.write_text(f"{sha}  {out_path.name}\n", encoding="utf-8")
+    rotate_backups(out_path.parent, keep=keep)
     return {"dump_path": str(out_path), "sha256_path": str(sha_path), "sha256": sha}

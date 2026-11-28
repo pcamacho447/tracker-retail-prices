@@ -467,4 +467,133 @@ def test_open_history_equivalentes_ranks_cheapest_by_unit_price_across_brands(tm
         con.close()
 
 
+def test_gold_views_expose_multicombo_promo_columns(tmp_path: Path) -> None:
+    import duckdb
+    import polars as pl
+
+    repo = tmp_path
+    dt = date(2026, 11, 26)
+    period = "2026-11_2026-12"
+
+    _write_test_precios(
+        repo,
+        dt,
+        [
+            {
+                "retailer": "metro",
+                "sku_id": "m1",
+                "selling_price": 10.0,
+                "list_price": 10.0,
+                "promociones": ["2x1 en seleccionados"],
+            },
+            {
+                "retailer": "plazavea",
+                "sku_id": "pv1",
+                "selling_price": 9.5,
+                "list_price": 10.0,
+                "promociones": [],
+            },
+        ],
+    )
+    _write_test_productos(
+        repo,
+        period,
+        [
+            {"retailer": "metro", "sku_id": "m1", "raw_name": "Leche Gloria 1L", "brand": "Gloria"},
+            {"retailer": "plazavea", "sku_id": "pv1", "raw_name": "Leche Gloria 1L", "brand": "Gloria"},
+        ],
+    )
+
+    fichas_dir = repo / "data" / "tablas" / "fichas"
+    fichas_dir.mkdir(parents=True, exist_ok=True)
+    pl.DataFrame(
+        {
+            "retailer": ["metro", "plazavea"],
+            "sku_id": ["m1", "pv1"],
+            "marca_norm": ["gloria", "gloria"],
+            "marca_madre": ["gloria", "gloria"],
+            "combo": [False, False],
+            "al_peso": [False, False],
+            "unidades": [1, 1],
+            "contenido_total": [1000.0, 1000.0],
+            "contenido_unidad_base": ["ml", "ml"],
+            "medida_base": ["L", "L"],
+            "factor_base": [1.0, 1.0],
+            "envase": ["caja", "caja"],
+            "estado_ficha": ["ok", "ok"],
+        }
+    ).write_parquet(fichas_dir / "fichas.parquet")
+
+    id_dir = repo / "data" / "tablas" / "identidad"
+    id_dir.mkdir(parents=True, exist_ok=True)
+    ti = "ti_gloria"
+    cg = "cg_leche"
+    pl.DataFrame(
+        {
+            "trade_item_id": [ti],
+            "brand": ["gloria"],
+            "commercial_description": ["Leche Gloria 1L"],
+            "estado": ["confirmado"],
+            "contenido_total": [1000.0],
+            "contenido_unidad_base": ["ml"],
+            "combo": [False],
+            "pack_units": [1],
+        }
+    ).write_parquet(id_dir / "dim_trade_item.parquet")
+    pl.DataFrame(
+        {
+            "retailer": ["metro", "plazavea"],
+            "sku_id": ["m1", "pv1"],
+            "trade_item_id": [ti, ti],
+            "match_method": ["N1", "N1"],
+        }
+    ).write_parquet(id_dir / "bridge_sku_trade_item_vigente.parquet")
+    pl.DataFrame(
+        {
+            "comparison_group_id": [cg],
+            "group_code": ["leche:entera:900_1100ml"],
+            "category_id": ["lacteos"],
+            "comparison_unit": ["L"],
+            "group_description": ["Leche entera 1L"],
+            "rule_version": ["cg-v1.0.0"],
+        }
+    ).write_parquet(id_dir / "dim_comparison_group.parquet")
+    pl.DataFrame(
+        {
+            "trade_item_id": [ti],
+            "comparison_group_id": [cg],
+            "rule_version": ["cg-v1.0.0"],
+        }
+    ).write_parquet(id_dir / "bridge_trade_item_comparison_group.parquet")
+
+    db_path, rejected = open_history(repo)
+    assert rejected == []
+    assert db_path is not None
+
+    con = duckdb.connect(str(db_path), read_only=True)
+    try:
+        pu_row = con.execute(
+            "SELECT promo_tipo, promo_unidades, precio_efectivo_promo FROM precio_unitario WHERE sku_id = 'm1'"
+        ).fetchone()
+        assert pu_row == ("2x1", 2, pytest.approx(5.0))
+
+        pu_empty = con.execute(
+            "SELECT promo_tipo, promo_unidades, precio_efectivo_promo FROM precio_unitario WHERE sku_id = 'pv1'"
+        ).fetchone()
+        assert pu_empty == (None, None, None)
+
+        mp_row = con.execute(
+            "SELECT promo_tipo, promo_unidades, precio_efectivo_promo FROM mismo_producto WHERE trade_item_id = 'ti_gloria'"
+        ).fetchone()
+        assert mp_row == ("2x1", 2, pytest.approx(5.0))
+
+        eq_row = con.execute(
+            "SELECT promo_tipo, promo_unidades, precio_efectivo_promo FROM equivalentes WHERE sku_id = 'm1'"
+        ).fetchone()
+        assert eq_row == ("2x1", 2, pytest.approx(5.0))
+    finally:
+        con.close()
+
+
+
 

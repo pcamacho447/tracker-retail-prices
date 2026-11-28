@@ -9,6 +9,7 @@ Type=oneshot
 EnvironmentFile=-%h/.config/retail-intel-pe/env
 WorkingDirectory=%h/projects/tracker_retail_prices
 ExecStart=%h/projects/tracker_retail_prices/.venv/bin/python scripts/reporte_semanal.py
+ExecStartPost=-%h/projects/tracker_retail_prices/.venv/bin/python -m scripts.matching.identidad --backup --if-configured
 Nice=10
 TimeoutStartSec=30min
 StandardOutput=journal
