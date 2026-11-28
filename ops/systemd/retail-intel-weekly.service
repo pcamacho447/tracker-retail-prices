@@ -1,10 +1,18 @@
 [Unit]
-Description=Retail Intel PE Weekly Analysis Report Generator
-After=network.target
+Description=Retail Pricing Intelligence Peru - Weekly Analysis Report Generator
+Documentation=file://%h/projects/tracker_retail_prices/docs/operacion-diaria.md
+After=network-online.target
+Wants=network-online.target
 
 [Service]
 Type=oneshot
+EnvironmentFile=-%h/.config/retail-intel-pe/env
 WorkingDirectory=%h/projects/tracker_retail_prices
 ExecStart=%h/projects/tracker_retail_prices/.venv/bin/python scripts/reporte_semanal.py
+Nice=10
+TimeoutStartSec=30min
 StandardOutput=journal
 StandardError=journal
+
+[Install]
+WantedBy=default.target

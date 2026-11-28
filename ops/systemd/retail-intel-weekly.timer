@@ -1,9 +1,11 @@
 [Unit]
-Description=Run Retail Intel PE weekly report every Sunday at 23:00 PET
+Description=Trigger Retail Pricing Intelligence Weekly Report on Sundays at 23:00 Lima
+Documentation=file://%h/projects/tracker_retail_prices/docs/operacion-diaria.md
 
 [Timer]
 OnCalendar=Sun *-*-* 23:00:00 America/Lima
 Persistent=true
+RandomizedDelaySec=5min
 
 [Install]
 WantedBy=timers.target

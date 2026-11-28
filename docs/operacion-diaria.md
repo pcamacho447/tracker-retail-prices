@@ -28,9 +28,11 @@ La recolección se ejecuta una vez al día a las **06:00 America/Lima (UTC-5)** 
 
 ## 2. Gestión del Temporizador Systemd (`systemd --user`)
 
-Las unidades de systemd se encuentran en `ops/systemd/`:
-- `retail-intel-daily.service`: Unidad `Type=oneshot` que invoca `scripts/daily_run.py`.
+Las unidades de systemd se encuentran en `ops/systemd/` y se instalan con `make install-timer`:
+- `retail-intel-daily.service`: Unidad `Type=oneshot` que carga `EnvironmentFile=-%h/.config/retail-intel-pe/env` e invoca `scripts/daily_run.py`.
 - `retail-intel-daily.timer`: Temporizador con `OnCalendar=*-*-* 06:00:00 America/Lima` y `Persistent=true`.
+- `retail-intel-weekly.service`: Unidad `Type=oneshot` que carga `EnvironmentFile=-%h/.config/retail-intel-pe/env` e invoca `scripts/reporte_semanal.py`.
+- `retail-intel-weekly.timer`: Temporizador semanal con `OnCalendar=Sun *-*-* 23:00:00 America/Lima` y `Persistent=true`.
 
 ### Pasos de Activación (a cargo del propietario)
 

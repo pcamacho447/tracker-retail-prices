@@ -53,3 +53,66 @@ def test_generate_weekly_report_reads_real_duckdb_views(tmp_path: Path) -> None:
     content = output_html.read_text(encoding="utf-8")
     assert "plazavea" in content
     assert "Leche Gloria 400g" in content
+
+
+def test_weekly_systemd_units_aligned_with_daily_and_env_file() -> None:
+    svc = (ROOT_DIR / "ops" / "systemd" / "retail-intel-weekly.service").read_text(encoding="utf-8")
+    assert "EnvironmentFile=-%h/.config/retail-intel-pe/env" in svc
+    assert "Documentation=file://%h/projects/tracker_retail_prices/docs/operacion-diaria.md" in svc
+    assert "After=network-online.target" in svc
+    assert "Wants=network-online.target" in svc
+    assert "Nice=10" in svc
+    assert "TimeoutStartSec=" in svc
+    assert "ExecStart=%h/projects/tracker_retail_prices/.venv/bin/python scripts/reporte_semanal.py" in svc
+    assert "WantedBy=default.target" in svc
+
+    tmr = (ROOT_DIR / "ops" / "systemd" / "retail-intel-weekly.timer").read_text(encoding="utf-8")
+    assert "Documentation=file://%h/projects/tracker_retail_prices/docs/operacion-diaria.md" in tmr
+    assert "OnCalendar=Sun *-*-* 23:00:00 America/Lima" in tmr
+    assert "Persistent=true" in tmr
+    assert "WantedBy=timers.target" in tmr
+
+
+def test_root_readme_covers_architecture_commands_and_valid_links() -> None:
+    import re
+
+    readme_path = ROOT_DIR / "README.md"
+    assert readme_path.exists(), "README.md raíz debe existir"
+    text = readme_path.read_text(encoding="utf-8")
+    assert not text.startswith("---\n"), "README.md no debe tener YAML frontmatter"
+
+    for token in (
+        "E1",
+        "E1.6",
+        "E1.7",
+        "E1.8",
+        "docs/analisis/reporte-precios-retail-pe.md",
+        "make release",
+        "make daily",
+        "make verify",
+        "make historial",
+        "make analisis",
+        "make reporte-semanal",
+        "make install-timer",
+    ):
+        assert token in text, f"Falta '{token}' en README.md"
+
+    links = re.findall(r"!?\[[^\]]*\]\(([^)]+)\)", text)
+    assert links, "README.md debe incluir enlaces relativos"
+    for target in links:
+        if target.startswith(("http://", "https://", "#")):
+            continue
+        rel = target.split("#", 1)[0]
+        assert (ROOT_DIR / rel).exists(), f"Enlace roto en README.md: {target}"
+
+    mermaid_blocks = re.findall(r"```mermaid\n(.*?)```", text, flags=re.DOTALL)
+    assert len(mermaid_blocks) >= 3, "README.md debe incluir los 3 diagramas Mermaid"
+    joined_mermaid = "\n".join(mermaid_blocks)
+    assert "flowchart TB" in joined_mermaid
+    assert "sequenceDiagram" in joined_mermaid
+    assert "erDiagram" in joined_mermaid
+
+    flowchart_block = next(b for b in mermaid_blocks if b.lstrip().startswith("flowchart"))
+    subgraph_count = len(re.findall(r"^\s*subgraph\b", flowchart_block, flags=re.MULTILINE))
+    end_count = len(re.findall(r"^\s*end\s*$", flowchart_block, flags=re.MULTILINE))
+    assert subgraph_count >= 4 and subgraph_count == end_count
