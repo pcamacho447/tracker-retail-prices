@@ -1,5 +1,8 @@
 # Arquitectura Fase E1 — Ingesta, Capa Bronze y Benchmark (`retail-intel-pe`)
 
+> [!NOTE]
+> Este documento conserva la especificación histórica de la **Fase E1 + E1.5 (`v0.1.5`)**. Para la arquitectura integral vigente del sistema (`v0.2.0`: `E1`–`E1.8`, capa Gold, analítica, `systemd` y CI), consultar [`docs/architecture.md`](architecture.md).
+
 **Rol BMAD:** Architect  
 **Versión:** `0.1.5`  
 **Fecha:** 2026-11-13  

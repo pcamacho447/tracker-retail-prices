@@ -183,9 +183,11 @@ make verify
 - [`config/matching/`](config/matching/) y [`config/analisis/canasta_inei.json`](config/analisis/canasta_inei.json): diccionarios determinísticos, reglas de comparación y pesos oficiales INEI.
 - [`ops/systemd/`](ops/systemd/): unidades [`retail-intel-daily.service`](ops/systemd/retail-intel-daily.service) y [`retail-intel-weekly.service`](ops/systemd/retail-intel-weekly.service) (con sus `.timer`).
 - **Guías operativas y técnicas:**
+  - [`docs/architecture.md`](docs/architecture.md) — Arquitectura integral vigente (`v0.2.0`: `E1`–`E1.8`, Gold DuckDB, analítica, `systemd` y CI).
+  - [`docs/architecture-e1.md`](docs/architecture-e1.md) — Registro histórico de la arquitectura base E1 (`v0.1.5`).
   - [`docs/operacion-diaria.md`](docs/operacion-diaria.md) — Operación del orquestador, reglas `D0`–`D13`, retención y `systemd`.
   - [`docs/tablas.md`](docs/tablas.md) — Esquemas Parquet (`precios`, `productos`), ciclo bimestral y consultas DuckDB.
   - [`docs/crawl-policy.md`](docs/crawl-policy.md) — Política de tráfico (`<= 2 req/s`), backoff y freno ante bloqueos.
-  - [`docs/architecture-e1.md`](docs/architecture-e1.md) — Arquitectura base E1 y contrato Bronze.
   - [`docs/catalog-discovery.md`](docs/catalog-discovery.md) — Descubrimiento VTEX, bisección de precios y `robots.txt`.
   - [`docs/bitacora-operativa.md`](docs/bitacora-operativa.md) — Registro histórico de incidentes y estabilizaciones.
+- **Integración continua:** [`.github/workflows/ci.yml`](.github/workflows/ci.yml) (`pytest` + `cargo test --locked`).
