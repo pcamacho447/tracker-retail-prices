@@ -27,6 +27,8 @@ DROP_MAX: float = 0.15
 PRICE_NULL_MAX: float = 0.05
 MIN_FREE_GIB: int = 5
 RETRY_DELAY_SECS: int = 600
+VTEX_SUBSLICE_RETRY_DELAY_SECS: int = 120
+MAX_VTEX_COLLECT_ATTEMPTS: int = 4
 BLOCKED_EXIT: int = 3
 LIMA: timezone = timezone(timedelta(hours=-5))
 
@@ -138,11 +140,13 @@ def plan_is_fresh(plan_path: Path, dt: date) -> bool:
         return False
 
 
-_SLICE_QUERY_RE = re.compile(r"^(C:/[^/]+/)\s+P:\[(\d+\.\d+)\s+TO\s+(\d+\.\d+)\]$")
+_SLICE_QUERY_RE = re.compile(r"^(C:/\d+(?:/\d+)*/)\s+P:\[(\d+\.\d+)\s+TO\s+(\d+\.\d+)\]$")
+_BARE_CAT_QUERY_RE = re.compile(r"^(C:/\d+(?:/\d+)*/)$")
+_SUBTRAMO_SUFFIX_RE = re.compile(r"(?:\s*\(subtramo \d+\))+$")
 
 
 def should_retry_subslice(error_msg: str, slice_def: dict[str, float]) -> list[dict[str, float]]:
-    """Splits a VTEX price slice in half when HTTP 500 cancellation persists."""
+    """Splits a VTEX price slice when HTTP 500 cancellation persists."""
     msg = error_msg.lower()
     if "500" not in msg and "the operation was canceled" not in msg:
         return []
@@ -150,7 +154,17 @@ def should_retry_subslice(error_msg: str, slice_def: dict[str, float]) -> list[d
     hi = float(slice_def["to"])
     if hi - lo <= 0.02:
         return []
-    mid = round((lo + hi) / 2.0, 3)
+    if hi > 10_000.0:
+        ga = max(lo, 1.0)
+        gb = min(hi, 10_000.0)
+        if ga < gb:
+            mid = round(math.sqrt(ga * gb), 2)
+            if not (lo < mid < hi):
+                mid = round((lo + hi) / 2.0, 3)
+        else:
+            mid = round((lo + hi) / 2.0, 3)
+    else:
+        mid = round((lo + hi) / 2.0, 3)
     return [
         {"from": lo, "to": mid},
         {"from": mid, "to": hi},
@@ -165,8 +179,8 @@ def _collect_target_path(argv: list[str], repo: Path) -> Path | None:
         return None
 
 
-def _split_failed_vtex_slices(plan_path: Path, log_path: Path) -> int:
-    """Replaces VTEX price-sliced queries that failed with HTTP 500 by half-ranges."""
+def _split_failed_vtex_slices(plan_path: Path, log_path: Path, *, since_byte: int = 0) -> int:
+    """Replaces VTEX queries that failed with HTTP 500 by finer price sub-ranges."""
     if not plan_path.exists() or not log_path.exists():
         return 0
     try:
@@ -174,8 +188,13 @@ def _split_failed_vtex_slices(plan_path: Path, log_path: Path) -> int:
     except (OSError, json.JSONDecodeError):
         return 0
 
+    with log_path.open("rb") as f:
+        if since_byte > 0:
+            f.seek(since_byte)
+        log_text = f.read().decode("utf-8", errors="replace")
+
     failed_errors: dict[str, str] = {}
-    for line in log_path.read_text(encoding="utf-8", errors="replace").splitlines():
+    for line in log_text.splitlines():
         line = line.strip()
         if not line.startswith("{"):
             continue
@@ -197,9 +216,14 @@ def _split_failed_vtex_slices(plan_path: Path, log_path: Path) -> int:
     for q_obj in plan.get("queries", []):
         q_str = q_obj.get("query", "")
         err = failed_errors.get(q_str)
-        m = _SLICE_QUERY_RE.match(q_str) if err else None
-        if err and m:
-            cat_prefix, lo_s, hi_s = m.group(1), m.group(2), m.group(3)
+        m_slice = _SLICE_QUERY_RE.match(q_str) if err else None
+        m_bare = _BARE_CAT_QUERY_RE.match(q_str) if (err and not m_slice) else None
+        if err and (m_slice or m_bare):
+            if m_slice:
+                cat_prefix, lo_s, hi_s = m_slice.group(1), m_slice.group(2), m_slice.group(3)
+            else:
+                assert m_bare is not None
+                cat_prefix, lo_s, hi_s = m_bare.group(1), "0.01", "999999.99"
             sub_slices = should_retry_subslice(err, {"from": float(lo_s), "to": float(hi_s)})
             if len(sub_slices) == 2:
                 mid_cents = math.floor(sub_slices[0]["to"] * 100.0)
@@ -208,14 +232,25 @@ def _split_failed_vtex_slices(plan_path: Path, log_path: Path) -> int:
                 if lo_cents <= mid_cents < hi_cents:
                     left_hi = mid_cents / 100.0
                     right_lo = (mid_cents + 1) / 100.0
-                    base_label = q_obj.get("label", cat_prefix)
+                    raw_label = str(q_obj.get("label", cat_prefix))
+                    clean_label = _SUBTRAMO_SUFFIX_RE.sub("", raw_label).strip()
+                    dept_prefix = clean_label.split(" · S/ ", 1)[0]
+                    has_price_label = " · S/ " in clean_label
                     new_queries.append({
                         "query": f"{cat_prefix} P:[{float(lo_s):.2f} TO {left_hi:.2f}]",
-                        "label": f"{base_label} (subtramo 1)",
+                        "label": (
+                            f"{dept_prefix} · S/ {float(lo_s):.2f} a {left_hi:.2f} (subtramo 1)"
+                            if has_price_label
+                            else f"{clean_label} (subtramo 1)"
+                        ),
                     })
                     new_queries.append({
                         "query": f"{cat_prefix} P:[{right_lo:.2f} TO {float(hi_s):.2f}]",
-                        "label": f"{base_label} (subtramo 2)",
+                        "label": (
+                            f"{dept_prefix} · S/ {right_lo:.2f} a {float(hi_s):.2f} (subtramo 2)"
+                            if has_price_label
+                            else f"{clean_label} (subtramo 2)"
+                        ),
                     })
                     split_count += 1
                     continue
@@ -274,6 +309,8 @@ def run_steps(
                     continue
 
         with log_path.open("a", encoding="utf-8") as log_file:
+            log_file.flush()
+            attempt_log_offset = log_file.tell()
             t0 = time.monotonic()
             res = runner(step.argv, cwd=repo, stdout=log_file, stderr=subprocess.STDOUT)
             dur = time.monotonic() - t0
@@ -344,27 +381,50 @@ def run_steps(
                             duration_secs=dur,
                         )
                     else:
-                        if step.retailer in VTEX_RETAILERS:
-                            cat_plan = _collect_target_path(step.argv, repo)
+                        cat_plan = (
+                            _collect_target_path(step.argv, repo)
+                            if step.retailer in VTEX_RETAILERS
+                            else None
+                        )
+                        curr_res = res
+                        curr_offset = attempt_log_offset
+                        while curr_res.returncode != 0 and curr_res.returncode != BLOCKED_EXIT:
+                            split_n = 0
                             if cat_plan is not None:
-                                split_n = _split_failed_vtex_slices(cat_plan, log_path)
+                                split_n = _split_failed_vtex_slices(
+                                    cat_plan, log_path, since_byte=curr_offset
+                                )
                                 if split_n > 0:
                                     log_file.write(
                                         f"Split {split_n} failed VTEX 500 price slice(s) in {cat_plan} before retry\n"
                                     )
                                     log_file.flush()
-                        sleep(RETRY_DELAY_SECS)
-                        t_retry = time.monotonic()
-                        res_retry = runner(
-                            step.argv, cwd=repo, stdout=log_file, stderr=subprocess.STDOUT
-                        )
-                        dur += (time.monotonic() - t_retry)
-                        attempts = 2
+
+                            if attempts == 1:
+                                sleep(RETRY_DELAY_SECS)
+                            elif (
+                                step.retailer in VTEX_RETAILERS
+                                and split_n > 0
+                                and attempts < MAX_VTEX_COLLECT_ATTEMPTS
+                            ):
+                                sleep(VTEX_SUBSLICE_RETRY_DELAY_SECS)
+                            else:
+                                break
+
+                            log_file.flush()
+                            curr_offset = log_file.tell()
+                            t_retry = time.monotonic()
+                            curr_res = runner(
+                                step.argv, cwd=repo, stdout=log_file, stderr=subprocess.STDOUT
+                            )
+                            dur += time.monotonic() - t_retry
+                            attempts += 1
+
                         results[key] = StepResult(
-                            returncode=res_retry.returncode,
+                            returncode=curr_res.returncode,
                             attempts=attempts,
                             log_path=log_path,
-                            blocked=(res_retry.returncode == BLOCKED_EXIT),
+                            blocked=(curr_res.returncode == BLOCKED_EXIT),
                             duration_secs=dur,
                         )
                 else:
@@ -543,6 +603,10 @@ def summarize_day(
                 parsed_slices.append(
                     (q_name, m_slice.group(1), float(m_slice.group(2)), float(m_slice.group(3)))
                 )
+            else:
+                m_bare = _BARE_CAT_QUERY_RE.match(q_name)
+                if m_bare:
+                    parsed_slices.append((q_name, m_bare.group(1), 0.01, 999999.99))
         superseded_parents = {
             q_parent
             for q_parent, cat_p, lo_p, hi_p in parsed_slices

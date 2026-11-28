@@ -36,7 +36,7 @@ Todos los controles HTTP están centralizados en `RateLimitedHttpClient` (`rust-
 | **Concurrencia HTTP** | Secuencial por corrida CLI | Instancia única compartida entre listado y PDPs, espera asíncrona sobre limitador |
 | **Timeout por petición** | **`20 s`** | Timeout de conexión y lectura |
 | **Reintentos máximos** | **`3` reintentos** | Hasta 4 intentos totales por URL en errores transitorios |
-| **Política de backoff** | Exponencial **`500 ms * 2^attempt`** | Intervalos: `500 ms`, `1000 ms`, `2000 ms` |
+| **Política de backoff** | Exponencial **`500 ms * 2^attempt`** (`429`/transporte) y **`4,000 ms * 2^attempt`** (`5xx`) | Intervalos `500 ms, 1,000 ms, 2,000 ms` para `429`/transporte; `4 s, 8 s, 16 s` (`28 s` acumulados) para `5xx` a fin de superar el caché negativo de borde CDN (~10–20 s) |
 | **Códigos HTTP exitosos** | Cualquier `2xx` | Incluye `200 OK` y `206 Partial Content` (VTEX) |
 | **Condiciones reintentables** | HTTP `429`, HTTP `5xx` (`500..=599`), errores de transporte y lectura | Espera y reintenta; respeta cabecera `Retry-After` si viene en 429 |
 | **Condiciones NO reintentables** | Otros códigos `4xx` (p. ej. `403`, `404`) | Abortan inmediatamente la petición sin reintento local |

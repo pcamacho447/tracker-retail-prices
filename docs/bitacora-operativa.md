@@ -41,3 +41,22 @@ El equipo anfitrión local donde se ejecutan los servicios systemd del proyecto 
   3. **Resiliencia VTEX HTTP 500 (`scripts/daily_run.py`):** Agregada subdivisión automática de tramos de precio (`should_retry_subslice`) antes del reintento cuando una categoría VTEX falla con HTTP 500 (`"The operation was canceled."`).
   4. **Unidades systemd:** Verificadas con `systemd-analyze --user verify ops/systemd/retail-intel-daily.service ops/systemd/retail-intel-daily.timer` sin errores.
 - **Pendiente de confirmación con el propietario (en repo raíz):** Merge a `main`, `make kpis-backfill` sobre `data/reports/kpis_diarios.parquet`, `make install-timer` y `systemctl --user enable --now retail-intel-daily.timer` (sin tocar `state/tottus_ean_cache.json`).
+
+---
+
+### OPS-2026-11-27: Diagnóstico y Cierre de Brecha Plaza Vea (VTEX HTTP 500 y SLA > 90 %)
+
+- **Contexto:** En la corrida del `2026-11-27`, **Metro** (`14,025/14,025 = 100.0 %`), **Wong** (`19,302/19,302 = 100.0 %`) y **Tottus** (`9,319/9,387 = 99.28 %`) cerraron sin violaciones. **Plaza Vea** fue el único bloqueador (`51,311/53,916 = 95.17 %`), activando `D1_RETAILER_FAILED:plazavea`, `D2_INCOMPLETE:plazavea` y `D3_LOW_COVERAGE:plazavea`, y manteniendo el `SLA Corrida Limpia (7 días)` en `16.7 %` (`1/6`).
+- **Categorías fallidas en `data/logs/dt=2026-11-27/plazavea-collect.log`:**
+  - *Intento 1 (`617f5537`):* 10 tramos fallaron con HTTP 500 (`"The operation was canceled."`): 6 en `C:/297/`, 1 en `C:/399/`, 1 en `C:/620/`, 1 en `C:/431/` y 1 en `C:/478/`.
+  - *Intento 2 (`a09d5986`, tras 1 split):* Se recuperaron por completo `Limpieza` (`99.61 %`), `Abarrotes` (`100.0 %`) y `Desayunos` (`100.0 %`), más 7 subtramos de `C:/297/` y `C:/620/`. Persistieron **7 subtramos** bajo `D3_LOW_COVERAGE`:
+    - `C:/297/` (*Cuidado Personal y Salud*, 95.0 % marketplace): `31,704 / 33,609` (**`94.33 %`**, brecha de `1,905` productos en `P:[8.91 TO 17.80]`, `P:[52.51 TO 56.26]`, `P:[165.94 TO 177.84]`, `P:[177.85 TO 191.61]`, `P:[191.62 TO 205.38]` y `P:[276.71 TO 316.25]`).
+    - `C:/620/` (*Mascotas*, 93.4 % marketplace): `5,964 / 6,494` (**`91.84 %`**, brecha de `530` productos en `P:[43.96 TO 56.26]`).
+- **Causa raíz verificada en logs (7 días):**
+  1. **Negative-caching CDN en VTEX (`http.rs`):** 61 de 61 eventos HTTP 500 (`183` reintentos) devolvieron error en `10–17.5 ms` desde caché de borde porque la ventana total de backoff (`0.5s + 1s + 2s = 3.5s`) era menor que el TTL de error del CDN.
+  2. **Reintento único (`daily_run.py`):** `run_steps` detenía el recolector tras `attempts == 2`, sin ejecutar una segunda o tercera subdivisión sobre los 7 subtramos remanentes.
+  3. **Corte aritmético en rangos abiertos (`should_retry_subslice`):** `[0.01 TO 999999.99]` cortaba en `S/ 500,000.00`, dejando toda la carga en el subtramo 1.
+- **Correcciones implementadas:**
+  1. Backoff mínimo de `4,000 ms` base (`4s, 8s, 16s` = `28s` acumulados) para respuestas HTTP `5xx` en `rust-ingestor/crates/ingestor/src/http.rs`.
+  2. Convergencia multi-pasada en `scripts/daily_run.py` (`MAX_VTEX_COLLECT_ATTEMPTS = 4`, `VTEX_SUBSLICE_RETRY_DELAY_SECS = 120`), corte geométrico para rangos `> S/ 10,000`, lectura incremental de logs por byte offset (`since_byte`), soporte de consultas planas (`C:/d/`) y limpieza de etiquetas `(subtramo N)`.
+  3. Actualización de `docs/crawl-policy.md`, `docs/operacion-diaria.md` y pruebas en `tests/test_daily_vtex_resilience.py` y `http.rs`.

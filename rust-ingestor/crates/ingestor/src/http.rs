@@ -14,6 +14,25 @@ pub const DEFAULT_USER_AGENT: &str = concat!(
     " (proyecto personal no comercial; +https://github.com/pcamacho447/retail-intel-pe)"
 );
 
+pub const HTTP_5XX_MIN_BASE_BACKOFF_MS: u64 = 4_000;
+
+pub(crate) fn compute_backoff_ms(
+    base_backoff_ms: u64,
+    attempt: u32,
+    is_server_error: bool,
+    retry_after_ms: Option<u64>,
+) -> u64 {
+    let shift = attempt.min(16);
+    let effective_base = if is_server_error && base_backoff_ms >= 500 {
+        base_backoff_ms.max(HTTP_5XX_MIN_BASE_BACKOFF_MS)
+    } else {
+        base_backoff_ms
+    };
+    effective_base
+        .saturating_mul(1u64 << shift)
+        .max(retry_after_ms.unwrap_or(0))
+}
+
 #[derive(Debug)]
 pub struct HttpStatusError {
     pub url: String,
@@ -189,6 +208,7 @@ impl RateLimitedHttpClient {
                                         attempt,
                                         url,
                                         &format!("body read error: {err}"),
+                                        false,
                                         None,
                                     )
                                     .await;
@@ -223,6 +243,7 @@ impl RateLimitedHttpClient {
                                 attempt,
                                 url,
                                 &format!("HTTP {status}"),
+                                (500..=599).contains(&status),
                                 retry_after_ms,
                             )
                             .await;
@@ -254,8 +275,14 @@ impl RateLimitedHttpClient {
                 Err(err) => {
                     self.requests_error.fetch_add(1, Ordering::Relaxed);
                     if attempt < self.max_retries {
-                        self.sleep_backoff(attempt, url, &format!("transport error: {err}"), None)
-                            .await;
+                        self.sleep_backoff(
+                            attempt,
+                            url,
+                            &format!("transport error: {err}"),
+                            false,
+                            None,
+                        )
+                        .await;
                         continue;
                     }
                     return Err(anyhow!(
@@ -274,11 +301,15 @@ impl RateLimitedHttpClient {
         attempt: u32,
         url: &str,
         reason: &str,
+        is_server_error: bool,
         retry_after_ms: Option<u64>,
     ) {
-        let shift = attempt.min(16);
-        let exp_backoff_ms = self.base_backoff_ms.saturating_mul(1u64 << shift);
-        let backoff_ms = exp_backoff_ms.max(retry_after_ms.unwrap_or(0));
+        let backoff_ms = compute_backoff_ms(
+            self.base_backoff_ms,
+            attempt,
+            is_server_error,
+            retry_after_ms,
+        );
         tracing::warn!(
             url = url,
             attempt = attempt + 1,
@@ -704,5 +735,28 @@ mod tests {
             .await
             .unwrap_err();
         assert_eq!(blocking_status(&err_500), None);
+    }
+
+    #[test]
+    fn compute_backoff_ms_uses_4s_base_for_5xx_and_keeps_500ms_for_other_errors() {
+        assert_eq!(HTTP_5XX_MIN_BASE_BACKOFF_MS, 4_000);
+
+        // 5xx with production base (500ms): 4s, 8s, 16s (28s total to clear CDN negative-cache TTL)
+        assert_eq!(compute_backoff_ms(500, 0, true, None), 4_000);
+        assert_eq!(compute_backoff_ms(500, 1, true, None), 8_000);
+        assert_eq!(compute_backoff_ms(500, 2, true, None), 16_000);
+
+        // 429 or transport error with production base (500ms): keeps 500ms, 1000ms, 2000ms
+        assert_eq!(compute_backoff_ms(500, 0, false, None), 500);
+        assert_eq!(compute_backoff_ms(500, 1, false, None), 1_000);
+        assert_eq!(compute_backoff_ms(500, 2, false, None), 2_000);
+
+        // Test clients with small base (<500ms) remain fast
+        assert_eq!(compute_backoff_ms(5, 0, true, None), 5);
+        assert_eq!(compute_backoff_ms(5, 2, true, None), 20);
+
+        // Retry-After overrides if larger
+        assert_eq!(compute_backoff_ms(500, 0, true, Some(10_000)), 10_000);
+        assert_eq!(compute_backoff_ms(500, 0, true, Some(1_000)), 4_000);
     }
 }
