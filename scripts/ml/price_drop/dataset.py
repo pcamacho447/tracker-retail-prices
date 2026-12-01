@@ -377,9 +377,10 @@ def build_dataset(
         """
     )
 
-    n_raw_own = int(con.execute("SELECT COUNT(*) FROM _pd_base").fetchone()[0])
+    raw_cnt_row = con.execute("SELECT COUNT(*) FROM _pd_base").fetchone()
+    n_raw_own = int(raw_cnt_row[0]) if raw_cnt_row is not None else 0
     max_dt_row = con.execute("SELECT MAX(dt) FROM _pd_base").fetchone()
-    if n_raw_own == 0 or max_dt_row[0] is None:
+    if n_raw_own == 0 or max_dt_row is None or max_dt_row[0] is None:
         return pl.DataFrame(), {"n_raw_own_channel": 0, "n_labeled_rows": 0}
     max_dt: date = max_dt_row[0]
     right_censor_cutoff = max_dt - timedelta(days=h_days)
@@ -566,26 +567,23 @@ def build_dataset(
         """
     )
 
-    n_right_censored = int(
-        con.execute(f"SELECT COUNT(*) FROM _pd_base WHERE dt > DATE '{right_censor_cutoff.isoformat()}'").fetchone()[0]
-    )
-    n_low_ret_cov = int(
-        con.execute(
-            f"SELECT COUNT(*) FROM _pd_targets WHERE retailer_future_capture_days < {int(cfg.min_retailer_window_days)}"
-        ).fetchone()[0]
-    )
-    n_outliers = int(
-        con.execute(
-            f"""
-            SELECT COUNT(*)
-            FROM _pd_targets t
-            JOIN _pd_base b USING (dt, retailer, sku_id)
-            WHERE t.retailer_future_capture_days >= {int(cfg.min_retailer_window_days)}
-              AND t.obs_future_days > 0
-              AND (b.target_price - t.min_p_fut) / b.target_price > {float(cfg.max_valid_drop_pct)}
-            """
-        ).fetchone()[0]
-    )
+    rc_row = con.execute(f"SELECT COUNT(*) FROM _pd_base WHERE dt > DATE '{right_censor_cutoff.isoformat()}'").fetchone()
+    n_right_censored = int(rc_row[0]) if rc_row is not None else 0
+    low_cov_row = con.execute(
+        f"SELECT COUNT(*) FROM _pd_targets WHERE retailer_future_capture_days < {int(cfg.min_retailer_window_days)}"
+    ).fetchone()
+    n_low_ret_cov = int(low_cov_row[0]) if low_cov_row is not None else 0
+    out_row = con.execute(
+        f"""
+        SELECT COUNT(*)
+        FROM _pd_targets t
+        JOIN _pd_base b USING (dt, retailer, sku_id)
+        WHERE t.retailer_future_capture_days >= {int(cfg.min_retailer_window_days)}
+          AND t.obs_future_days > 0
+          AND (b.target_price - t.min_p_fut) / b.target_price > {float(cfg.max_valid_drop_pct)}
+        """
+    ).fetchone()
+    n_outliers = int(out_row[0]) if out_row is not None else 0
 
     df_arrow = con.execute(
         f"""
@@ -679,7 +677,8 @@ def build_dataset(
 
     n_labeled = df.height
     n_stockouts = int(df["is_stockout_7d"].sum()) if n_labeled > 0 else 0
-    pos_rate = float(df["y_drop"].mean()) if n_labeled > 0 else 0.0
+    mean_y = df["y_drop"].mean() if n_labeled > 0 else 0.0
+    pos_rate = float(mean_y) if isinstance(mean_y, (int, float)) else 0.0
 
     audit_meta: dict[str, Any] = {
         "n_raw_own_channel": n_raw_own,

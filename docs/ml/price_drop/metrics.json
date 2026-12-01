@@ -1,0 +1,379 @@
+{
+  "regime": "BOOTSTRAP",
+  "status_banner": "PROVISIONAL_SHORT_HISTORY",
+  "production_ready": false,
+  "best_model": "xgboost",
+  "best_gbdt": "xgboost",
+  "config": {
+    "horizon_days": 7,
+    "drop_threshold": 0.1,
+    "max_valid_drop_pct": 0.85,
+    "min_retailer_window_days": 3,
+    "price_basis": "selling_price",
+    "stockout_penalty": 0.1,
+    "c_wait": 0.0
+  },
+  "splits": {
+    "n_available_days": 13,
+    "max_dt": "2026-12-01",
+    "right_censor_cutoff": "2026-11-24",
+    "train_dates": [
+      "2026-11-15",
+      "2026-11-16",
+      "2026-11-17"
+    ],
+    "embargo_dates": [
+      "2026-11-18",
+      "2026-11-21",
+      "2026-11-22"
+    ],
+    "test_dates": [
+      "2026-11-24"
+    ],
+    "cv_folds": []
+  },
+  "dataset_audit": {
+    "n_raw_own_channel": 643984,
+    "n_right_censored_excluded": 298072,
+    "n_low_retailer_coverage_excluded": 0,
+    "n_outliers_gt_max_drop_excluded": 0,
+    "n_labeled_rows": 345912,
+    "n_stockouts": 1199,
+    "positive_rate": 0.075855,
+    "optional_views_present": {
+      "_promo_lookup": true,
+      "auditoria_ofertas_30d": true,
+      "mismo_producto": true,
+      "equivalentes": true,
+      "fichas": true
+    },
+    "forbidden_sources_checked": true
+  },
+  "models": {
+    "heuristic_baseline": {
+      "pr_auc": 0.122148,
+      "p_at_top_1pct": 0.365112,
+      "p_at_top_5pct": 0.163828,
+      "p_at_top_10pct": 0.128319,
+      "brier": 0.06269,
+      "ece": 0.049696,
+      "threshold": 0.05,
+      "wait_rate": 1.0,
+      "net_savings_pct": -0.007581,
+      "net_savings_soles": -19020.62,
+      "oracle_savings_pct": 0.016985,
+      "capture_ratio": -0.446319,
+      "n_trigger_hits": 3246,
+      "n_deadline_fallbacks": 46008,
+      "n_price_increases_on_wait": 5981,
+      "n_stockouts_on_wait": 76
+    },
+    "catboost": {
+      "pr_auc": 0.161584,
+      "p_at_top_1pct": 0.450304,
+      "p_at_top_5pct": 0.249797,
+      "p_at_top_10pct": 0.174944,
+      "brier": 0.165922,
+      "ece": 0.26174,
+      "threshold": 0.15,
+      "wait_rate": 0.73059,
+      "net_savings_pct": -0.000402,
+      "net_savings_soles": -7888.89,
+      "oracle_savings_pct": 0.016985,
+      "capture_ratio": -0.023672,
+      "n_trigger_hits": 2666,
+      "n_deadline_fallbacks": 33318,
+      "n_price_increases_on_wait": 3699,
+      "n_stockouts_on_wait": 56
+    },
+    "xgboost": {
+      "pr_auc": 0.159643,
+      "p_at_top_1pct": 0.460446,
+      "p_at_top_5pct": 0.242092,
+      "p_at_top_10pct": 0.171295,
+      "brier": 0.159973,
+      "ece": 0.255203,
+      "threshold": 0.05,
+      "wait_rate": 0.886763,
+      "net_savings_pct": -0.001409,
+      "net_savings_soles": -7777.0,
+      "oracle_savings_pct": 0.016985,
+      "capture_ratio": -0.082972,
+      "n_trigger_hits": 3072,
+      "n_deadline_fallbacks": 40602,
+      "n_price_increases_on_wait": 4616,
+      "n_stockouts_on_wait": 70
+    },
+    "conv1d_causal": {
+      "pr_auc": 0.108555,
+      "p_at_top_1pct": 0.245436,
+      "p_at_top_5pct": 0.178427,
+      "p_at_top_10pct": 0.133185,
+      "brier": 0.707853,
+      "ece": 0.798371,
+      "threshold": 0.2,
+      "wait_rate": 0.998277,
+      "net_savings_pct": -0.007214,
+      "net_savings_soles": -18729.12,
+      "oracle_savings_pct": 0.016985,
+      "capture_ratio": -0.424719,
+      "n_trigger_hits": 3246,
+      "n_deadline_fallbacks": 45923,
+      "n_price_increases_on_wait": 5960,
+      "n_stockouts_on_wait": 76
+    }
+  },
+  "c_wait_sensitivity": [
+    {
+      "c_wait": 0.0,
+      "wait_rate": 0.886763,
+      "net_savings_pct": -0.001409,
+      "net_savings_soles": -7777.0,
+      "capture_ratio": -0.082972
+    },
+    {
+      "c_wait": 0.005,
+      "wait_rate": 0.886763,
+      "net_savings_pct": -0.005843,
+      "net_savings_soles": -14185.48,
+      "capture_ratio": -0.360916
+    },
+    {
+      "c_wait": 0.01,
+      "wait_rate": 0.886763,
+      "net_savings_pct": -0.010277,
+      "net_savings_soles": -20593.96,
+      "capture_ratio": -0.666173
+    }
+  ],
+  "disaggregated": {
+    "by_retailer": [
+      {
+        "segment": "metro",
+        "n_rows": 13971,
+        "positive_rate": 0.048815,
+        "pr_auc": 0.161253,
+        "wait_rate": 0.883616,
+        "net_savings_pct": -0.009095,
+        "net_savings_soles": -3828.48
+      },
+      {
+        "segment": "plazavea",
+        "n_rows": 11209,
+        "positive_rate": 0.086627,
+        "pr_auc": 0.221048,
+        "wait_rate": 0.924882,
+        "net_savings_pct": 0.007983,
+        "net_savings_soles": 2482.32
+      },
+      {
+        "segment": "tottus",
+        "n_rows": 6290,
+        "positive_rate": 0.141812,
+        "pr_auc": 0.261662,
+        "wait_rate": 0.889348,
+        "net_savings_pct": 0.028096,
+        "net_savings_soles": 3234.81
+      },
+      {
+        "segment": "wong",
+        "n_rows": 17860,
+        "positive_rate": 0.03925,
+        "pr_auc": 0.123594,
+        "wait_rate": 0.86439,
+        "net_savings_pct": -0.011683,
+        "net_savings_soles": -9665.65
+      }
+    ],
+    "by_departamento": [
+      {
+        "segment": "abarrotes",
+        "n_rows": 9089,
+        "positive_rate": 0.043129,
+        "pr_auc": 0.106312,
+        "wait_rate": 0.968423,
+        "net_savings_pct": -0.000639,
+        "net_savings_soles": 63.12
+      },
+      {
+        "segment": "higiene, salud y belleza",
+        "n_rows": 5099,
+        "positive_rate": 0.051775,
+        "pr_auc": 0.093442,
+        "wait_rate": 0.954501,
+        "net_savings_pct": -0.030672,
+        "net_savings_soles": -8634.67
+      },
+      {
+        "segment": "cervezas, vinos y licores",
+        "n_rows": 4241,
+        "positive_rate": 0.031361,
+        "pr_auc": 0.048317,
+        "wait_rate": 0.759019,
+        "net_savings_pct": -0.005403,
+        "net_savings_soles": -1955.55
+      },
+      {
+        "segment": "limpieza",
+        "n_rows": 3581,
+        "positive_rate": 0.045797,
+        "pr_auc": 0.277458,
+        "wait_rate": 0.965931,
+        "net_savings_pct": -0.015101,
+        "net_savings_soles": -406.66
+      },
+      {
+        "segment": "alimentos y bebidas",
+        "n_rows": 3540,
+        "positive_rate": 0.141243,
+        "pr_auc": 0.253475,
+        "wait_rate": 0.884181,
+        "net_savings_pct": 0.036742,
+        "net_savings_soles": 1636.16
+      },
+      {
+        "segment": "desayuno",
+        "n_rows": 2746,
+        "positive_rate": 0.016023,
+        "pr_auc": 0.025519,
+        "wait_rate": 0.872178,
+        "net_savings_pct": -0.010501,
+        "net_savings_soles": -981.9
+      },
+      {
+        "segment": "mascotas",
+        "n_rows": 2631,
+        "positive_rate": 0.042189,
+        "pr_auc": 0.136293,
+        "wait_rate": 0.332953,
+        "net_savings_pct": 0.003845,
+        "net_savings_soles": 297.95
+      },
+      {
+        "segment": "l\u00e1cteos",
+        "n_rows": 1879,
+        "positive_rate": 0.056413,
+        "pr_auc": 0.2928,
+        "wait_rate": 0.940926,
+        "net_savings_pct": -0.007243,
+        "net_savings_soles": -743.8
+      },
+      {
+        "segment": "belleza, higiene y salud",
+        "n_rows": 1766,
+        "positive_rate": 0.155153,
+        "pr_auc": 0.309549,
+        "wait_rate": 0.919026,
+        "net_savings_pct": 0.014542,
+        "net_savings_soles": 1077.81
+      },
+      {
+        "segment": "cuidado personal y salud",
+        "n_rows": 1757,
+        "positive_rate": 0.134889,
+        "pr_auc": 0.268555,
+        "wait_rate": 0.882186,
+        "net_savings_pct": 0.013037,
+        "net_savings_soles": 634.69
+      }
+    ],
+    "by_cross_match": [
+      {
+        "segment": "mismo_producto",
+        "n_rows": 22841,
+        "positive_rate": 0.055208,
+        "pr_auc": 0.186464,
+        "wait_rate": 0.856968,
+        "net_savings_pct": -0.007187,
+        "net_savings_soles": -5725.84
+      },
+      {
+        "segment": "equivalentes_only",
+        "n_rows": 3971,
+        "positive_rate": 0.100982,
+        "pr_auc": 0.248558,
+        "wait_rate": 0.832788,
+        "net_savings_pct": 0.009606,
+        "net_savings_soles": 648.93
+      },
+      {
+        "segment": "no_cross_match",
+        "n_rows": 22518,
+        "positive_rate": 0.070344,
+        "pr_auc": 0.122936,
+        "wait_rate": 0.926503,
+        "net_savings_pct": 0.002509,
+        "net_savings_soles": -2700.09
+      }
+    ]
+  },
+  "quantile_head": {
+    "family": "xgboost",
+    "pinball_p10": 0.002431,
+    "pinball_p50": 0.009105,
+    "pinball_p90": 0.013847,
+    "interval_80_coverage": 0.909794
+  },
+  "shap_top_features": [
+    {
+      "feature": "departamento_norm",
+      "mean_abs_shap": 0.656392
+    },
+    {
+      "feature": "dom",
+      "mean_abs_shap": 0.329304
+    },
+    {
+      "feature": "list_discount_pct",
+      "mean_abs_shap": 0.30049
+    },
+    {
+      "feature": "selling_price_log",
+      "mean_abs_shap": 0.280181
+    },
+    {
+      "feature": "price_ratio_vs_min_7d",
+      "mean_abs_shap": 0.217963
+    },
+    {
+      "feature": "dept_drop_rate_past_3d",
+      "mean_abs_shap": 0.144696
+    },
+    {
+      "feature": "unidades_pack",
+      "mean_abs_shap": 0.102579
+    },
+    {
+      "feature": "mp_brecha_vs_min_pct",
+      "mean_abs_shap": 0.102567
+    },
+    {
+      "feature": "retailer",
+      "mean_abs_shap": 0.099009
+    },
+    {
+      "feature": "price_pct_change_1d_cal",
+      "mean_abs_shap": 0.089233
+    },
+    {
+      "feature": "retailer_drop_rate_past_3d",
+      "mean_abs_shap": 0.082043
+    },
+    {
+      "feature": "n_obs_30d",
+      "mean_abs_shap": 0.080536
+    },
+    {
+      "feature": "mp_brecha_mercado_pct",
+      "mean_abs_shap": 0.077733
+    },
+    {
+      "feature": "dow",
+      "mean_abs_shap": 0.058037
+    },
+    {
+      "feature": "eq_rank_barato_en_grupo",
+      "mean_abs_shap": 0.05667
+    }
+  ]
+}

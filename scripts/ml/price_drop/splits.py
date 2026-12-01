@@ -200,7 +200,7 @@ def plan_temporal_splits(available_dates: Sequence[date], cfg: PriceDropConfig) 
 
     train_dates, embargo_dates, test_dates = chosen
     inner_train = train_dates[:-1] if len(train_dates) >= 2 else train_dates
-    inner_cal = (train_dates[-1],) if len(train_dates) >= 2 else train_dates
+    inner_cal_boot: tuple[date, ...] = (train_dates[-1],) if len(train_dates) >= 2 else train_dates
     return SplitPlan(
         regime=Regime.BOOTSTRAP,
         status_banner="PROVISIONAL_SHORT_HISTORY",
@@ -210,7 +210,7 @@ def plan_temporal_splits(available_dates: Sequence[date], cfg: PriceDropConfig) 
         folds=(),
         train_dates=train_dates,
         inner_train_dates=inner_train,
-        inner_cal_dates=inner_cal,
+        inner_cal_dates=inner_cal_boot,
         embargo_dates=embargo_dates,
         test_dates=test_dates,
         reason="",

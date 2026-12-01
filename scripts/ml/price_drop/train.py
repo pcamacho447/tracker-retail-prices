@@ -218,7 +218,7 @@ def run_pipeline(args: argparse.Namespace) -> int:
         best_model = max(cal_scores, key=lambda k: cal_scores[k])
         best_gbdt = "catboost" if cal_scores["catboost"] >= cal_scores["xgboost"] else "xgboost"
 
-        thresholds: dict[str, float] = {}
+        thresholds = {}
         for m_name, p_list in cal_probs.items():
             th, _ = optimize_threshold(df_cal_ref, p_list, stockout_penalty=cfg.stockout_penalty, c_wait=cfg.c_wait)
             thresholds[m_name] = th

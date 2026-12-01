@@ -150,9 +150,9 @@ def train_conv1d(
     x_seq_tr = build_causal_sequence_tensor(raw_history_df, df_tr, seq_len=cfg.nn_seq_len)
     y_tr = df_tr["y_drop"].to_numpy().astype(np.float32)
 
-    n_pos = float(y_tr.sum())
-    n_neg = float(len(y_tr) - n_pos)
-    class_weight = {0: 1.0, 1: max(1.0, n_neg / max(n_pos, 1.0))}
+    n_pos_val = float(y_tr.sum())
+    n_neg_val = float(len(y_tr) - n_pos_val)
+    class_weight = {0: 1.0, 1: max(1.0, n_neg_val / max(n_pos_val, 1.0))}
 
     seq_in = tf.keras.Input(shape=(cfg.nn_seq_len, len(SEQ_CHANNELS)), name="seq_in")
     x = tf.keras.layers.Conv1D(24, 3, padding="causal", activation="relu")(seq_in)

@@ -16,7 +16,8 @@ class HeuristicBaseline:
 
     def fit(self, df_train: pl.DataFrame) -> HeuristicBaseline:
         if df_train.height > 0 and "y_drop" in df_train.columns:
-            rate = float(df_train["y_drop"].mean() or 0.05)
+            mean_val = df_train["y_drop"].mean()
+            rate = float(mean_val) if isinstance(mean_val, (int, float)) else 0.05
             self.base_rate = min(max(rate, 0.01), 0.50)
         return self
 
