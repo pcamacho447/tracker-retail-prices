@@ -91,3 +91,94 @@ def test_shap_tree_explainer_top_features() -> None:
     top = compute_shap_importance(cb, df_va, max_samples=25, seed=42)
     assert len(top) > 0 and len(top) <= 15
     assert all(item["mean_abs_shap"] >= 0.0 for item in top)
+
+
+@pytest.mark.ml
+def test_conv1d_sequence_mask_and_future_anti_leakage() -> None:
+    from datetime import date, timedelta
+
+    import numpy as np
+
+    from scripts.ml.price_drop.conv1d import build_causal_sequence_tensor
+
+    # History for sku1 with a gap on Nov 17
+    hist_rows = []
+    for off, p in [(0, 100.0), (1, 100.0), (3, 95.0), (4, 95.0), (5, 50.0)]:
+        hist_rows.append(
+            {
+                "dt": date(2026, 11, 15) + timedelta(days=off),
+                "retailer": "metro",
+                "sku_id": "sku1",
+                "target_price": p,
+                "has_card": 0.0,
+                "has_promo": 0.0,
+                "mp_gap_clipped": 0.1,
+                "in_campaign": 0.0,
+            }
+        )
+    raw_a = pl.DataFrame(hist_rows)
+    t0 = date(2026, 11, 19)
+    raw_b = raw_a.with_columns(
+        pl.when(pl.col("dt") > t0).then(pl.lit(999.0)).otherwise(pl.col("target_price")).alias("target_price")
+    )
+    keys = pl.DataFrame({"dt": [t0], "retailer": ["metro"], "sku_id": ["sku1"], "target_price": [95.0]})
+
+    seq_a = build_causal_sequence_tensor(raw_a, keys, seq_len=14)
+    seq_b = build_causal_sequence_tensor(raw_b, keys, seq_len=14)
+    assert seq_a.shape == (1, 14, 6)
+    assert np.array_equal(seq_a, seq_b), "Future mutation leaked into causal sequence tensor!"
+    # Last step (idx 13 = Nov 19) observed; idx 11 (Nov 17) is a gap -> is_observed == 0.0
+    assert seq_a[0, 13, 0] == 1.0
+    assert seq_a[0, 11, 0] == 0.0
+    assert seq_a[0, 11, 1] == 0.0
+
+
+@pytest.mark.ml
+def test_conv1d_train_predict_and_max_nn_rows_cap(tmp_path: Path) -> None:
+    from datetime import date, timedelta
+
+    import numpy as np
+
+    from scripts.ml.price_drop.config import PriceDropConfig
+    from scripts.ml.price_drop.conv1d import load_conv1d, predict_conv1d, save_conv1d, train_conv1d
+
+    df_tr = _make_ml_df(120)
+    df_va = _make_ml_df(40)
+    df_tr = df_tr.with_columns(
+        [
+            pl.Series("dt", [date(2026, 11, 15) + timedelta(days=i % 3) for i in range(120)]),
+            pl.Series("sku_id", [f"s{i % 20}" for i in range(120)]),
+            pl.Series("target_price", [100.0 for _ in range(120)]),
+        ]
+    )
+    df_va = df_va.with_columns(
+        [
+            pl.Series("dt", [date(2026, 11, 18) for _ in range(40)]),
+            pl.Series("sku_id", [f"s{i % 20}" for i in range(40)]),
+            pl.Series("target_price", [100.0 for _ in range(40)]),
+        ]
+    )
+    raw_hist = pl.concat(
+        [
+            df_tr.select(["dt", "retailer", "sku_id", "target_price"]),
+            df_va.select(["dt", "retailer", "sku_id", "target_price"]),
+        ]
+    ).with_columns(
+        [
+            pl.lit(0.0).cast(pl.Float32).alias("has_card"),
+            pl.lit(0.0).cast(pl.Float32).alias("has_promo"),
+            pl.lit(0.0).cast(pl.Float32).alias("mp_gap_clipped"),
+            pl.lit(0.0).cast(pl.Float32).alias("in_campaign"),
+        ]
+    )
+
+    cfg = PriceDropConfig(nn_epochs=2, max_nn_rows=80, seed=42)
+    trained = train_conv1d(raw_hist, df_tr, df_va, cfg)
+    preds = predict_conv1d(trained, raw_hist, df_va)
+    assert preds.shape == (40,) and np.all(np.isfinite(preds))
+    assert np.all((preds >= 0.0) & (preds <= 1.0))
+
+    save_conv1d(trained, tmp_path / "conv1d")
+    loaded = load_conv1d(tmp_path / "conv1d")
+    preds2 = predict_conv1d(loaded, raw_hist, df_va)
+    assert np.allclose(preds, preds2, atol=1e-5)
