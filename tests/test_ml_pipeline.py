@@ -109,3 +109,116 @@ def test_extract_f3_distant_pairs_excludes_forbidden_skus(tmp_path: Path) -> Non
         assert ka not in forbidden and kb not in forbidden
         assert p["y"] in (0, 1)
         assert isinstance(p["text_a"], str) and isinstance(p["text_b"], str)
+
+
+def _synthetic_full_splits() -> dict[str, list[dict[str, Any]]]:
+    splits: dict[str, list[dict[str, Any]]] = {"entrenamiento": [], "calibracion": [], "test": []}
+    counts = {"entrenamiento": 40, "calibracion": 24, "test": 30}
+    for div, n in counts.items():
+        half = n // 2
+        for i in range(n):
+            is_match = i < half
+            zona = "Z3" if i % 2 == 0 else ("Z4" if i % 3 == 0 else "Z1")
+            splits[div].append(
+                {
+                    "item_id": f"{div}_{i}",
+                    "division": div,
+                    "zona": zona,
+                    "pi": 0.5,
+                    "rep_of": None,
+                    "etiqueta": "MATCH" if is_match else "NON_MATCH",
+                    "y": 1 if is_match else 0,
+                    "a": {"retailer": "metro", "sku_id": f"{div}_a_{i}"},
+                    "b": {"retailer": "wong", "sku_id": f"{div}_b_{i}"},
+                    "g_combo": "e",
+                    "g_al_peso": "e",
+                    "has_a3_conflict": False if is_match else (i % 5 == 0),
+                    "text_a": f"gloria leche azul {400 + i}g" if is_match else f"gloria leche azul {400 + i}g",
+                    "text_b": f"leche gloria azul {400 + i}g" if is_match else f"ariel detergente {800 + i}ml",
+                    "g_marca": "e" if is_match else "c",
+                    "g_contenido": "e" if is_match else "c",
+                    "g_pack": "e",
+                    "g_nucleo": "exacto" if is_match else "difiere",
+                    "g_envase": "e",
+                    "g_cabeza": "e" if is_match else "c",
+                    "g_residuo": "e" if is_match else "c",
+                    "categoria": "alimentos",
+                    "pareja_tiendas": "metro-wong",
+                    "tfidf": 0.92 if is_match else 0.18,
+                    "jaccard": 0.85 if is_match else 0.10,
+                    "jaro_winkler": 0.94 if is_match else 0.35,
+                    "ratio_longitud_nombre": 0.95 if is_match else 0.50,
+                    "overlap_tokens": 0.90 if is_match else 0.12,
+                    "ratio_contenido_num": 1.0 if is_match else 0.40,
+                    "contenido_disponible": 1,
+                    "cosine_sim_siamese": 0.0,
+                }
+            )
+    return splits
+
+
+def test_train_matcher_end_to_end_and_artifact_parity(tmp_path: Path) -> None:
+    from scripts.ml.scorer import load_ml_scorer
+    from scripts.ml.siamese_encoder import SiameseConfig
+    from scripts.ml.train_matcher import run_benchmark_pipeline
+
+    splits = _synthetic_full_splits()
+    models_dir = tmp_path / "models"
+    docs_dir = tmp_path / "docs"
+    cfg = SiameseConfig(epochs=3, batch_size=16, seed=42)
+
+    report = run_benchmark_pipeline(
+        splits,
+        models_dir=models_dir,
+        docs_dir=docs_dir,
+        seed=42,
+        siamese_config=cfg,
+    )
+
+    assert "test_metrics" in report
+    assert "z3_z6" in report["test_metrics"]
+    assert "global" in report["test_metrics"]
+    assert "no_a3_conflict" in report["test_metrics"]
+    assert "ablation" in report
+    assert "shap_top_features" in report and len(report["shap_top_features"]) > 0
+    assert "error_analysis_calibracion" in report
+    assert all(row["division"] == "calibracion" for row in report["error_analysis_calibracion"])
+
+    # Verificar guardado y carga de bundles + tolerancia a categorías no vistas
+    for scorer_name in ("xgboost", "catboost"):
+        bundle = load_ml_scorer(models_dir / f"{scorer_name}_v2")
+        assert bundle.n3_auto_enabled is False
+        sample_row = dict(splits["test"][0])
+        sample_row["categoria"] = "categoria_inexistente_en_train"
+        probs = bundle.score_features(
+            [sample_row, splits["test"][-1]],
+            texts_a=[sample_row["text_a"], splits["test"][-1]["text_a"]],
+            texts_b=[sample_row["text_b"], splits["test"][-1]["text_b"]],
+        )
+        assert len(probs) == 2
+        assert all(0.0 <= p <= 1.0 for p in probs)
+
+    # Verificar artefactos y paridad numérica JSON <-> MD <-> Model Card
+    json_path = docs_dir / "benchmark-ml-v2.json"
+    md_path = docs_dir / "benchmark-ml-v2.md"
+    mc_path = docs_dir / "model-card-matching-v2.md"
+    assert json_path.exists() and md_path.exists() and mc_path.exists()
+    for png in ("ml_v2_pr_curves.png", "ml_v2_calibration.png", "ml_v2_shap_top_features.png"):
+        assert (docs_dir / "assets" / png).exists()
+
+    md_text = md_path.read_text(encoding="utf-8")
+    mc_text = mc_path.read_text(encoding="utf-8")
+    best_model = report["best_model"]
+    best_auc_z36 = f"{report['test_metrics']['z3_z6'][best_model]['roc_auc']:.4f}"
+    assert best_auc_z36 in md_text
+    assert best_auc_z36 in mc_text
+
+
+def test_calibration_and_n3_degrade_cleanly_on_edge_cases() -> None:
+    from scripts.ml.train_matcher import search_n3_threshold
+
+    # Caso borde: ninguna fila alcanza 97% o n=0
+    res_empty = search_n3_threshold([], [])
+    assert res_empty["verdict_97"] == "EVIDENCIA INSUFICIENTE"
+    res_low = search_n3_threshold([0.9, 0.8, 0.7], [0, 0, 1])
+    assert res_low["verdict_97"] == "NO CUMPLE"
