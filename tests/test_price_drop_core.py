@@ -31,6 +31,11 @@ def test_pep420_no_scripts_ml_init_and_zero_ml_top_level_imports() -> None:
     core_files = [
         ROOT_DIR / "scripts" / "ml" / "price_drop" / "__init__.py",
         ROOT_DIR / "scripts" / "ml" / "price_drop" / "config.py",
+        ROOT_DIR / "scripts" / "ml" / "price_drop" / "splits.py",
+        ROOT_DIR / "scripts" / "ml" / "price_drop" / "dataset.py",
+        ROOT_DIR / "scripts" / "ml" / "price_drop" / "simulator.py",
+        ROOT_DIR / "scripts" / "ml" / "price_drop" / "metrics.py",
+        ROOT_DIR / "scripts" / "ml" / "price_drop" / "baseline.py",
     ]
     for path in core_files:
         tree = ast.parse(path.read_text(encoding="utf-8"), filename=str(path))
@@ -287,3 +292,123 @@ def test_calendar_features_deterministic_from_campanas_json() -> None:
     assert by_dt[date(2026, 11, 24)]["in_pre_campaign_7d_flag"] == 1.0
     assert by_dt[date(2026, 11, 24)]["days_to_next_campaign_start"] == 3.0
     assert by_dt[date(2026, 11, 27)]["in_campaign_flag"] == 1.0
+
+
+def test_simulator_trigger_deadline_hike_and_stockout() -> None:
+    import polars as pl
+
+    from scripts.ml.price_drop.simulator import simulate_policy
+
+    df = pl.DataFrame(
+        {
+            "target_price": [100.0, 100.0, 100.0, 100.0],
+            "is_stockout_7d": [False, False, False, True],
+            "obs_future_days": [3, 3, 3, 0],
+            "min_p_fut": [80.0, 95.0, 105.0, None],
+            "last_p_fut": [85.0, 95.0, 108.0, None],
+            "first_trigger_p_fut": [80.0, None, None, None],
+        }
+    )
+    probs = [0.9, 0.8, 0.7, 0.6]
+    res = simulate_policy(df, probs, threshold=0.5, stockout_penalty=0.10, c_wait=0.0)
+    assert res.n_total == 4
+    assert res.n_wait == 4
+    assert res.n_trigger_hits == 1
+    assert res.n_deadline_fallbacks == 2
+    assert res.n_price_increases_on_wait == 1
+    assert res.n_stockouts_on_wait == 1
+    # Net savings: (+0.20 + 0.05 - 0.08 - 0.10) / 4 = +0.07 / 4 = 0.0175
+    assert abs(res.net_savings_pct - 0.0175) < 1e-6
+    assert abs(res.net_savings_soles - 7.0) < 1e-6
+    # Oracle: only row 0 (+0.20) and row 1 (+0.05) -> 0.25 / 4 = 0.0625
+    assert abs(res.oracle_savings_pct - 0.0625) < 1e-6
+
+
+def test_simulator_c_wait_sensitivity_monotonic() -> None:
+    import polars as pl
+
+    from scripts.ml.price_drop.simulator import simulate_sensitivity_grid
+
+    df = pl.DataFrame(
+        {
+            "target_price": [100.0, 100.0],
+            "is_stockout_7d": [False, False],
+            "obs_future_days": [3, 3],
+            "min_p_fut": [80.0, 95.0],
+            "last_p_fut": [80.0, 95.0],
+            "first_trigger_p_fut": [80.0, None],
+        }
+    )
+    grid = simulate_sensitivity_grid(df, [0.9, 0.8], threshold=0.5, stockout_penalty=0.10, c_wait_grid=(0.0, 0.005, 0.01))
+    assert len(grid) == 3
+    assert grid[0]["net_savings_pct"] > grid[1]["net_savings_pct"] > grid[2]["net_savings_pct"]
+
+
+def test_core_metrics_pr_auc_ece_and_pinball() -> None:
+    import polars as pl
+
+    from scripts.ml.price_drop.config import PriceDropConfig
+    from scripts.ml.price_drop.metrics import (
+        average_precision,
+        brier_score,
+        evaluate_disaggregated,
+        expected_calibration_error,
+        pinball_loss,
+        precision_at_top_k,
+        quantile_metrics,
+    )
+
+    y_true = [1, 0, 1, 0]
+    y_prob = [0.9, 0.6, 0.4, 0.1]
+    assert abs(average_precision(y_true, y_prob) - (1.0 + 2.0 / 3.0) / 2.0) < 1e-6
+    patk = precision_at_top_k(y_true, y_prob, fracs=(0.25, 0.50))
+    assert patk["p_at_top_25pct"] == 1.0
+    assert patk["p_at_top_50pct"] == 0.5
+    assert 0.0 <= brier_score(y_true, y_prob) <= 1.0
+    assert 0.0 <= expected_calibration_error(y_true, y_prob, n_bins=5) <= 1.0
+    assert abs(pinball_loss([0.10, 0.20], [0.10, 0.10], 0.5) - 0.025) < 1e-6
+    qm = quantile_metrics([0.05, 0.15], [0.0, 0.10], [0.05, 0.15], [0.10, 0.20])
+    assert qm["interval_80_coverage"] == 1.0
+
+    df = pl.DataFrame(
+        {
+            "retailer": ["metro", "wong", "metro", "wong"],
+            "departamento_norm": ["abarrotes", "abarrotes", "limpieza", "limpieza"],
+            "has_mismo_producto": [1.0, 0.0, 1.0, 0.0],
+            "has_equivalentes": [0.0, 1.0, 0.0, 0.0],
+            "y_drop": y_true,
+            "target_price": [100.0, 100.0, 100.0, 100.0],
+            "is_stockout_7d": [False, False, False, False],
+            "obs_future_days": [3, 3, 3, 3],
+            "min_p_fut": [85.0, 100.0, 80.0, 105.0],
+            "last_p_fut": [85.0, 100.0, 80.0, 105.0],
+            "first_trigger_p_fut": [85.0, None, 80.0, None],
+        }
+    )
+    disagg = evaluate_disaggregated(df, y_prob, threshold=0.5, cfg=PriceDropConfig())
+    assert len(disagg["by_retailer"]) == 2
+    assert len(disagg["by_departamento"]) == 2
+    assert len(disagg["by_cross_match"]) == 3
+
+
+def test_heuristic_baseline_deterministic_and_bounds() -> None:
+    import polars as pl
+
+    from scripts.ml.price_drop.baseline import HeuristicBaseline
+
+    df = pl.DataFrame(
+        {
+            "y_drop": [1, 0],
+            "mp_brecha_vs_min_pct": [0.15, 0.0],
+            "competitor_dropped_3d_flag": [1.0, 0.0],
+            "in_pre_campaign_7d_flag": [1.0, 0.0],
+            "recent_hike_flag": [1.0, 0.0],
+            "es_descuento_ficticio": [0.0, 1.0],
+        }
+    )
+    b = HeuristicBaseline().fit(df)
+    p = b.predict_proba(df)
+    assert len(p) == 2
+    assert 0.0 < p[1] < p[0] < 1.0
+    b2 = HeuristicBaseline.from_dict(b.to_dict())
+    assert b2.predict_proba(df) == p
