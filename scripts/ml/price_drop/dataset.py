@@ -405,6 +405,14 @@ def build_dataset(
                 LAG(mp_brecha_vs_min_pct) OVER (PARTITION BY retailer, sku_id ORDER BY dt) AS prev_mp_gap
             FROM _pd_base
         ),
+        w2 AS (
+            SELECT
+                *,
+                MAX(CASE WHEN prev_price IS NULL OR ABS(target_price - prev_price) > 0.005 THEN dt END) OVER (
+                    PARTITION BY retailer, sku_id ORDER BY dt ROWS BETWEEN UNBOUNDED PRECEDING AND CURRENT ROW
+                ) AS last_change_dt
+            FROM w
+        ),
         sku_cal AS (
             SELECT
                 *,
@@ -412,9 +420,9 @@ def build_dataset(
                 CASE WHEN prev_dt IS NOT NULL AND DATEDIFF('day', prev_dt, dt) <= 3 AND prev_price > 0
                      THEN (target_price - prev_price) / prev_price ELSE 0.0 END AS price_pct_change_1d_cal,
                 CASE WHEN first_p_7d > 0 THEN (target_price - first_p_7d) / first_p_7d ELSE 0.0 END AS price_pct_change_7d_cal,
-                CASE WHEN max_p_7d > target_price * 1.05 THEN 1.0 ELSE 0.0 END AS recent_hike_flag,
-                CASE WHEN prev_price IS NOT NULL AND ABS(target_price - prev_price) <= 0.005 THEN 1.0 ELSE 0.0 END AS _same_as_prev
-            FROM w
+                CASE WHEN min_p_7d IS NOT NULL AND target_price > min_p_7d * 1.05 THEN 1.0 ELSE 0.0 END AS recent_hike_flag,
+                COALESCE(CAST(DATEDIFF('day', last_change_dt, dt) AS DOUBLE), 0.0) AS _days_at_current_price
+            FROM w2
         ),
         daily_drops AS (
             SELECT
@@ -629,7 +637,7 @@ def build_dataset(
             f.price_pct_change_1d_cal,
             f.price_pct_change_7d_cal,
             COALESCE(f.std_p_7d / NULLIF(f.mean_p_7d, 0), 0.0) AS price_std_7d_rel,
-            f._same_as_prev AS days_at_current_price,
+            f._days_at_current_price AS days_at_current_price,
             f.recent_hike_flag,
             f.has_mismo_producto,
             f.mp_n_tiendas,

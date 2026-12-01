@@ -357,3 +357,38 @@ def load_gbdt_artifacts(name: str, out_dir: Path) -> TrainedGBDT:
         calibrator=calibrator,
         feature_names=NUMERIC_FEATURES + CATEGORICAL_FEATURES,
     )
+
+
+def save_quantile_head(q_bundle: dict[str, Any], out_dir: Path) -> None:
+    """Persist p10/p50/p90 quantile head and encoder."""
+    out_dir.mkdir(parents=True, exist_ok=True)
+    family = str(q_bundle["family"])
+    (out_dir / "meta.json").write_text(json.dumps({"family": family}), encoding="utf-8")
+    (out_dir / "encoder.json").write_text(json.dumps(q_bundle["encoder"].to_dict()), encoding="utf-8")
+    if family == "catboost":
+        q_bundle["model"].save_model(str(out_dir / "model.cbm"))
+    else:
+        for q_name in ("p10", "p50", "p90"):
+            q_bundle["models"][q_name].save_model(str(out_dir / f"{q_name}.json"))
+
+
+def load_quantile_head(out_dir: Path) -> dict[str, Any]:
+    """Reload persisted p10/p50/p90 quantile head and encoder."""
+    meta = json.loads((out_dir / "meta.json").read_text(encoding="utf-8"))
+    family = str(meta["family"])
+    encoder = CategoricalEncoder.from_dict(json.loads((out_dir / "encoder.json").read_text(encoding="utf-8")))
+    if family == "catboost":
+        from catboost import CatBoostRegressor
+
+        model = CatBoostRegressor()
+        model.load_model(str(out_dir / "model.cbm"))
+        return {"family": "catboost", "model": model, "encoder": encoder}
+
+    from xgboost import XGBRegressor
+
+    models: dict[str, Any] = {}
+    for q_name in ("p10", "p50", "p90"):
+        reg = XGBRegressor()
+        reg.load_model(str(out_dir / f"{q_name}.json"))
+        models[q_name] = reg
+    return {"family": "xgboost", "models": models, "encoder": encoder}
