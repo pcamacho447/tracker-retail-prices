@@ -58,3 +58,87 @@ def test_pr3_compat_files_and_makefile_line1() -> None:
     assert makefile_lines[0].startswith(".PHONY: verify verify-rust verify-py gate")
     makefile_text = "\n".join(makefile_lines)
     assert ".PHONY: price-drop-train price-drop-eval verify-price-drop-ml" in makefile_text
+
+
+def test_splits_insufficient_data_below_9_days() -> None:
+    from datetime import date, timedelta
+
+    from scripts.ml.price_drop.config import PriceDropConfig, Regime
+    from scripts.ml.price_drop.splits import plan_temporal_splits
+
+    dates = [date(2026, 11, 15) + timedelta(days=i) for i in range(8)]
+    plan = plan_temporal_splits(dates, PriceDropConfig())
+    assert plan.regime == Regime.INSUFFICIENT_DATA
+    assert plan.reason != ""
+
+
+def test_splits_bootstrap_exact_real_13_day_calendar() -> None:
+    from datetime import date, timedelta
+
+    from scripts.ml.price_drop.config import PriceDropConfig, Regime
+    from scripts.ml.price_drop.splits import plan_temporal_splits
+
+    real_13 = [
+        date(2026, 11, 15),
+        date(2026, 11, 16),
+        date(2026, 11, 17),
+        date(2026, 11, 18),
+        date(2026, 11, 21),
+        date(2026, 11, 22),
+        date(2026, 11, 24),
+        date(2026, 11, 25),
+        date(2026, 11, 26),
+        date(2026, 11, 27),
+        date(2026, 11, 29),
+        date(2026, 11, 30),
+        date(2026, 12, 1),
+    ]
+    plan = plan_temporal_splits(real_13, PriceDropConfig())
+    assert plan.regime == Regime.BOOTSTRAP
+    assert plan.status_banner == "PROVISIONAL_SHORT_HISTORY"
+    assert plan.train_dates == (date(2026, 11, 15), date(2026, 11, 16), date(2026, 11, 17))
+    assert plan.embargo_dates == (date(2026, 11, 18), date(2026, 11, 21), date(2026, 11, 22))
+    assert plan.test_dates == (date(2026, 11, 24),)
+    assert plan.inner_train_dates == (date(2026, 11, 15), date(2026, 11, 16))
+    assert plan.inner_cal_dates == (date(2026, 11, 17),)
+    assert max(plan.train_dates) <= min(plan.test_dates) - timedelta(days=7)
+
+
+def test_splits_walk_forward_ready_30_and_36_days_with_gaps() -> None:
+    from datetime import date, timedelta
+
+    from scripts.ml.price_drop.config import PriceDropConfig, Regime
+    from scripts.ml.price_drop.splits import plan_temporal_splits
+
+    cfg = PriceDropConfig()
+    for n_days in (30, 36):
+        # Create calendar with periodic 1-day gaps every 6th day, still having n_days capture dates
+        dates = []
+        cur = date(2026, 10, 1)
+        idx = 0
+        while len(dates) < n_days:
+            if idx % 6 != 4:
+                dates.append(cur)
+            cur += timedelta(days=1)
+            idx += 1
+        plan = plan_temporal_splits(dates, cfg)
+        assert plan.regime == Regime.WALK_FORWARD_READY
+        assert len(plan.folds) >= 3
+        assert plan.max_dt == max(dates)
+        assert plan.right_censor_cutoff == max(dates) - timedelta(days=7)
+        for f in plan.folds:
+            assert max(f.train_dates) <= min(f.val_dates) - timedelta(days=7)
+            assert max(f.val_dates) <= min(plan.test_dates) - timedelta(days=7)
+        assert max(plan.train_dates) <= min(plan.test_dates) - timedelta(days=7)
+        assert max(plan.test_dates) <= plan.right_censor_cutoff
+
+
+def test_assert_no_embargo_violation_raises_on_overlap() -> None:
+    from datetime import date
+
+    import pytest
+
+    from scripts.ml.price_drop.splits import assert_no_embargo_violation
+
+    with pytest.raises(ValueError, match="embargo"):
+        assert_no_embargo_violation([date(2026, 11, 18)], [date(2026, 11, 24)], horizon_days=7)
