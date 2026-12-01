@@ -9,8 +9,9 @@ __pycache__/
 *.egg-info/
 .pytest_cache/
 
-# Lakehouse data & runtime state
+# Lakehouse data, ML artifacts & runtime state
 data/
+models/
 *.parquet
 *.duckdb
 *.db
