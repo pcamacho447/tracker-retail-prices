@@ -38,6 +38,7 @@ def test_pep420_no_scripts_ml_init_and_zero_ml_top_level_imports() -> None:
         ROOT_DIR / "scripts" / "ml" / "price_drop" / "baseline.py",
         ROOT_DIR / "scripts" / "ml" / "price_drop" / "report.py",
         ROOT_DIR / "scripts" / "ml" / "price_drop" / "train.py",
+        ROOT_DIR / "scripts" / "ml" / "price_drop" / "export_notebook_diagnostics.py",
     ]
     for path in core_files:
         tree = ast.parse(path.read_text(encoding="utf-8"), filename=str(path))
@@ -469,3 +470,20 @@ def test_train_cli_fail_closed_exit_2_on_insufficient_data(tmp_path: Path) -> No
     _create_synthetic_duckdb(db_path, rows)
     rc = main(["--duckdb-path", str(db_path), "--models-dir", str(tmp_path / "m"), "--docs-dir", str(tmp_path / "d")])
     assert rc == 2
+
+
+def test_price_drop_notebook_valid_and_zero_errors() -> None:
+    import json
+
+    nb_path = ROOT_DIR / "analisis" / "reporte_price_drop_7d.ipynb"
+    assert nb_path.exists(), "analisis/reporte_price_drop_7d.ipynb must exist"
+    nb = json.loads(nb_path.read_text(encoding="utf-8"))
+    assert len(nb.get("cells", [])) >= 18
+    for cell in nb["cells"]:
+        if cell.get("cell_type") == "code":
+            for out in cell.get("outputs", []):
+                assert out.get("output_type") != "error", f"Notebook cell error: {out}"
+
+    diag_src = (ROOT_DIR / "scripts" / "ml" / "price_drop" / "export_notebook_diagnostics.py").read_text(encoding="utf-8")
+    assert "campana_bf_resumen" not in diag_src
+    assert "last_seen" not in diag_src

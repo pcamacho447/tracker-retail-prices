@@ -132,7 +132,7 @@ reporte-semanal:
 
 VENV_ML ?= $(HOME)/.local/share/venvs/retail-ml
 
-.PHONY: price-drop-train price-drop-eval verify-price-drop-ml
+.PHONY: price-drop-train price-drop-eval verify-price-drop-ml price-drop-notebook
 
 price-drop-train:
 	$(VENV_ML)/bin/python -m scripts.ml.price_drop.train --models-dir models/price_drop --docs-dir docs/ml/price_drop --seed 42
@@ -142,3 +142,7 @@ price-drop-eval:
 
 verify-price-drop-ml:
 	$(VENV_ML)/bin/pytest -m ml -q tests/test_price_drop_ml.py
+
+price-drop-notebook:
+	$(VENV_ML)/bin/python -m scripts.ml.price_drop.export_notebook_diagnostics --models-dir models/price_drop --docs-dir docs/ml/price_drop --seed 42
+	$(VENV_ANALISIS)/bin/python analisis/construir_notebook_price_drop.py
