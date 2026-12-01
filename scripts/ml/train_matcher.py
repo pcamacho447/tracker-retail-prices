@@ -390,8 +390,46 @@ def render_benchmark_markdown(report: dict[str, Any]) -> str:
         "",
         "## Ablation Formal (Sin vs Con `cosine_sim_siamese` OOF)",
         "",
-        f"- **XGBoost Δ ROC-AUC (Z3-Z6):** {abl['xgboost_delta_auc_z3_z6']:+.4f}",
-        f"- **CatBoost Δ ROC-AUC (Z3-Z6):** {abl['catboost_delta_auc_z3_z6']:+.4f}",
+        f"- **XGBoost Δ ROC-AUC (Z3-Z6):** {abl['xgboost_delta_auc_z3_z6']:+.4f} | **Global:** {abl['xgboost_delta_auc_global']:+.4f}",
+        f"- **CatBoost Δ ROC-AUC (Z3-Z6):** {abl['catboost_delta_auc_z3_z6']:+.4f} | **Global:** {abl['catboost_delta_auc_global']:+.4f}",
+        "",
+        "## Calibración de Probabilidades (Split `calibracion`)",
+        "",
+        "| Modelo | Método | Brier Raw | Brier Cal | ECE Raw | ECE Cal |",
+        "|---|---|---:|---:|---:|---:|",
+    ])
+    for name, cs in report["calibration_summary"].items():
+        lines.append(
+            f"| `{name}` | `{cs['selected_method']}` | {cs['raw']['brier']:.4f} | {cs['calibrated']['brier']:.4f} | "
+            f"{cs['raw']['ece']:.4f} | {cs['calibrated']['ece']:.4f} |"
+        )
+
+    n3_cal = report["n3_analysis"]["calibracion_no_a3_conflict"]
+    n3_test = report["n3_analysis"]["test_no_a3_conflict"]
+    lines.extend([
+        "",
+        "## Umbral N3 (Sin conflicto crítico A3 — `n3_auto_enabled = false`)",
+        "",
+        f"- **Calibración:** umbral=`{n3_cal['threshold']}`, n={n3_cal['n_above']}, k={n3_cal['k_match']}, "
+        f"precisión=`{n3_cal['precision']:.4f}`, Wilson 95%=`{n3_cal['wilson_95']}`, veredicto 97%=`{n3_cal['verdict_97']}`",
+        f"- **Test:** umbral=`{n3_test['threshold']}`, n={n3_test['n_above']}, k={n3_test['k_match']}, "
+        f"precisión=`{n3_test['precision']:.4f}`, Wilson 95%=`{n3_test['wilson_95']}`, veredicto 97%=`{n3_test['verdict_97']}`",
+        "",
+        "## Top-10 Features por Importancia SHAP (Split `calibracion`)",
+        "",
+        "| Feature | mean(|SHAP|) |",
+        "|---|---:|",
+    ])
+    for srow in report["shap_top_features"][:10]:
+        lines.append(f"| `{srow['feature']}` | {srow['mean_abs_shap']:.6f} |")
+
+    lines.extend([
+        "",
+        "## Gráficos",
+        "",
+        "- [Curvas Precision-Recall (Test Z3-Z6)](assets/ml_v2_pr_curves.png)",
+        "- [Diagrama de Calibración (Calibración)](assets/ml_v2_calibration.png)",
+        "- [Top Features SHAP (Calibración)](assets/ml_v2_shap_top_features.png)",
         "",
         "## Latencia CPU (`ms/par`)",
         "",
@@ -499,7 +537,9 @@ def run_benchmark_pipeline(
     trained_models: dict[str, Any] = {}
     calibrators: dict[str, tuple[str, ProbabilityCalibrator, dict[str, Any]]] = {}
     cal_probs_by_model: dict[str, list[float]] = {}
+    raw_cal_probs_by_model: dict[str, list[float]] = {}
     test_probs_by_model: dict[str, list[float]] = {}
+    calibration_summary: dict[str, dict[str, Any]] = {}
 
     for name, (family, feat_cols, _) in configs.items():
         is_cb = family == "catboost"
@@ -540,10 +580,18 @@ def run_benchmark_pipeline(
         trained_models[name] = clf
         raw_cal = [float(p) for p in clf.predict_proba(X_cal)[:, 1]]
         raw_te = [float(p) for p in clf.predict_proba(X_te)[:, 1]]
+        raw_cal_probs_by_model[name] = raw_cal
+        raw_cal_metrics = evaluate_binary_predictions(y_cal, raw_cal)
         cal_method, cal_obj, cal_cmp = fit_calibrators_on_calibracion(y_cal, raw_cal)
         calibrators[name] = (cal_method, cal_obj, cal_cmp)
         cal_probs_by_model[name] = [float(p) for p in cal_obj.transform(raw_cal)]
         test_probs_by_model[name] = [float(p) for p in cal_obj.transform(raw_te)]
+        calibration_summary[name] = {
+            "selected_method": cal_method,
+            "raw": raw_cal_metrics,
+            "calibrated": evaluate_binary_predictions(y_cal, cal_probs_by_model[name]),
+            "candidates": cal_cmp,
+        }
 
     # Agregar baselines FS v1 y Siamese-only
     cal_probs_by_model["fs_v1_prod"] = _fs_probs_for_rows(fs, cal_rows)
@@ -551,7 +599,28 @@ def run_benchmark_pipeline(
     cal_probs_by_model["siamese_only"] = [float((c + 1.0) / 2.0) for c in cal_cos]
     test_probs_by_model["siamese_only"] = [float((c + 1.0) / 2.0) for c in test_cos]
 
-    # 3. Evaluación única en test por las 3 vistas
+    # 3. Selección de mejor modelo ESTRICTAMENTE sobre calibracion (nunca sobre test)
+    cal_slices = _slice_indices(cal_rows)
+    cal_metrics: dict[str, dict[str, Any]] = {}
+    for s_name, idxs in cal_slices.items():
+        y_s = [y_cal[i] for i in idxs]
+        cal_metrics[s_name] = {
+            m_name: evaluate_binary_predictions(y_s, [probs[i] for i in idxs])
+            for m_name, probs in cal_probs_by_model.items()
+        }
+
+    sel_slice = "z3_z6" if cal_slices["z3_z6"] else "global"
+    gbdt_names = list(configs.keys())
+
+    def _cal_rank_key(n: str) -> tuple[float, float]:
+        m = cal_metrics[sel_slice][n]
+        return (float(m["roc_auc"]), -float(m["brier"]))
+
+    best_model = max(gbdt_names, key=_cal_rank_key)
+    best_xgb = max(["xgboost_base", "xgboost_siamese"], key=_cal_rank_key)
+    best_cb = max(["catboost_base", "catboost_siamese"], key=_cal_rank_key)
+
+    # 4. Evaluación única en test por las 3 vistas (cero tuning / cero selección sobre test)
     test_slices = _slice_indices(test_rows)
     test_metrics: dict[str, dict[str, Any]] = {}
     for s_name, idxs in test_slices.items():
@@ -560,11 +629,6 @@ def run_benchmark_pipeline(
             m_name: evaluate_binary_predictions(y_s, [probs[i] for i in idxs])
             for m_name, probs in test_probs_by_model.items()
         }
-
-    gbdt_names = list(configs.keys())
-    best_model = max(gbdt_names, key=lambda n: test_metrics["z3_z6"][n]["roc_auc"])
-    best_xgb = max(["xgboost_base", "xgboost_siamese"], key=lambda n: test_metrics["z3_z6"][n]["roc_auc"])
-    best_cb = max(["catboost_base", "catboost_siamese"], key=lambda n: test_metrics["z3_z6"][n]["roc_auc"])
 
     # 4. Umbral N3 y Error Analysis Top-15 exclusivamente en calibracion
     cal_no_a3_idx = [i for i, r in enumerate(cal_rows) if not bool(r.get("has_a3_conflict", False))]
@@ -589,6 +653,13 @@ def run_benchmark_pipeline(
                 "y": int(r["y"]),
                 "p_cal": round(float(p_c), 6),
                 "abs_err": round(abs(float(r["y"]) - float(p_c)), 6),
+                "a_name": str((r.get("a") or {}).get("raw_name") or r.get("text_a") or ""),
+                "b_name": str((r.get("b") or {}).get("raw_name") or r.get("text_b") or ""),
+                "has_a3_conflict": bool(r.get("has_a3_conflict", False)),
+                "guards": {
+                    k: r.get(k, "u")
+                    for k in ("g_marca", "g_contenido", "g_pack", "g_envase", "g_residuo")
+                },
             }
         )
     err_rows.sort(key=lambda x: x["abs_err"], reverse=True)
@@ -660,6 +731,8 @@ def run_benchmark_pipeline(
         "best_xgboost": best_xgb,
         "best_catboost": best_cb,
         "fs_v1_ref_auc_z3_z6": round(fs_ref_auc, 6),
+        "calibracion_metrics": cal_metrics,
+        "calibration_summary": calibration_summary,
         "test_metrics": test_metrics,
         "ablation": {
             "xgboost_delta_auc_z3_z6": round(
@@ -668,6 +741,14 @@ def run_benchmark_pipeline(
             ),
             "catboost_delta_auc_z3_z6": round(
                 test_metrics["z3_z6"]["catboost_siamese"]["roc_auc"] - test_metrics["z3_z6"]["catboost_base"]["roc_auc"],
+                6,
+            ),
+            "xgboost_delta_auc_global": round(
+                test_metrics["global"]["xgboost_siamese"]["roc_auc"] - test_metrics["global"]["xgboost_base"]["roc_auc"],
+                6,
+            ),
+            "catboost_delta_auc_global": round(
+                test_metrics["global"]["catboost_siamese"]["roc_auc"] - test_metrics["global"]["catboost_base"]["roc_auc"],
                 6,
             ),
         },
@@ -687,11 +768,15 @@ def run_benchmark_pipeline(
         y_test_z36=[y_test[i] for i in test_slices["z3_z6"]],
         pr_series={
             "FS v1": [test_probs_by_model["fs_v1_prod"][i] for i in test_slices["z3_z6"]],
+            "Siamese only": [test_probs_by_model["siamese_only"][i] for i in test_slices["z3_z6"]],
             "XGBoost v2": [test_probs_by_model[best_xgb][i] for i in test_slices["z3_z6"]],
             "CatBoost v2": [test_probs_by_model[best_cb][i] for i in test_slices["z3_z6"]],
         },
         y_cal=y_cal,
-        cal_curves={"XGBoost v2": cal_probs_by_model[best_xgb], "CatBoost v2": cal_probs_by_model[best_cb]},
+        cal_curves={
+            f"{best_model} (raw)": raw_cal_probs_by_model[best_model],
+            f"{best_model} (cal)": cal_probs_by_model[best_model],
+        },
         shap_ranking=shap_ranking,
     )
     (docs_dir / "benchmark-ml-v2.json").write_text(

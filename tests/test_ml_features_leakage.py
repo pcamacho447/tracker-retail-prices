@@ -196,7 +196,7 @@ def test_probabilistico_fs_default_does_not_import_ml_libs() -> None:
         model=load_fs_model(),
         scorer="fs",
     )
-    for mod in ("xgboost", "catboost", "tensorflow"):
+    for mod in ("xgboost", "catboost", "tensorflow", "sklearn"):
         assert mod not in sys.modules, f"{mod} no debe importarse con scorer='fs'"
 
 
@@ -261,8 +261,20 @@ def test_probabilistico_pluggable_ml_scorer_respects_a3_and_keeps_n3_off() -> No
             "gtin_interno": False,
             "measurement_unit": "un",
             "mkt": False,
-        }
+        },
+        {
+            "retailer": "tottus",
+            "sku_id": "t_conflict",
+            "raw_name": "Leche Evaporada Azul Lata 170g",
+            "brand": "GLORIA",
+            "category_path": "/Lacteos",
+            "gtin": None,
+            "gtin_interno": False,
+            "measurement_unit": "un",
+            "mkt": False,
+        },
     ]
+    active_bridges[("tottus", "t_conflict")] = {"trade_item_id": ti_own, "match_method": "PROVISIONAL"}
     cands = generate_probabilistic_candidates(
         skus,
         active_bridges=active_bridges,

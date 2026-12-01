@@ -176,6 +176,9 @@ def test_train_matcher_end_to_end_and_artifact_parity(tmp_path: Path) -> None:
         siamese_config=cfg,
     )
 
+    assert "calibracion_metrics" in report
+    assert "calibration_summary" in report
+    assert report["best_model"] in report["calibration_summary"]
     assert "test_metrics" in report
     assert "z3_z6" in report["test_metrics"]
     assert "global" in report["test_metrics"]
