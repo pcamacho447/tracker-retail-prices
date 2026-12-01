@@ -5,11 +5,12 @@ from __future__ import annotations
 from pathlib import Path
 from typing import Any
 
-import numpy as np
-import polars as pl
 import pytest
 
-from scripts.ml.features import assert_oof_fold_integrity
+np = pytest.importorskip("numpy")
+pl = pytest.importorskip("polars")
+
+from scripts.ml.features import assert_oof_fold_integrity  # noqa: E402
 
 pytestmark = pytest.mark.ml
 

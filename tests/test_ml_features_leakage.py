@@ -176,3 +176,126 @@ def test_extract_pair_features_for_inference_handles_missing_and_multi_retailer(
     assert feats["ratio_contenido_num"] == 0.0
     assert 0.0 <= feats["jaro_winkler"] <= 1.0
     assert isinstance(build_pair_text(rec["raw_name"], rec["brand"], ext_a), str)
+
+
+def test_probabilistico_fs_default_does_not_import_ml_libs() -> None:
+    import sys
+
+    from scripts.matching import load_rules
+    from scripts.matching.fs_model import load_fs_model
+    from scripts.matching.probabilistico import generate_probabilistic_candidates
+
+    _ = generate_probabilistic_candidates(
+        [],
+        active_bridges={},
+        existing_trade_items={},
+        existing_gtins={},
+        rejected_pairs=set(),
+        idf={},
+        rules=load_rules(),
+        model=load_fs_model(),
+        scorer="fs",
+    )
+    for mod in ("xgboost", "catboost", "tensorflow"):
+        assert mod not in sys.modules, f"{mod} no debe importarse con scorer='fs'"
+
+
+def test_probabilistico_pluggable_ml_scorer_respects_a3_and_keeps_n3_off() -> None:
+    from scripts.matching import load_rules
+    from scripts.matching.fs_model import load_fs_model
+    from scripts.matching.probabilistico import generate_probabilistic_candidates
+
+    class DummyMLScorer:
+        model_version = "catboost-v2.0.0+dummy123"
+        umbral_abstencion_bajo = 0.25
+
+        def score_features(
+            self,
+            rows: list[dict[str, Any]],
+            texts_a: list[str] | None = None,
+            texts_b: list[str] | None = None,
+        ) -> list[float]:
+            return [0.91 for _ in rows]
+
+    ti_gloria = "11111111-1111-1111-1111-111111111111"
+    ti_own = "22222222-2222-2222-2222-222222222222"
+    existing_tis = {
+        ti_gloria: {
+            "trade_item_id": ti_gloria,
+            "brand": "gloria",
+            "marca_madre": "gloria",
+            "commercial_description": "Leche Evaporada Gloria Azul Lata 390g",
+            "pack_units": 1,
+            "presentation": "lata",
+            "estado": "confirmado",
+            "combo": False,
+            "al_peso": False,
+            "contenido_total": 390.0,
+            "contenido_unidad_base": "g",
+            "core_key": "azul evaporada leche",
+        },
+        ti_own: {
+            "trade_item_id": ti_own,
+            "brand": "gloria",
+            "commercial_description": "Leche Evaporada Entera 390g",
+            "pack_units": 1,
+            "combo": False,
+            "al_peso": False,
+            "contenido_total": 390.0,
+            "contenido_unidad_base": "g",
+            "core_key": "entera evaporada leche",
+        },
+    }
+    active_bridges = {
+        ("metro", "m1"): {"trade_item_id": ti_gloria, "match_method": "N1"},
+        ("tottus", "t_ok"): {"trade_item_id": ti_own, "match_method": "PROVISIONAL"},
+    }
+    skus = [
+        {
+            "retailer": "tottus",
+            "sku_id": "t_ok",
+            "raw_name": "Leche Evaporada Azul Lata 390g",
+            "brand": "GLORIA",
+            "category_path": "/Lacteos",
+            "gtin": None,
+            "gtin_interno": False,
+            "measurement_unit": "un",
+            "mkt": False,
+        }
+    ]
+    cands = generate_probabilistic_candidates(
+        skus,
+        active_bridges=active_bridges,
+        existing_trade_items=existing_tis,
+        existing_gtins={},
+        rejected_pairs=set(),
+        idf={},
+        rules=load_rules(),
+        model=load_fs_model(),
+        retailer_filter=None,
+        scorer="catboost",
+        ml_scorer=DummyMLScorer(),
+    )
+    assert len(cands) == 1
+    assert cands[0]["reason"] == "abstencion_n3"
+    assert cands[0]["evidence"]["scorer"] == "catboost"
+    assert cands[0]["evidence"]["model_version"] == "catboost-v2.0.0+dummy123"
+    assert cands[0]["evidence"]["ml_score"] == pytest.approx(0.91, abs=1e-5)
+    assert 0.91 <= cands[0]["priority"] <= 0.9999
+
+
+def test_probabilistico_missing_ml_deps_raises_actionable_error(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
+    import builtins
+
+    from scripts.matching.probabilistico import _load_ml_scorer_lazy
+
+    real_import = builtins.__import__
+
+    def fake_import(name: str, *args: Any, **kwargs: Any) -> Any:
+        if name == "scripts.ml.scorer":
+            raise ImportError("No module named 'xgboost'")
+        return real_import(name, *args, **kwargs)
+
+    monkeypatch.setattr(builtins, "__import__", fake_import)
+    with pytest.raises(RuntimeError, match="make ml-setup"):
+        _load_ml_scorer_lazy("catboost", None, tmp_path)
