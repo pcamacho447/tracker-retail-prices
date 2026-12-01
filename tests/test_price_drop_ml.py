@@ -182,3 +182,108 @@ def test_conv1d_train_predict_and_max_nn_rows_cap(tmp_path: Path) -> None:
     loaded = load_conv1d(tmp_path / "conv1d")
     preds2 = predict_conv1d(loaded, raw_hist, df_va)
     assert np.allclose(preds, preds2, atol=1e-5)
+
+
+def _create_synthetic_e2e_duckdb(db_path: Path, n_days: int) -> None:
+    from datetime import date, timedelta
+
+    import duckdb
+
+    con = duckdb.connect(str(db_path))
+    con.execute(
+        """
+        CREATE TABLE precios (
+            dt DATE,
+            retailer VARCHAR,
+            sku_id VARCHAR,
+            departamento VARCHAR,
+            selling_price DOUBLE,
+            list_price DOUBLE,
+            card_price DOUBLE,
+            promociones VARCHAR[],
+            es_marketplace BOOLEAN
+        )
+        """
+    )
+    rows = []
+    start = date(2026, 11, 15)
+    for d in range(n_days):
+        dt = start + timedelta(days=d)
+        for ret in ("metro", "wong"):
+            for k in range(15):
+                sku = f"{ret}_s{k}"
+                # Learnable drop pattern every 7 days for even k
+                p = 85.0 if (k % 2 == 0 and d % 7 == 6) else 100.0
+                rows.append((dt, ret, sku, "Abarrotes" if k < 8 else "Limpieza", p, 120.0, None, None, False))
+    con.executemany("INSERT INTO precios VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)", rows)
+    con.close()
+
+
+@pytest.mark.ml
+def test_end_to_end_bootstrap_regime_and_eval_only(tmp_path: Path) -> None:
+    import json
+
+    from scripts.ml.price_drop.train import main
+
+    db_path = tmp_path / "boot.duckdb"
+    _create_synthetic_e2e_duckdb(db_path, n_days=17)
+    m_dir = tmp_path / "models"
+    d_dir = tmp_path / "docs"
+
+    rc = main(
+        [
+            "--duckdb-path",
+            str(db_path),
+            "--models-dir",
+            str(m_dir),
+            "--docs-dir",
+            str(d_dir),
+            "--nn-epochs",
+            "1",
+            "--max-nn-rows",
+            "200",
+        ]
+    )
+    assert rc == 0
+    metrics = json.loads((d_dir / "metrics.json").read_text(encoding="utf-8"))
+    assert metrics["regime"] == "BOOTSTRAP"
+    assert metrics["production_ready"] is False
+    assert set(metrics["models"].keys()) == {"heuristic_baseline", "catboost", "xgboost", "conv1d_causal"}
+    assert "quantile_head" in metrics and "c_wait_sensitivity" in metrics
+    assert (d_dir / "eval_report.md").exists() and (d_dir / "model_card.md").exists()
+    for png in ("pr_curves.png", "calibration_curves.png", "simulator_savings.png", "shap_top_features.png"):
+        assert (d_dir / "assets" / png).exists()
+
+    rc_eval = main(["--duckdb-path", str(db_path), "--models-dir", str(m_dir), "--docs-dir", str(d_dir), "--eval-only"])
+    assert rc_eval == 0
+
+
+@pytest.mark.ml
+def test_end_to_end_walk_forward_ready_regime(tmp_path: Path) -> None:
+    import json
+
+    from scripts.ml.price_drop.train import main
+
+    db_path = tmp_path / "wf.duckdb"
+    _create_synthetic_e2e_duckdb(db_path, n_days=34)
+    m_dir = tmp_path / "models"
+    d_dir = tmp_path / "docs"
+
+    rc = main(
+        [
+            "--duckdb-path",
+            str(db_path),
+            "--models-dir",
+            str(m_dir),
+            "--docs-dir",
+            str(d_dir),
+            "--nn-epochs",
+            "1",
+            "--max-nn-rows",
+            "200",
+        ]
+    )
+    assert rc == 0
+    metrics = json.loads((d_dir / "metrics.json").read_text(encoding="utf-8"))
+    assert metrics["regime"] == "WALK_FORWARD_READY"
+    assert len(metrics["splits"]["cv_folds"]) >= 3

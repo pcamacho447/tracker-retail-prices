@@ -199,13 +199,13 @@ def build_causal_history_panel(
     has_mp = "mismo_producto" in tables and "bridge_sku_trade_item" in tables
 
     mkt_clause = "AND NOT COALESCE(p.es_marketplace, false)" if "es_marketplace" in cols else ""
-    card_col = "p.card_price" if "card_price" in cols else "CAST(NULL AS DOUBLE) AS card_price"
+    card_expr = "p.card_price" if "card_price" in cols else "CAST(NULL AS DOUBLE)"
     promo_join = (
         "LEFT JOIN _promo_lookup pl ON p.promociones = pl.promociones AND p.selling_price = pl.selling_price"
         if has_promo
         else ""
     )
-    promo_col = "pl.precio_efectivo_promo" if has_promo else "CAST(NULL AS DOUBLE) AS precio_efectivo_promo"
+    promo_expr = "pl.precio_efectivo_promo" if has_promo else "CAST(NULL AS DOUBLE)"
     mp_join = (
         "LEFT JOIN bridge_sku_trade_item b ON p.retailer = b.retailer AND p.sku_id = b.sku_id "
         "LEFT JOIN mismo_producto mp ON p.dt = mp.dt AND b.trade_item_id = mp.trade_item_id"
@@ -226,8 +226,8 @@ def build_causal_history_panel(
             p.retailer,
             p.sku_id,
             CAST({t_expr} AS FLOAT) AS target_price,
-            CAST(CASE WHEN {card_col.split(' AS ')[0]} IS NOT NULL AND {card_col.split(' AS ')[0]} > 0 AND {card_col.split(' AS ')[0]} < p.selling_price THEN 1.0 ELSE 0.0 END AS FLOAT) AS has_card,
-            CAST(CASE WHEN {promo_col.split(' AS ')[0]} IS NOT NULL AND {promo_col.split(' AS ')[0]} > 0 AND {promo_col.split(' AS ')[0]} < p.selling_price THEN 1.0 ELSE 0.0 END AS FLOAT) AS has_promo,
+            CAST(CASE WHEN {card_expr} IS NOT NULL AND {card_expr} > 0 AND {card_expr} < p.selling_price THEN 1.0 ELSE 0.0 END AS FLOAT) AS has_card,
+            CAST(CASE WHEN {promo_expr} IS NOT NULL AND {promo_expr} > 0 AND {promo_expr} < p.selling_price THEN 1.0 ELSE 0.0 END AS FLOAT) AS has_promo,
             CAST(LEAST(GREATEST({mp_gap_col}, -0.5), 1.0) AS FLOAT) AS mp_gap_clipped
         FROM precios p
         {promo_join}

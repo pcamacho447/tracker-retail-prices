@@ -36,6 +36,8 @@ def test_pep420_no_scripts_ml_init_and_zero_ml_top_level_imports() -> None:
         ROOT_DIR / "scripts" / "ml" / "price_drop" / "simulator.py",
         ROOT_DIR / "scripts" / "ml" / "price_drop" / "metrics.py",
         ROOT_DIR / "scripts" / "ml" / "price_drop" / "baseline.py",
+        ROOT_DIR / "scripts" / "ml" / "price_drop" / "report.py",
+        ROOT_DIR / "scripts" / "ml" / "price_drop" / "train.py",
     ]
     for path in core_files:
         tree = ast.parse(path.read_text(encoding="utf-8"), filename=str(path))
@@ -412,3 +414,58 @@ def test_heuristic_baseline_deterministic_and_bounds() -> None:
     assert 0.0 < p[1] < p[0] < 1.0
     b2 = HeuristicBaseline.from_dict(b.to_dict())
     assert b2.predict_proba(df) == p
+
+
+def test_render_report_and_model_card_from_metrics_ssot() -> None:
+    from scripts.ml.price_drop.report import render_eval_report_md, render_model_card_md
+
+    sample_metrics = {
+        "regime": "BOOTSTRAP",
+        "status_banner": "PROVISIONAL_SHORT_HISTORY",
+        "production_ready": False,
+        "best_model": "catboost",
+        "best_gbdt": "catboost",
+        "config": {"horizon_days": 7, "drop_threshold": 0.10, "stockout_penalty": 0.10, "c_wait": 0.0, "price_basis": "selling_price"},
+        "splits": {"n_available_days": 13, "train_dates": ["2026-11-15"], "embargo_dates": ["2026-11-18"], "test_dates": ["2026-11-24"], "cv_folds": []},
+        "dataset_audit": {"n_labeled_rows": 1000, "n_stockouts": 10, "positive_rate": 0.05, "n_outliers_gt_max_drop_excluded": 0},
+        "models": {
+            "heuristic_baseline": {"pr_auc": 0.10, "p_at_top_1pct": 0.2, "p_at_top_5pct": 0.15, "p_at_top_10pct": 0.12, "brier": 0.05, "ece": 0.02, "threshold": 0.5, "wait_rate": 0.1, "net_savings_pct": 0.005, "net_savings_soles": 50.0, "capture_ratio": 0.2},
+            "catboost": {"pr_auc": 0.25, "p_at_top_1pct": 0.4, "p_at_top_5pct": 0.3, "p_at_top_10pct": 0.2, "brier": 0.04, "ece": 0.01, "threshold": 0.4, "wait_rate": 0.12, "net_savings_pct": 0.012, "net_savings_soles": 120.0, "capture_ratio": 0.5},
+        },
+        "c_wait_sensitivity": [
+            {"c_wait": 0.0, "wait_rate": 0.12, "net_savings_pct": 0.012, "net_savings_soles": 120.0, "capture_ratio": 0.5},
+            {"c_wait": 0.005, "wait_rate": 0.12, "net_savings_pct": 0.0114, "net_savings_soles": 114.0, "capture_ratio": 0.47},
+            {"c_wait": 0.01, "wait_rate": 0.12, "net_savings_pct": 0.0108, "net_savings_soles": 108.0, "capture_ratio": 0.45},
+        ],
+        "disaggregated": {"by_retailer": [{"segment": "metro", "n_rows": 500, "positive_rate": 0.05, "pr_auc": 0.25, "wait_rate": 0.12, "net_savings_pct": 0.012, "net_savings_soles": 60.0}], "by_departamento": [], "by_cross_match": []},
+        "quantile_head": {"family": "catboost", "pinball_p10": 0.01, "pinball_p50": 0.03, "pinball_p90": 0.02, "interval_80_coverage": 0.81},
+        "shap_top_features": [{"feature": "mp_brecha_vs_min_pct", "mean_abs_shap": 0.1234}],
+    }
+    md_boot = render_eval_report_md(sample_metrics)
+    assert "PROVISIONAL_SHORT_HISTORY" in md_boot
+    assert "120.00" in md_boot
+    assert "0.5%" in md_boot and "1.0%" in md_boot
+
+    sample_metrics["regime"] = "WALK_FORWARD_READY"
+    sample_metrics["status_banner"] = "WALK_FORWARD_READY"
+    sample_metrics["production_ready"] = True
+    md_wf = render_eval_report_md(sample_metrics)
+    assert "PROVISIONAL_SHORT_HISTORY" not in md_wf
+
+    mc = render_model_card_md(sample_metrics)
+    assert "campana_bf_resumen" in mc and "productos.last_seen" in mc
+
+
+def test_train_cli_fail_closed_exit_2_on_insufficient_data(tmp_path: Path) -> None:
+    from datetime import date, timedelta
+
+    from scripts.ml.price_drop.train import main
+
+    rows = [
+        (date(2026, 11, 15) + timedelta(days=d), "metro", "sku1", "Abarrotes", 100.0, 100.0, None, None, False)
+        for d in range(6)
+    ]
+    db_path = tmp_path / "short.duckdb"
+    _create_synthetic_duckdb(db_path, rows)
+    rc = main(["--duckdb-path", str(db_path), "--models-dir", str(tmp_path / "m"), "--docs-dir", str(tmp_path / "d")])
+    assert rc == 2
