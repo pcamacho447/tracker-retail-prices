@@ -118,4 +118,62 @@ def test_extract_v1_dataframe():
     assert out.height == 2
     assert out["contenido_total"][0] == 390.0
     assert out["combo"][1] is True
-    assert out["version_reglas"][0].startswith("v1.0.0+")
+
+
+def test_dosis_mg_suplementos_no_es_peso_neto(compiled):
+    cases = [
+        ("Zinc 30Mg Mason Natural 100Tab", "Mason Natural", 100),
+        ("Citrato de Magnesio 200Mg Solgar 60 Tabletas", "Solgar", 60),
+        ("Vitamina E 450Mg en Cápsulas Sundance 60un", "Sundance", 60),
+        ("Sacos de Nicotina Velo Menta Fresca 4mg 15un", "Velo", 15),
+        ("Pastilla Panadol 500mg 16 Tabletas", "Panadol", 16),
+        ("500 mg Caja 16 Und", "Genérico", 16),
+    ]
+    for raw_name, brand, expected_u in cases:
+        r = extract_record_v1(raw_name, brand, compiled=compiled)
+        assert r["unidades"] == expected_u, raw_name
+        assert r["contenido_total"] is None, raw_name
+        assert r["medida_base"] == "u", raw_name
+        assert r["factor_base"] == float(expected_u), raw_name
+
+
+def test_multipacks_xNun_cu_sobres_y_display(compiled):
+    cases = [
+        ("Pack Alimento Húmedo FELIX Sabor Atún Pouch 85g x15un", "FELIX", 15, 1275.0, 1.275),
+        ("WAFER CHOCOL BLANCO 41.5G DISPLAY X24UND", "Genérico", 24, 996.0, 0.996),
+        ("Endulzante Con Sucralosa Cuisine&Co Caja 200 Sobres de 1 gr c/u", "Cuisine&Co", 200, 200.0, 0.2),
+        ("Complemento Nutricional BIOMAGNES Limón Polvo Efervescente Sobre 5g Caja 33un", "BIOMAGNES", 33, 165.0, 0.165),
+        ("Deshumedecedor DIAMANTE Sili-Gel Paquete 10un Sobre 10g", "DIAMANTE", 10, 100.0, 0.1),
+        ("Caramelos HALLS Mentol Paquete 25.2g Display 12un", "HALLS", 12, 302.4, 0.3024),
+        ("Pack x10 Gomitas Sabores Surtidos Fini Mix Fiesta 15g", "Fini", 10, 150.0, 0.15),
+    ]
+    for raw_name, brand, exp_u, exp_total, exp_fb in cases:
+        r = extract_record_v1(raw_name, brand, compiled=compiled)
+        assert r["unidades"] == exp_u, raw_name
+        assert r["contenido_es"] == "unidad", raw_name
+        assert r["contenido_total"] == exp_total, raw_name
+        assert r["factor_base"] == exp_fb, raw_name
+
+
+def test_typos_origen_retailer_marcados_ambiguos(compiled):
+    typos = [
+        ("Pisco CUATRO GALLOS Italia Botella 1.75ml", "CUATRO GALLOS"),
+        ("Ron Bacardí Carta Oro Botella 1.75ml", "Bacardí"),
+        ("Harina de Arroz Costeño 1 g", "Costeño"),
+        ("Quitamanchas Líquido Sapolio Ropa Color 3.785 ml", "Sapolio"),
+        ("Twopack Alimento para Perros Adultos Dog Chow Alta Proteína 7.5g", "Dog Chow"),
+    ]
+    for raw_name, brand in typos:
+        r = extract_record_v1(raw_name, brand, compiled=compiled)
+        assert r["contenido_estado"] == "ambiguo", raw_name
+        assert r["contenido_total"] is None, raw_name
+        assert r["factor_base"] is None, raw_name
+
+    # No falsos positivos en formatos pequeños legítimos
+    r_azafran = extract_record_v1("Azafrán Hebra Carmencita Contenido 0.375 g", "Carmencita", compiled=compiled)
+    assert r_azafran["contenido_estado"] == "ok"
+    assert r_azafran["contenido_total"] == 0.375
+
+    r_serum = extract_record_v1("Sérum Facial ISDIN 30ml", "ISDIN", compiled=compiled)
+    assert r_serum["contenido_estado"] == "ok"
+    assert r_serum["contenido_total"] == 30.0

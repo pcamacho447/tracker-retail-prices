@@ -307,6 +307,8 @@ def open_history(repo: Path) -> tuple[Path | None, list[str]]:
                 if has_promo_lookup
                 else "CAST(NULL AS VARCHAR) AS promo_tipo, CAST(NULL AS INTEGER) AS promo_unidades, CAST(NULL AS DOUBLE) AS precio_efectivo_promo"
             )
+            pu_cols = {str(r[0]) for r in con.execute("DESCRIBE precios").fetchall()}
+            pu_mkt_clause = "WHERE NOT COALESCE(p.es_marketplace, false)" if "es_marketplace" in pu_cols else ""
             con.execute(
                 f"""
                 CREATE VIEW precio_unitario AS
@@ -339,6 +341,7 @@ def open_history(repo: Path) -> tuple[Path | None, list[str]]:
                 FROM precios p
                 LEFT JOIN fichas f USING (retailer, sku_id)
                 {promo_pu_join}
+                {pu_mkt_clause}
                 """
             )
 

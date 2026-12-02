@@ -18,6 +18,40 @@ _RE_DIM_3D = re.compile(r"\b\d+(?:\.\d+)?\s*x\s*\d+(?:\.\d+)?(?:\s*x\s*\d+(?:\.\
 _RE_DIM_MM = re.compile(r"\b\d+(?:\.\d+)?\s*mm\b")
 _RE_FPS_PLUS = re.compile(r"\b(?:fps|spf|nad|advance|b|vitamina|omega)\s*\d*\+", re.IGNORECASE)
 _RE_PLUS_SEP = re.compile(r"(?:\s+\+\s+|\s+\+[a-z0-9])")
+_RE_DOSAGE_CONTEXT = re.compile(
+    r"\b(?:tabletas?|tabs?|capsulas?|caps|pastillas?|comprimidos?|vitaminas?|zinc|magnesio|omega\s*3?|nicotina|panadol|paracetamol|ibuprofeno|colageno|melatonina|biotina|calcio|hierro|probioticos?|suplementos?)\b"
+)
+_RE_EACH_UNIT_HINT = re.compile(r"\b(?:c\s*u|cada\s+uno|cada\s+una|por\s+sobre|por\s+bolsita|por\s+unidad)\b")
+_RE_TYPO_ML_CONTEXT = re.compile(
+    r"\b(?:pisco|ron|whisky|vino|vodka|tequila|gin|cerveza|espumante|champagne|licor|quitamanchas|detergente|suavizante|lejia|limpiador|lavavajillas|desinfectante|shampoo|acondicionador|agua|gaseosa|jugo|leche|aceite(?!\s+esencial))\b"
+)
+_RE_TYPO_G_GROCERY = re.compile(
+    r"\b(?:harina|arroz|azucar|avena|fideo|tallarin|pasta|menestra|lenteja|frejol|quinua|sal|detergente)\b"
+)
+_RE_TYPO_G_PET_DRY = re.compile(
+    r"\b(?:alimento\s+para\s+perros|alimento\s+para\s+gatos|comida\s+para\s+perros|dog\s+chow|cat\s+chow|ricocan|mimaskot|pedigree)\b"
+)
+_RE_PET_WET = re.compile(r"\b(?:humedo|pouch|sachet|sobre|lata|pate)\b")
+
+
+def _is_dosage_mg(name_norm: str, u_raw: str, v_base: float, has_count_units: bool) -> bool:
+    """Detecta dosis en mg de suplementos/fármacos para no tratarlas como peso neto."""
+    if u_raw != "mg":
+        return False
+    if _RE_DOSAGE_CONTEXT.search(name_norm):
+        return True
+    return has_count_units and v_base <= 5.0
+
+
+def _is_implausible_retailer_unit_typo(name_norm: str, u_base: str, v_base: float) -> bool:
+    """Cuarentena typos obvios de unidad en el título del retailer (escala x1000)."""
+    if u_base == "ml" and v_base < 10.0 and _RE_TYPO_ML_CONTEXT.search(name_norm):
+        return True
+    if u_base == "g" and v_base < 10.0 and _RE_TYPO_G_GROCERY.search(name_norm):
+        return True
+    if u_base == "g" and v_base < 20.0 and _RE_TYPO_G_PET_DRY.search(name_norm) and not _RE_PET_WET.search(name_norm):
+        return True
+    return False
 
 
 def norm_text(text: str | None) -> str:
@@ -84,7 +118,7 @@ class CompiledRules:
         self.re_mult = re.compile(rf"\b(\d+)\s*x\s*{num}\s*({all_mv})\b")
         self.re_content = re.compile(rf"\b{num}\s*({all_mv})\b")
         self.re_longitud = re.compile(rf"\b{num}\s*({all_lv})\b") if long_units else None
-        self.re_count = re.compile(rf"\b(\d+)\s*({cu_pat})\b")
+        self.re_count = re.compile(rf"(?:\b|\bx\s*)(\d+)\s*({cu_pat})\b")
         self.re_packn = re.compile(
             r"\b(?:pack|paquete)\s*(?:x\s*|de\s+)?(\d+)\b|\b(\d+)\s*pack\b|\bx\s*(\d+)\b"
         )
@@ -358,7 +392,8 @@ def extract_record_v1(
 
             # Resolver contenido desde cont_matches o long_matches
             if cont_matches:
-                # Convertir todos los matches válidos a unidad base (descartando códigos/fechas pegados a talla L/G)
+                # Convertir todos los matches válidos a unidad base (descartando códigos/fechas pegados a talla L/G y dosis mg)
+                has_count_units = unidades is not None and unidades > 1
                 parsed_conts: list[tuple[float, str, str, float]] = []
                 valid_cont_matches = []
                 for cm in cont_matches:
@@ -368,9 +403,11 @@ def extract_record_v1(
                     v_base = round(v_num * u_fac, 3)
                     if v_num <= 0 or v_num >= 1_000_000 or v_base >= 10_000_000:
                         continue
+                    explained_spans.append(cm.group(0))
+                    if _is_dosage_mg(nn, u_raw, v_base, has_count_units):
+                        continue
                     parsed_conts.append((v_num, u_raw, u_base, v_base))
                     valid_cont_matches.append(cm)
-                    explained_spans.append(cm.group(0))
 
                 if parsed_conts:
                     cont_matches = valid_cont_matches
@@ -408,7 +445,15 @@ def extract_record_v1(
                             elif cnt_matches:
                                 pos_pack = cnt_matches[0].start()
 
-                            if has_total_hint and (pos_pack is not None and pos_pack < pos_cont):
+                            if (
+                                _RE_EACH_UNIT_HINT.search(nn)
+                                or re.search(rf"\bsobre\s+(?:de\s+)?{re.escape(cont_matches[0].group(0))}\b", nn)
+                                or ("paquete" in nn and "display" in nn)
+                                or (packn_val is not None and per_unit_if_total < 5.0)
+                            ):
+                                contenido_es = "unidad"
+                                contenido_total = round(v_base * float(unidades), 3)
+                            elif has_total_hint and (pos_pack is not None and pos_pack < pos_cont):
                                 if u_base == "g" and ("galleta" in nn or "display" in nn) and per_unit_if_total < 20.0:
                                     contenido_es = "unidad"
                                     contenido_total = round(v_base * float(unidades), 3)
@@ -440,6 +485,14 @@ def extract_record_v1(
                         else:
                             contenido_es = "unidad"
                             contenido_total = v_base
+                        if (
+                            contenido_estado == "ok"
+                            and contenido_total is not None
+                            and _is_implausible_retailer_unit_typo(nn, u_base, contenido_total)
+                        ):
+                            contenido_estado = "ambiguo"
+                            contenido_total = None
+                            contenido_es = None
             elif long_matches:
                 lm = long_matches[0]
                 v_num = float(lm.group(1))
@@ -468,7 +521,7 @@ def extract_record_v1(
             elif contenido_unidad_base == "ml":
                 medida_base = "L"
                 factor_base = round(contenido_total / 1000.0, 6)
-        if medida_base is None and unidades_estado == "ok" and unidades is not None and unidades > 0:
+        if medida_base is None and contenido_estado != "ambiguo" and unidades_estado == "ok" and unidades is not None and unidades > 0:
             medida_base = "u"
             factor_base = float(unidades)
 
