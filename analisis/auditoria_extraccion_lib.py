@@ -1,10 +1,12 @@
 from __future__ import annotations
 
-from dataclasses import dataclass
+import csv
+from dataclasses import asdict, dataclass, fields
 from datetime import date, timedelta
 import json
 import math
 from pathlib import Path
+import random
 import re
 import statistics
 from typing import Any
@@ -2114,3 +2116,719 @@ def run_duckdb_forensics(
         "dinamica_y_brechas": dinamica_y_brechas,
         "cifras": cifras,
     }
+
+
+_PRIORITY_RANK: dict[str, int] = {"P0": 0, "P1": 1, "CONTROL": 2}
+
+
+@dataclass
+class ReviewRow:
+    """Single active-today SKU entry for manual web price verification."""
+
+    prioridad: str
+    categoria_alerta: str
+    retailer: str
+    canal: str
+    sku_id: str
+    raw_name: str
+    departamento: str | None
+    list_price: float | None
+    selling_price: float | None
+    card_price: float | None
+    precio_unitario: float | None
+    medida_base: str | None
+    factor_base: float | None
+    unit_multiplier: float | None
+    causa_probable: str
+    product_url: str | None
+    precio_web_observado: str = ""
+    coincide_web: str = ""
+    comentario: str = ""
+
+
+REVIEW_COLUMNS: tuple[str, ...] = tuple(f.name for f in fields(ReviewRow))
+
+
+def _row_tuple_to_meta(row: tuple[Any, ...]) -> dict[str, Any]:
+    (
+        retailer,
+        canal,
+        sku_id,
+        raw_name,
+        departamento,
+        list_price,
+        selling_price,
+        card_price,
+        precio_unitario,
+        medida_base,
+        factor_base,
+        unit_multiplier,
+        product_url,
+    ) = row
+    return {
+        "retailer": retailer,
+        "canal": canal,
+        "sku_id": sku_id,
+        "raw_name": raw_name or "",
+        "departamento": departamento,
+        "list_price": _finite_float(list_price),
+        "selling_price": _finite_float(selling_price),
+        "card_price": _finite_float(card_price),
+        "precio_unitario": _finite_float(precio_unitario),
+        "medida_base": medida_base,
+        "factor_base": _finite_float(factor_base),
+        "unit_multiplier": _finite_float(unit_multiplier),
+        "product_url": product_url,
+    }
+
+
+def _make_review_row(
+    meta: dict[str, Any],
+    prioridad: str,
+    categoria_alerta: str,
+    causa_probable: str,
+) -> ReviewRow:
+    return ReviewRow(
+        prioridad=prioridad,
+        categoria_alerta=categoria_alerta,
+        retailer=meta["retailer"],
+        canal=meta["canal"],
+        sku_id=meta["sku_id"],
+        raw_name=meta["raw_name"],
+        departamento=meta["departamento"],
+        list_price=meta["list_price"],
+        selling_price=meta["selling_price"],
+        card_price=meta["card_price"],
+        precio_unitario=meta["precio_unitario"],
+        medida_base=meta["medida_base"],
+        factor_base=meta["factor_base"],
+        unit_multiplier=meta["unit_multiplier"],
+        causa_probable=causa_probable,
+        product_url=meta["product_url"],
+    )
+
+
+def _fetch_today_sku_metadata(
+    con: duckdb.DuckDBPyConnection,
+    candidate_keys: list[tuple[str, str]],
+    target_dt: str,
+) -> dict[tuple[str, str], dict[str, Any]]:
+    """Resolves authoritative metadata only for SKUs active in precios on target_dt."""
+    unique_keys = list(dict.fromkeys(candidate_keys))
+    if not unique_keys:
+        return {}
+
+    meta_by_key: dict[tuple[str, str], dict[str, Any]] = {}
+    batch_size = 500
+    for start in range(0, len(unique_keys), batch_size):
+        chunk = unique_keys[start : start + batch_size]
+        values_sql = ", ".join(["(?, ?)"] * len(chunk))
+        params: list[Any] = []
+        for retailer, sku_id in chunk:
+            params.extend([retailer, sku_id])
+        params.append(target_dt)
+
+        query = f"""
+        WITH candidates(retailer, sku_id) AS (
+            VALUES {values_sql}
+        )
+        SELECT
+            p.retailer,
+            CASE
+                WHEN p.es_marketplace IS NULL THEN 'desconocido'
+                WHEN p.es_marketplace THEN 'marketplace'
+                ELSE 'propio'
+            END AS canal,
+            p.sku_id,
+            COALESCE(pr.raw_name, '') AS raw_name,
+            COALESCE(p.departamento, pr.category_path, '') AS departamento,
+            CAST(p.list_price AS DOUBLE) AS list_price,
+            CAST(p.selling_price AS DOUBLE) AS selling_price,
+            CAST(p.card_price AS DOUBLE) AS card_price,
+            CAST(pu.precio_por_unidad_base AS DOUBLE) AS precio_unitario,
+            COALESCE(pu.medida_base, f.medida_base) AS medida_base,
+            CAST(COALESCE(pu.factor_base, f.factor_base) AS DOUBLE) AS factor_base,
+            CAST(pr.unit_multiplier AS DOUBLE) AS unit_multiplier,
+            pr.product_url
+        FROM candidates c
+        INNER JOIN precios p
+          ON p.retailer = c.retailer AND p.sku_id = c.sku_id
+        LEFT JOIN productos pr
+          ON pr.retailer = p.retailer AND pr.sku_id = p.sku_id
+        LEFT JOIN fichas f
+          ON f.retailer = p.retailer AND f.sku_id = p.sku_id
+        LEFT JOIN precio_unitario pu
+          ON pu.dt = p.dt AND pu.retailer = p.retailer AND pu.sku_id = p.sku_id
+        WHERE p.dt = CAST(? AS DATE)
+        QUALIFY ROW_NUMBER() OVER (
+            PARTITION BY p.retailer, p.sku_id
+            ORDER BY p.selling_price DESC NULLS LAST
+        ) = 1
+        """
+        for row in con.execute(query, params).fetchall():
+            meta = _row_tuple_to_meta(row)
+            meta_by_key[(meta["retailer"], meta["sku_id"])] = meta
+
+    return meta_by_key
+
+
+def sample_control_skus(
+    con: duckdb.DuckDBPyConnection,
+    target_dt: str = "2026-12-01",
+    exclude_keys: set[tuple[str, str]] | None = None,
+    per_retailer: int = 10,
+    seed: int = 20261201,
+) -> list[ReviewRow]:
+    """Draws a deterministic, price-quartile-stratified own-channel control sample on target_dt."""
+    if per_retailer <= 0:
+        return []
+
+    excluded = exclude_keys or set()
+    rows = con.execute(
+        """
+        SELECT
+            p.retailer,
+            'propio' AS canal,
+            p.sku_id,
+            COALESCE(pr.raw_name, '') AS raw_name,
+            COALESCE(p.departamento, pr.category_path, '') AS departamento,
+            CAST(p.list_price AS DOUBLE) AS list_price,
+            CAST(p.selling_price AS DOUBLE) AS selling_price,
+            CAST(p.card_price AS DOUBLE) AS card_price,
+            CAST(pu.precio_por_unidad_base AS DOUBLE) AS precio_unitario,
+            COALESCE(pu.medida_base, f.medida_base) AS medida_base,
+            CAST(COALESCE(pu.factor_base, f.factor_base) AS DOUBLE) AS factor_base,
+            CAST(pr.unit_multiplier AS DOUBLE) AS unit_multiplier,
+            pr.product_url
+        FROM precios p
+        LEFT JOIN productos pr
+          ON pr.retailer = p.retailer AND pr.sku_id = p.sku_id
+        LEFT JOIN fichas f
+          ON f.retailer = p.retailer AND f.sku_id = p.sku_id
+        LEFT JOIN precio_unitario pu
+          ON pu.dt = p.dt AND pu.retailer = p.retailer AND pu.sku_id = p.sku_id
+        WHERE p.dt = CAST(? AS DATE)
+          AND p.es_marketplace IS FALSE
+          AND p.selling_price IS NOT NULL
+          AND p.selling_price > 0
+        QUALIFY ROW_NUMBER() OVER (
+            PARTITION BY p.retailer, p.sku_id
+            ORDER BY p.selling_price DESC NULLS LAST
+        ) = 1
+        ORDER BY p.retailer, p.selling_price ASC, p.sku_id ASC
+        """,
+        [target_dt],
+    ).fetchall()
+
+    by_retailer: dict[str, list[dict[str, Any]]] = {}
+    for row in rows:
+        meta = _row_tuple_to_meta(row)
+        key = (meta["retailer"], meta["sku_id"])
+        if key in excluded:
+            continue
+        by_retailer.setdefault(meta["retailer"], []).append(meta)
+
+    rng = random.Random(seed)
+    sampled: list[ReviewRow] = []
+
+    for retailer in sorted(by_retailer):
+        pool = by_retailer[retailer]
+        n = len(pool)
+        if n == 0:
+            continue
+
+        if n <= per_retailer:
+            for idx, meta in enumerate(pool):
+                q_idx = (idx * 4) // n if n >= 4 else 0
+                sampled.append(
+                    _make_review_row(
+                        meta,
+                        prioridad="CONTROL",
+                        categoria_alerta="CONTROL",
+                        causa_probable=f"muestra_control_q{q_idx + 1}",
+                    )
+                )
+            continue
+
+        strata: list[list[dict[str, Any]]] = [[], [], [], []]
+        for idx, meta in enumerate(pool):
+            q_idx = min(3, (idx * 4) // n)
+            strata[q_idx].append(meta)
+
+        base_quota, rem = divmod(per_retailer, 4)
+        extra_strata = set(rng.sample(range(4), rem)) if rem > 0 else set()
+        quotas = [base_quota + (1 if q in extra_strata else 0) for q in range(4)]
+
+        chosen: list[tuple[int, dict[str, Any]]] = []
+        chosen_keys: set[str] = set()
+        leftovers: list[tuple[int, dict[str, Any]]] = []
+
+        for q_idx in range(4):
+            bucket = strata[q_idx]
+            take = min(quotas[q_idx], len(bucket))
+            picked = rng.sample(bucket, take) if take > 0 else []
+            picked_ids = {m["sku_id"] for m in picked}
+            for m in picked:
+                chosen.append((q_idx, m))
+                chosen_keys.add(m["sku_id"])
+            for m in bucket:
+                if m["sku_id"] not in picked_ids:
+                    leftovers.append((q_idx, m))
+
+        deficit = per_retailer - len(chosen)
+        if deficit > 0 and leftovers:
+            backfill = rng.sample(leftovers, min(deficit, len(leftovers)))
+            for q_idx, m in backfill:
+                if m["sku_id"] not in chosen_keys:
+                    chosen.append((q_idx, m))
+                    chosen_keys.add(m["sku_id"])
+
+        chosen.sort(key=lambda item: (item[0], item[1]["selling_price"], item[1]["sku_id"]))
+        for q_idx, meta in chosen:
+            sampled.append(
+                _make_review_row(
+                    meta,
+                    prioridad="CONTROL",
+                    categoria_alerta="CONTROL",
+                    causa_probable=f"muestra_control_q{q_idx + 1}",
+                )
+            )
+
+    return sampled
+
+
+def _collect_candidate_keys(
+    bronze_audit: dict[str, Any], forensics: dict[str, Any]
+) -> list[tuple[str, str]]:
+    keys: list[tuple[str, str]] = []
+    for d in bronze_audit.get("discrepancias", []):
+        keys.append((d["retailer"], d["sku_id"]))
+
+    absolutos = forensics.get("absolutos", {})
+    for item in absolutos.get("propio_extremos", []):
+        keys.append((item["retailer"], item["sku_id"]))
+    for item in absolutos.get("marketplace_extremos", []):
+        keys.append((item["retailer"], item["sku_id"]))
+
+    for item in forensics.get("precio_unitario", {}).get("extremos", []):
+        keys.append((item["retailer"], item["sku_id"]))
+    for item in forensics.get("al_peso", {}).get("skus", []):
+        keys.append((item["retailer"], item["sku_id"]))
+
+    dyn = forensics.get("dinamica_y_brechas", {})
+    for item in dyn.get("saltos_temporales", []):
+        keys.append((item["retailer"], item["sku_id"]))
+    for gap in dyn.get("brechas_mismo_producto", []):
+        for det in gap.get("tiendas_detalle", []):
+            keys.append((det["retailer"], det["sku_id"]))
+
+    return keys
+
+
+def _select_unit_price_extremes(
+    extremos: list[dict[str, Any]],
+    active_meta: dict[tuple[str, str], dict[str, Any]],
+    limit: int = 30,
+) -> list[dict[str, Any]]:
+    error_causes = ("typo_unidad_retailer", "bug_parser_multipack", "bug_parser_dosis_mg")
+    buckets: dict[str, list[dict[str, Any]]] = {c: [] for c in error_causes}
+    buckets["formato_pequeno_legitimo"] = []
+    buckets["precio_unitario_revision"] = []
+
+    seen: set[tuple[str, str]] = set()
+    for item in extremos:
+        key = (item["retailer"], item["sku_id"])
+        if key not in active_meta or key in seen:
+            continue
+        seen.add(key)
+        causa = item.get("causa_code", "precio_unitario_revision")
+        buckets.setdefault(causa, []).append(item)
+
+    selected: list[dict[str, Any]] = []
+    selected_keys: set[tuple[str, str]] = set()
+    sample_reserve = min(6, len(buckets["formato_pequeno_legitimo"]))
+    error_cap = max(0, limit - sample_reserve)
+
+    def _round_robin(cause_names: tuple[str, ...], max_total: int) -> None:
+        indices = {c: 0 for c in cause_names}
+        while len(selected) < max_total:
+            progressed = False
+            for c in cause_names:
+                items = buckets.get(c, [])
+                while indices[c] < len(items):
+                    cand = items[indices[c]]
+                    indices[c] += 1
+                    k = (cand["retailer"], cand["sku_id"])
+                    if k not in selected_keys:
+                        selected.append(cand)
+                        selected_keys.add(k)
+                        progressed = True
+                        break
+                if len(selected) >= max_total:
+                    break
+            if not progressed:
+                break
+
+    _round_robin(error_causes, error_cap)
+
+    for item in buckets["formato_pequeno_legitimo"]:
+        if len(selected) >= limit:
+            break
+        k = (item["retailer"], item["sku_id"])
+        if k not in selected_keys:
+            selected.append(item)
+            selected_keys.add(k)
+
+    if len(selected) < limit:
+        _round_robin(error_causes, limit)
+    if len(selected) < limit:
+        for item in buckets["precio_unitario_revision"]:
+            if len(selected) >= limit:
+                break
+            k = (item["retailer"], item["sku_id"])
+            if k not in selected_keys:
+                selected.append(item)
+                selected_keys.add(k)
+
+    return selected
+
+
+def _select_al_peso_balanced(
+    skus: list[dict[str, Any]],
+    active_meta: dict[tuple[str, str], dict[str, Any]],
+    limit: int = 20,
+) -> list[dict[str, Any]]:
+    by_ret_mult: dict[str, dict[float, list[dict[str, Any]]]] = {}
+    seen: set[tuple[str, str]] = set()
+
+    for item in skus:
+        key = (item["retailer"], item["sku_id"])
+        if key not in active_meta or key in seen:
+            continue
+        seen.add(key)
+        ret = item["retailer"]
+        mult = float(item["unit_multiplier"])
+        by_ret_mult.setdefault(ret, {}).setdefault(mult, []).append(item)
+
+    for mult_map in by_ret_mult.values():
+        for mult, items in mult_map.items():
+            items.sort(
+                key=lambda x: (
+                    0
+                    if (
+                        x.get("factor_base") is None
+                        or abs(float(x["factor_base"]) - mult) > 1e-6
+                    )
+                    else 1,
+                    x["sku_id"],
+                )
+            )
+
+    preferred = [r for r in ("plazavea", "metro", "wong") if r in by_ret_mult]
+    others = sorted(r for r in by_ret_mult if r not in preferred)
+    retailers = preferred + others
+
+    mult_orders = {r: sorted(by_ret_mult[r]) for r in retailers}
+    mult_turn = {r: 0 for r in retailers}
+    item_idx = {r: {m: 0 for m in mult_orders[r]} for r in retailers}
+
+    selected: list[dict[str, Any]] = []
+    while len(selected) < limit:
+        progressed = False
+        for r in retailers:
+            mults = mult_orders[r]
+            if not mults:
+                continue
+            for _ in range(len(mults)):
+                m = mults[mult_turn[r] % len(mults)]
+                mult_turn[r] += 1
+                idx = item_idx[r][m]
+                bucket = by_ret_mult[r][m]
+                if idx < len(bucket):
+                    selected.append(bucket[idx])
+                    item_idx[r][m] = idx + 1
+                    progressed = True
+                    break
+            if len(selected) >= limit:
+                break
+        if not progressed:
+            break
+
+    return selected
+
+
+def build_today_review_list(
+    con: duckdb.DuckDBPyConnection,
+    bronze_audit: dict[str, Any],
+    forensics: dict[str, Any],
+    target_dt: str = "2026-12-01",
+    seed: int = 20261201,
+) -> list[ReviewRow]:
+    """Builds the deduplicated, prioritized review list exclusively for target_dt."""
+    candidate_keys = _collect_candidate_keys(bronze_audit, forensics)
+    active_meta = _fetch_today_sku_metadata(con, candidate_keys, target_dt=target_dt)
+
+    merged: dict[tuple[str, str], dict[str, Any]] = {}
+
+    def register(
+        key: tuple[str, str],
+        prioridad: str,
+        categoria: str,
+        causa: str,
+    ) -> None:
+        if key not in active_meta:
+            return
+        entry = merged.get(key)
+        if entry is None:
+            merged[key] = {
+                "prioridad": prioridad,
+                "categorias": [categoria],
+                "causas": [causa],
+            }
+            return
+        if _PRIORITY_RANK[prioridad] < _PRIORITY_RANK[entry["prioridad"]]:
+            entry["prioridad"] = prioridad
+        if categoria not in entry["categorias"]:
+            entry["categorias"].append(categoria)
+        if causa and causa not in entry["causas"]:
+            entry["causas"].append(causa)
+
+    # P0.1: Bronze vs precios discrepancies (up to 25 distinct active SKUs)
+    capa_rank = {
+        "bronze_vs_precios": 0,
+        "payload_vs_bronze": 1,
+        "inversion": 2,
+        "parse_error": 3,
+        "presencia": 4,
+    }
+    discrepancias = sorted(
+        bronze_audit.get("discrepancias", []),
+        key=lambda d: (
+            capa_rank.get(d.get("capa", ""), 9),
+            d["retailer"],
+            d["sku_id"],
+            d.get("campo", ""),
+        ),
+    )
+    bronze_seen: set[tuple[str, str]] = set()
+    for d in discrepancias:
+        key = (d["retailer"], d["sku_id"])
+        if key not in active_meta or key in bronze_seen:
+            continue
+        if len(bronze_seen) >= 25:
+            break
+        bronze_seen.add(key)
+        causa = (
+            f"{d.get('capa')}:{d.get('campo')} "
+            f"(payload={d.get('valor_payload')}, bronze={d.get('valor_bronze')}, precios={d.get('valor_precios')})"
+        )
+        register(key, "P0", "BRONZE_VS_PRECIOS", causa)
+
+    # P0.2: Own-channel absolute extremes >= 1000 + all mal_categorizado
+    absolutos = forensics.get("absolutos", {})
+    for item in absolutos.get("propio_extremos", []):
+        key = (item["retailer"], item["sku_id"])
+        if key not in active_meta:
+            continue
+        if item["selling_price"] >= 1000.0 or item.get("causa_code") == "mal_categorizado":
+            causa = f"{item.get('causa_code')}: {item.get('explicacion', '')}".strip()
+            register(key, "P0", "ABSOLUTO_PROPIO", causa)
+
+    # P0.3: Top 15 marketplace extremes (>= 3000)
+    mkt_items = [
+        item
+        for item in absolutos.get("marketplace_extremos", [])
+        if (item["retailer"], item["sku_id"]) in active_meta
+        and item["selling_price"] >= 3000.0
+        and item.get("causa_code") in {"marketplace_absurdo", "marketplace_extremo"}
+    ]
+    mkt_items.sort(
+        key=lambda x: (
+            0 if x.get("causa_code") == "marketplace_absurdo" else 1,
+            -x["selling_price"],
+            x["retailer"],
+            x["sku_id"],
+        )
+    )
+    mkt_seen: set[tuple[str, str]] = set()
+    for item in mkt_items:
+        key = (item["retailer"], item["sku_id"])
+        if key in mkt_seen:
+            continue
+        if len(mkt_seen) >= 15:
+            break
+        mkt_seen.add(key)
+        causa = f"{item.get('causa_code')}: {item.get('explicacion', '')}".strip()
+        register(key, "P0", "MARKETPLACE_EXTREMO", causa)
+
+    # P0.4: Up to 30 UNITARIO_EXTREMO balanced across root causes
+    pu_items = _select_unit_price_extremes(
+        forensics.get("precio_unitario", {}).get("extremos", []),
+        active_meta,
+        limit=30,
+    )
+    for item in pu_items:
+        key = (item["retailer"], item["sku_id"])
+        causa = f"{item.get('causa_code')}: {item.get('explicacion', '')}".strip()
+        register(key, "P0", "UNITARIO_EXTREMO", causa)
+
+    # P1.1: Up to 20 AL_PESO_MULTIPLIER balanced across retailers & unit_multiplier
+    al_peso_items = _select_al_peso_balanced(
+        forensics.get("al_peso", {}).get("skus", []),
+        active_meta,
+        limit=20,
+    )
+    for item in al_peso_items:
+        key = (item["retailer"], item["sku_id"])
+        causa = (
+            f"unit_multiplier={item.get('unit_multiplier')} ({item.get('measurement_unit')}), "
+            f"al_peso={item.get('al_peso')}, factor_base={item.get('factor_base')}"
+        )
+        register(key, "P1", "AL_PESO_MULTIPLIER", causa)
+
+    # P1.2: Up to 20 active-today SALTO_TEMPORAL >= 2.0x
+    dyn = forensics.get("dinamica_y_brechas", {})
+    saltos_seen: set[tuple[str, str]] = set()
+    for item in dyn.get("saltos_temporales", []):
+        if not item.get("activo_target_dt") or item.get("ratio_max_min", 0.0) < 2.0:
+            continue
+        key = (item["retailer"], item["sku_id"])
+        if key not in active_meta or key in saltos_seen:
+            continue
+        if len(saltos_seen) >= 20:
+            break
+        saltos_seen.add(key)
+        causa = (
+            f"salto_{item.get('ratio_max_min')}x "
+            f"(min={item.get('min_price')} el {item.get('min_dt')}, "
+            f"max={item.get('max_price')} el {item.get('max_dt')})"
+        )
+        register(key, "P1", "SALTO_TEMPORAL", causa)
+
+    # P1.3: Active-today BRECHA_MISMO_PRODUCTO > 2.0x (up to 25 rows)
+    brechas_seen: set[tuple[str, str]] = set()
+    for gap in dyn.get("brechas_mismo_producto", []):
+        if gap.get("ratio_max_min", 0.0) <= 2.0:
+            continue
+        for det in gap.get("tiendas_detalle", []):
+            key = (det["retailer"], det["sku_id"])
+            if key not in active_meta or key in brechas_seen:
+                continue
+            if len(brechas_seen) >= 25:
+                break
+            brechas_seen.add(key)
+            causa = (
+                f"brecha_{gap.get('ratio_max_min')}x en {gap.get('trade_item_id')} "
+                f"(min={gap.get('precio_min')} vs max={gap.get('precio_max')})"
+            )
+            register(key, "P1", "BRECHA_MISMO_PRODUCTO", causa)
+        if len(brechas_seen) >= 25:
+            break
+
+    alert_rows = [
+        _make_review_row(
+            active_meta[key],
+            prioridad=info["prioridad"],
+            categoria_alerta="|".join(info["categorias"]),
+            causa_probable="; ".join(info["causas"]),
+        )
+        for key, info in merged.items()
+    ]
+    alert_rows.sort(key=lambda r: _PRIORITY_RANK[r.prioridad])
+
+    control_rows = sample_control_skus(
+        con,
+        target_dt=target_dt,
+        exclude_keys=set(merged.keys()),
+        per_retailer=10,
+        seed=seed,
+    )
+    return alert_rows + control_rows
+
+
+def write_review_list_csv(rows: list[ReviewRow], path: Path) -> None:
+    """Writes review list rows to UTF-8 CSV with the 19 spec columns."""
+    out_path = Path(path)
+    out_path.parent.mkdir(parents=True, exist_ok=True)
+    with out_path.open("w", encoding="utf-8", newline="") as fh:
+        writer = csv.DictWriter(fh, fieldnames=list(REVIEW_COLUMNS))
+        writer.writeheader()
+        for row in rows:
+            raw_dict = asdict(row)
+            clean_dict = {
+                col: ("" if raw_dict[col] is None else raw_dict[col])
+                for col in REVIEW_COLUMNS
+            }
+            writer.writerow(clean_dict)
+
+
+def _md_escape(val: Any) -> str:
+    if val is None:
+        return ""
+    return str(val).replace("\r", " ").replace("\n", " ").replace("|", r"\|")
+
+
+def _md_money(val: float | None) -> str:
+    return "" if val is None else f"{val:.2f}"
+
+
+def _md_factor(val: float | None) -> str:
+    return "" if val is None else f"{val:.6g}"
+
+
+def _md_url(url: str | None) -> str:
+    cleaned = (url or "").strip()
+    if not cleaned:
+        return "SIN_URL"
+    return f"[ver]({cleaned})"
+
+
+def write_review_list_md(
+    rows: list[ReviewRow],
+    path: Path,
+    target_dt: str = "2026-12-01",
+) -> None:
+    """Writes clickable Markdown review table exclusively for target_dt."""
+    out_path = Path(path)
+    out_path.parent.mkdir(parents=True, exist_ok=True)
+
+    counts: dict[str, int] = {"P0": 0, "P1": 0, "CONTROL": 0}
+    for r in rows:
+        counts[r.prioridad] = counts.get(r.prioridad, 0) + 1
+
+    lines = [
+        f"# Lista de revisión manual de precios en web ({target_dt})",
+        "",
+        f"- **Fecha de corte exclusivo:** `{target_dt}` (100 % SKUs activos en `precios`)",
+        f"- **Total de SKUs:** {len(rows)} (`P0`: {counts['P0']}, `P1`: {counts['P1']}, `CONTROL`: {counts['CONTROL']})",
+        "- **Uso:** abrir cada enlace `[ver](...)`, comparar contra el precio vigente en tienda y anotar en `precio_web_observado`, `coincide_web` (`SI`/`NO`) y `comentario` (también disponible en CSV editable).",
+        "",
+        "| " + " | ".join(REVIEW_COLUMNS) + " |",
+        "| " + " | ".join(["---"] * len(REVIEW_COLUMNS)) + " |",
+    ]
+
+    for r in rows:
+        cells = [
+            _md_escape(r.prioridad),
+            _md_escape(r.categoria_alerta),
+            _md_escape(r.retailer),
+            _md_escape(r.canal),
+            _md_escape(r.sku_id),
+            _md_escape(r.raw_name),
+            _md_escape(r.departamento),
+            _md_money(r.list_price),
+            _md_money(r.selling_price),
+            _md_money(r.card_price),
+            _md_money(r.precio_unitario),
+            _md_escape(r.medida_base),
+            _md_factor(r.factor_base),
+            _md_factor(r.unit_multiplier),
+            _md_escape(r.causa_probable),
+            _md_url(r.product_url),
+            _md_escape(r.precio_web_observado),
+            _md_escape(r.coincide_web),
+            _md_escape(r.comentario),
+        ]
+        lines.append("| " + " | ".join(cells) + " |")
+
+    out_path.write_text("\n".join(lines) + "\n", encoding="utf-8")

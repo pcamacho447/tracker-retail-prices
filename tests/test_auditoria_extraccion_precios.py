@@ -16,14 +16,19 @@ if str(ROOT_DIR) not in sys.path:
 
 from analisis.auditoria_extraccion_lib import (
     ParsedPayloadPrices,
+    ReviewRow,
     audit_bronze_vs_precios,
+    build_today_review_list,
     classify_absolute_high_price,
     classify_unit_price_anomaly,
     iqr_upper_fence,
     modified_z_scores_log,
     parse_bronze_payload_prices,
     run_duckdb_forensics,
+    sample_control_skus,
     wilson_ci,
+    write_review_list_csv,
+    write_review_list_md,
 )
 
 
@@ -853,3 +858,242 @@ def test_run_duckdb_forensics_detects_unit_price_al_peso_jumps_and_gaps(
     assert cifras["al_peso_total_skus"] == 1
     assert cifras["dinamica_saltos_2x_ventana"] >= 1
     assert cifras["brechas_mismo_producto_gt_2x"] == 1
+
+
+def test_build_today_review_list_excludes_non_today_skus_and_deduplicates_priority(
+    synthetic_duckdb: duckdb.DuckDBPyConnection,
+) -> None:
+    # Add a SKU that only existed on 2026-11-30 (must be excluded from 2026-12-01 list)
+    # and make pv_harina also have a 3x jump so it triggers both UNITARIO_EXTREMO (P0) and SALTO_TEMPORAL (P1).
+    synthetic_duckdb.execute(
+        """
+        INSERT INTO _raw_precios VALUES
+            (DATE '2026-11-29', 'metro', 'm_only_yesterday', 'Metro', '/Abarrotes/', 10.0, 10.0, NULL, NULL, NULL, '1', false, 'Abarrotes'),
+            (DATE '2026-11-30', 'metro', 'm_only_yesterday', 'Metro', '/Abarrotes/', 1500.0, 1500.0, NULL, NULL, NULL, '1', false, 'Abarrotes'),
+            (DATE '2026-11-30', 'plazavea', 'pv_harina', 'PlazaVea', '/Abarrotes/', 3.0, 3.0, NULL, NULL, NULL, '1', false, 'Abarrotes');
+        INSERT INTO _raw_productos VALUES
+            ('metro', 'm_only_yesterday', 'p_yest', '7759999', 'Producto Solo Ayer', 'MarcaX', '/Abarrotes/', 'un', 1.0, 'https://metro.pe/yest', DATE '2026-11-29', DATE '2026-11-30', '7759999', false);
+        """
+    )
+
+    forensics = run_duckdb_forensics(
+        synthetic_duckdb, window_start="2026-11-26", target_dt="2026-12-01"
+    )
+    # Inject stale/non-today discrepancies into bronze_audit and forensics to verify INNER JOIN filtering
+    bronze_audit = {
+        "discrepancias": [
+            {
+                "retailer": "metro",
+                "sku_id": "m_only_yesterday",
+                "capa": "bronze_vs_precios",
+                "campo": "selling_price",
+                "valor_payload": 1500.0,
+                "valor_bronze": 1500.0,
+                "valor_precios": 1500.0,
+            },
+            {
+                "retailer": "plazavea",
+                "sku_id": "pv_n1",
+                "capa": "bronze_vs_precios",
+                "campo": "selling_price",
+                "valor_payload": 8.0,
+                "valor_bronze": 8.0,
+                "valor_precios": 8.0,
+            },
+        ]
+    }
+    forensics["absolutos"]["propio_extremos"].append(
+        {
+            "retailer": "metro",
+            "sku_id": "m_only_yesterday",
+            "raw_name": "Producto Solo Ayer",
+            "departamento": "Abarrotes",
+            "selling_price": 1500.0,
+            "causa_code": "canal_propio_revision",
+            "explicacion": "Inyectado de ayer",
+            "product_url": "https://metro.pe/yest",
+        }
+    )
+
+    rows = build_today_review_list(
+        synthetic_duckdb,
+        bronze_audit=bronze_audit,
+        forensics=forensics,
+        target_dt="2026-12-01",
+        seed=20261201,
+    )
+
+    assert all(isinstance(r, ReviewRow) for r in rows)
+    keys = [(r.retailer, r.sku_id) for r in rows]
+    assert len(keys) == len(set(keys)), "Duplicate (retailer, sku_id) in review list"
+    assert ("metro", "m_only_yesterday") not in keys
+
+    # Verify 100% presence in precios on target_dt
+    active_today = set(
+        synthetic_duckdb.execute(
+            "SELECT retailer, sku_id FROM precios WHERE dt = DATE '2026-12-01'"
+        ).fetchall()
+    )
+    assert set(keys).issubset(active_today)
+
+    # pv_harina triggered UNITARIO_EXTREMO (P0) and SALTO_TEMPORAL (P1)
+    harina_rows = [r for r in rows if r.retailer == "plazavea" and r.sku_id == "pv_harina"]
+    assert len(harina_rows) == 1
+    harina = harina_rows[0]
+    assert harina.prioridad == "P0"
+    cats = harina.categoria_alerta.split("|")
+    assert "UNITARIO_EXTREMO" in cats
+    assert "SALTO_TEMPORAL" in cats
+
+    # CONTROL rows must not overlap with P0/P1
+    non_control_keys = {(r.retailer, r.sku_id) for r in rows if r.prioridad != "CONTROL"}
+    control_keys = {(r.retailer, r.sku_id) for r in rows if r.prioridad == "CONTROL"}
+    assert non_control_keys.isdisjoint(control_keys)
+
+
+def test_sample_control_skus_is_deterministic_and_stratified() -> None:
+    con = duckdb.connect(":memory:")
+    con.execute(
+        """
+        CREATE TABLE precios (
+            dt DATE, retailer VARCHAR, sku_id VARCHAR, departamento VARCHAR,
+            list_price DOUBLE, selling_price DOUBLE, card_price DOUBLE, es_marketplace BOOLEAN
+        );
+        CREATE TABLE productos (
+            retailer VARCHAR, sku_id VARCHAR, raw_name VARCHAR,
+            unit_multiplier DOUBLE, product_url VARCHAR, category_path VARCHAR
+        );
+        CREATE TABLE fichas (
+            retailer VARCHAR, sku_id VARCHAR, medida_base VARCHAR, factor_base DOUBLE
+        );
+        CREATE TABLE precio_unitario (
+            dt DATE, retailer VARCHAR, sku_id VARCHAR,
+            precio_por_unidad_base DOUBLE, medida_base VARCHAR, factor_base DOUBLE
+        );
+        """
+    )
+    for retailer in ("metro", "plazavea"):
+        for i in range(1, 21):
+            sku = f"{retailer}_s{i:02d}"
+            price = float(i * 5)
+            con.execute(
+                "INSERT INTO precios VALUES (DATE '2026-12-01', ?, ?, 'Abarrotes', ?, ?, NULL, false)",
+                [retailer, sku, price, price],
+            )
+            con.execute(
+                "INSERT INTO productos VALUES (?, ?, ?, 1.0, ?, '/Abarrotes/')",
+                [retailer, sku, f"Prod {sku}", f"https://{retailer}.pe/{sku}"],
+            )
+    # Add a marketplace row and a yesterday-only row that must never be sampled
+    con.execute(
+        "INSERT INTO precios VALUES (DATE '2026-12-01', 'metro', 'metro_mkt', 'Abarrotes', 99.0, 99.0, NULL, true)"
+    )
+    con.execute(
+        "INSERT INTO precios VALUES (DATE '2026-11-30', 'metro', 'metro_old', 'Abarrotes', 50.0, 50.0, NULL, false)"
+    )
+
+    exclude = {("metro", "metro_s01"), ("plazavea", "plazavea_s20")}
+    s1 = sample_control_skus(
+        con, target_dt="2026-12-01", exclude_keys=exclude, per_retailer=8, seed=20261201
+    )
+    s2 = sample_control_skus(
+        con, target_dt="2026-12-01", exclude_keys=exclude, per_retailer=8, seed=20261201
+    )
+
+    assert [(r.retailer, r.sku_id) for r in s1] == [(r.retailer, r.sku_id) for r in s2]
+    assert len(s1) == 16
+    assert all(r.prioridad == "CONTROL" and r.categoria_alerta == "CONTROL" for r in s1)
+
+    sampled_keys = {(r.retailer, r.sku_id) for r in s1}
+    assert sampled_keys.isdisjoint(exclude)
+    assert ("metro", "metro_mkt") not in sampled_keys
+    assert ("metro", "metro_old") not in sampled_keys
+
+    # Verify stratification across all 4 price quartiles (Q1 <= 25, Q2 26..50, Q3 51..75, Q4 > 75)
+    for retailer in ("metro", "plazavea"):
+        prices = [r.selling_price for r in s1 if r.retailer == retailer and r.selling_price is not None]
+        assert len(prices) == 8
+        assert any(p <= 25.0 for p in prices)
+        assert any(25.0 < p <= 50.0 for p in prices)
+        assert any(50.0 < p <= 75.0 for p in prices)
+        assert any(p > 75.0 for p in prices)
+
+
+def test_write_review_list_md_handles_missing_url_without_broken_link(tmp_path: Path) -> None:
+    rows = [
+        ReviewRow(
+            prioridad="P0",
+            categoria_alerta="UNITARIO_EXTREMO|SALTO_TEMPORAL",
+            retailer="plazavea",
+            canal="propio",
+            sku_id="sku_empty",
+            raw_name="Aceite | Extra 1L",
+            departamento="Abarrotes",
+            list_price=20.0,
+            selling_price=18.0,
+            card_price=None,
+            precio_unitario=18.0,
+            medida_base="L",
+            factor_base=1.0,
+            unit_multiplier=1.0,
+            causa_probable="typo_unidad_retailer: prueba",
+            product_url="",
+        ),
+        ReviewRow(
+            prioridad="P1",
+            categoria_alerta="AL_PESO_MULTIPLIER",
+            retailer="wong",
+            canal="propio",
+            sku_id="sku_none",
+            raw_name="Queso | Fresco",
+            departamento="Quesos",
+            list_price=None,
+            selling_price=9.5,
+            card_price=8.9,
+            precio_unitario=95.0,
+            medida_base="kg",
+            factor_base=0.1,
+            unit_multiplier=0.1,
+            causa_probable="unit_multiplier=0.1",
+            product_url=None,
+        ),
+        ReviewRow(
+            prioridad="CONTROL",
+            categoria_alerta="CONTROL",
+            retailer="metro",
+            canal="propio",
+            sku_id="sku_ok",
+            raw_name="Arroz Extra 1kg",
+            departamento="Abarrotes",
+            list_price=5.5,
+            selling_price=5.2,
+            card_price=None,
+            precio_unitario=5.2,
+            medida_base="kg",
+            factor_base=1.0,
+            unit_multiplier=1.0,
+            causa_probable="muestra_control_q1",
+            product_url="https://metro.pe/arroz",
+        ),
+    ]
+
+    md_path = tmp_path / "lista-revision-links-2026-12-01.md"
+    csv_path = tmp_path / "lista-revision-links-2026-12-01.csv"
+    write_review_list_md(rows, md_path, target_dt="2026-12-01")
+    write_review_list_csv(rows, csv_path)
+
+    md_text = md_path.read_text(encoding="utf-8")
+    assert "[ver]()" not in md_text
+    assert md_text.count("SIN_URL") == 2
+    assert r"Aceite \| Extra 1L" in md_text
+    assert r"Queso \| Fresco" in md_text
+    assert "[ver](https://metro.pe/arroz)" in md_text
+
+    csv_lines = csv_path.read_text(encoding="utf-8").splitlines()
+    assert len(csv_lines) == 4
+    expected_header = (
+        "prioridad,categoria_alerta,retailer,canal,sku_id,raw_name,departamento,"
+        "list_price,selling_price,card_price,precio_unitario,medida_base,factor_base,"
+        "unit_multiplier,causa_probable,product_url,precio_web_observado,coincide_web,comentario"
+    )
+    assert csv_lines[0] == expected_header
