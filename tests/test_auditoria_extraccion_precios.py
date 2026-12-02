@@ -22,6 +22,7 @@ from analisis.auditoria_extraccion_lib import (
     iqr_upper_fence,
     modified_z_scores_log,
     parse_bronze_payload_prices,
+    run_duckdb_forensics,
     wilson_ci,
 )
 
@@ -529,3 +530,326 @@ def test_classify_absolute_high_price_separates_miscategorized_luxury_and_market
     )
     assert c5 == "canal_propio_revision"
     assert e5
+
+
+@pytest.fixture
+def synthetic_duckdb() -> duckdb.DuckDBPyConnection:
+    """In-memory DuckDB with the 8 minimal views consumed by run_duckdb_forensics."""
+    con = duckdb.connect(":memory:")
+    con.execute(
+        """
+        CREATE TABLE _raw_precios (
+            dt DATE,
+            retailer VARCHAR,
+            sku_id VARCHAR,
+            seller_name VARCHAR,
+            category_path VARCHAR,
+            list_price DOUBLE,
+            selling_price DOUBLE,
+            card_price DOUBLE,
+            card_program VARCHAR,
+            promociones VARCHAR[],
+            seller_id VARCHAR,
+            es_marketplace BOOLEAN,
+            departamento VARCHAR
+        );
+        CREATE TABLE _raw_productos (
+            retailer VARCHAR,
+            sku_id VARCHAR,
+            product_id VARCHAR,
+            ean VARCHAR,
+            raw_name VARCHAR,
+            brand VARCHAR,
+            category_path VARCHAR,
+            measurement_unit VARCHAR,
+            unit_multiplier DOUBLE,
+            product_url VARCHAR,
+            first_seen DATE,
+            last_seen DATE,
+            gtin VARCHAR,
+            gtin_interno BOOLEAN
+        );
+        CREATE TABLE _raw_fichas (
+            retailer VARCHAR,
+            sku_id VARCHAR,
+            marca_norm VARCHAR,
+            combo BOOLEAN,
+            al_peso BOOLEAN,
+            unidades BIGINT,
+            contenido_total DOUBLE,
+            contenido_unidad_base VARCHAR,
+            medida_base VARCHAR,
+            factor_base DOUBLE,
+            envase VARCHAR,
+            estado_ficha VARCHAR
+        );
+        CREATE TABLE _raw_bridge (
+            retailer VARCHAR,
+            sku_id VARCHAR,
+            trade_item_id VARCHAR,
+            match_method VARCHAR
+        );
+        CREATE TABLE _raw_equivalentes (
+            dt DATE,
+            comparison_group_id VARCHAR,
+            group_code VARCHAR,
+            category_id VARCHAR,
+            group_description VARCHAR,
+            comparison_unit VARCHAR,
+            trade_item_id VARCHAR,
+            marca_norm VARCHAR,
+            descripcion_canonica VARCHAR,
+            retailer VARCHAR,
+            sku_id VARCHAR,
+            selling_price DOUBLE,
+            card_price DOUBLE,
+            contenido_total DOUBLE,
+            contenido_unidad_base VARCHAR,
+            medida_base VARCHAR,
+            precio_por_unidad_base DOUBLE
+        );
+
+        INSERT INTO _raw_precios VALUES
+            -- 2026-11-26, 2026-11-27, 2026-11-29, 2026-11-30, 2026-12-01 (2026-11-28 missing!)
+            (DATE '2026-11-15', 'plazavea', 'pv_jump', 'PlazaVea', '/Abarrotes/', 10.0, 10.0, NULL, NULL, NULL, '1', false, 'Abarrotes'),
+            (DATE '2026-11-26', 'plazavea', 'pv_jump', 'PlazaVea', '/Abarrotes/', 10.0, 10.0, NULL, NULL, NULL, '1', false, 'Abarrotes'),
+            (DATE '2026-11-27', 'plazavea', 'pv_jump', 'PlazaVea', '/Abarrotes/', 10.0, 10.0, NULL, NULL, NULL, '1', false, 'Abarrotes'),
+            (DATE '2026-11-29', 'plazavea', 'pv_jump', 'PlazaVea', '/Abarrotes/', 10.0, 10.0, NULL, NULL, NULL, '1', false, 'Abarrotes'),
+            (DATE '2026-11-30', 'plazavea', 'pv_jump', 'PlazaVea', '/Abarrotes/', 30.0, 30.0, NULL, NULL, NULL, '1', false, 'Abarrotes'),
+            (DATE '2026-12-01', 'plazavea', 'pv_jump', 'PlazaVea', '/Abarrotes/', 30.0, 30.0, NULL, NULL, NULL, '1', false, 'Abarrotes'),
+            -- Harina 1 g (typo_unidad_retailer)
+            (DATE '2026-12-01', 'plazavea', 'pv_harina', 'PlazaVea', '/Abarrotes/', 9.9, 9.9, NULL, NULL, NULL, '1', false, 'Abarrotes'),
+            -- Normal Abarrotes SKUs on 2026-12-01 for MAD baseline
+            (DATE '2026-12-01', 'plazavea', 'pv_n1', 'PlazaVea', '/Abarrotes/', 8.0, 8.0, NULL, NULL, NULL, '1', false, 'Abarrotes'),
+            (DATE '2026-12-01', 'plazavea', 'pv_n2', 'PlazaVea', '/Abarrotes/', 12.0, 12.0, NULL, NULL, NULL, '1', false, 'Abarrotes'),
+            (DATE '2026-12-01', 'plazavea', 'pv_n3', 'PlazaVea', '/Abarrotes/', 15.0, 15.0, NULL, NULL, NULL, '1', false, 'Abarrotes'),
+            (DATE '2026-12-01', 'plazavea', 'pv_n4', 'PlazaVea', '/Abarrotes/', 18.0, 18.0, NULL, NULL, NULL, '1', false, 'Abarrotes'),
+            -- Absolute high price own channel
+            (DATE '2026-12-01', 'plazavea', 'pv_cama', 'PlazaVea', '/Higiene/Cremas/', 1399.0, 1399.0, NULL, NULL, NULL, '1', false, 'Higiene, Salud y Belleza'),
+            -- Extreme marketplace price
+            (DATE '2026-12-01', 'plazavea', 'pv_mkt', 'SellerX', '/Cuidado Personal/', 9899.0, 9899.0, NULL, NULL, NULL, '99', true, 'Cuidado Personal y Salud'),
+            -- al_peso SKU (unit_multiplier = 0.1)
+            (DATE '2026-12-01', 'wong', 'w_peso', 'Wong', '/Quesos/', 8.5, 8.5, NULL, NULL, NULL, '1', false, 'Quesos y Fiambres'),
+            -- mismo_producto 2.5x gap between plazavea (20.0) and wong (50.0)
+            (DATE '2026-12-01', 'plazavea', 'pv_gap', 'PlazaVea', '/Lácteos/', 20.0, 20.0, NULL, NULL, NULL, '1', false, 'Lácteos'),
+            (DATE '2026-12-01', 'wong', 'w_gap', 'Wong', '/Lácteos/', 50.0, 50.0, NULL, NULL, NULL, '1', false, 'Lácteos'),
+            -- NULL es_marketplace row
+            (DATE '2026-12-01', 'tottus', 't_null_mkt', NULL, '/Abarrotes/', 14.0, 14.0, NULL, NULL, NULL, NULL, NULL, 'Abarrotes');
+
+        INSERT INTO _raw_productos VALUES
+            ('plazavea', 'pv_jump', 'p1', '7750001', 'Aceite Vegetal 1L', 'Primor', '/Abarrotes/', 'un', 1.0, 'https://plazavea.com/p1', DATE '2026-11-15', DATE '2026-12-01', '7750001', false),
+            ('plazavea', 'pv_harina', 'p2', '7750002', 'Harina de Arroz Costeño 1 g', 'Costeño', '/Abarrotes/', 'un', 1.0, 'https://plazavea.com/p2', DATE '2026-12-01', DATE '2026-12-01', '7750002', false),
+            ('plazavea', 'pv_n1', 'p3', '7750003', 'Arroz Extra 1kg', 'Costeño', '/Abarrotes/', 'un', 1.0, 'https://plazavea.com/p3', DATE '2026-12-01', DATE '2026-12-01', '7750003', false),
+            ('plazavea', 'pv_n2', 'p4', '7750004', 'Azúcar Rubia 1kg', 'Cartavio', '/Abarrotes/', 'un', 1.0, 'https://plazavea.com/p4', DATE '2026-12-01', DATE '2026-12-01', '7750004', false),
+            ('plazavea', 'pv_n3', 'p5', '7750005', 'Fideos Tallarín 1kg', 'Don Vittorio', '/Abarrotes/', 'un', 1.0, 'https://plazavea.com/p5', DATE '2026-12-01', DATE '2026-12-01', '7750005', false),
+            ('plazavea', 'pv_n4', 'p6', '7750006', 'Avena Clásica 1kg', 'Quaker', '/Abarrotes/', 'un', 1.0, 'https://plazavea.com/p6', DATE '2026-12-01', DATE '2026-12-01', '7750006', false),
+            ('plazavea', 'pv_cama', 'p7', '7750007', 'Cama Europea Pocket Max King 2 Plazas', 'Paraíso', '/Higiene/Cremas/', 'un', 1.0, 'https://plazavea.com/p7', DATE '2026-12-01', DATE '2026-12-01', '7750007', false),
+            ('plazavea', 'pv_mkt', 'p8', '7750008', 'Shampoo Head & Shoulders 180ml', 'H&S', '/Cuidado Personal/', 'un', 1.0, 'https://plazavea.com/p8', DATE '2026-12-01', DATE '2026-12-01', '7750008', false),
+            ('wong', 'w_peso', 'p9', '7750009', 'Queso Edam x 100g', 'Bonlé', '/Quesos/', 'kg', 0.1, 'https://wong.pe/p9', DATE '2026-12-01', DATE '2026-12-01', '7750009', false),
+            ('plazavea', 'pv_gap', 'p10', '7750010', 'Leche Evaporada Pack', 'Gloria', '/Lácteos/', 'un', 1.0, 'https://plazavea.com/p10', DATE '2026-12-01', DATE '2026-12-01', '7750010', false),
+            ('wong', 'w_gap', 'p11', '7750010', 'Leche Evaporada Pack', 'Gloria', '/Lácteos/', 'un', 1.0, 'https://wong.pe/p11', DATE '2026-12-01', DATE '2026-12-01', '7750010', false),
+            ('tottus', 't_null_mkt', 'p12', '7750012', 'Galleta Soda Pack', 'San Jorge', '/Abarrotes/', NULL, NULL, 'https://tottus.com.pe/p12', DATE '2026-12-01', DATE '2026-12-01', '7750012', false);
+
+        INSERT INTO _raw_fichas VALUES
+            ('plazavea', 'pv_jump', 'Primor', false, false, 1, 1000.0, 'ml', 'L', 1.0, 'botella', 'ok'),
+            ('plazavea', 'pv_harina', 'Costeño', false, false, 1, 1.0, 'g', 'kg', 0.001, 'bolsa', 'ok'),
+            ('plazavea', 'pv_n1', 'Costeño', false, false, 1, 1000.0, 'g', 'kg', 1.0, 'bolsa', 'ok'),
+            ('plazavea', 'pv_n2', 'Cartavio', false, false, 1, 1000.0, 'g', 'kg', 1.0, 'bolsa', 'ok'),
+            ('plazavea', 'pv_n3', 'Don Vittorio', false, false, 1, 1000.0, 'g', 'kg', 1.0, 'bolsa', 'ok'),
+            ('plazavea', 'pv_n4', 'Quaker', false, false, 1, 1000.0, 'g', 'kg', 1.0, 'bolsa', 'ok'),
+            ('wong', 'w_peso', 'Bonlé', false, true, 1, 100.0, 'g', 'kg', 0.1, 'granel', 'ok'),
+            ('plazavea', 'pv_gap', 'Gloria', false, false, 1, 1000.0, 'ml', 'L', 1.0, 'lata', 'ok'),
+            ('wong', 'w_gap', 'Gloria', false, false, 1, 1000.0, 'ml', 'L', 1.0, 'lata', 'ok');
+
+        INSERT INTO _raw_bridge VALUES
+            ('plazavea', 'pv_gap', 'ti_gap', 'gtin'),
+            ('wong', 'w_gap', 'ti_gap', 'gtin');
+
+        INSERT INTO _raw_equivalentes VALUES
+            -- Same group_code with kg, plus an extreme outlier (pv_harina = 9900)
+            (DATE '2026-12-01', 'cg_harina', 'harina:arroz', 'cat1', 'Harina', 'kg', 'ti_h1', 'Costeño', 'Harina 1kg', 'plazavea', 'pv_n1', 8.0, NULL, 1000.0, 'g', 'kg', 8.0),
+            (DATE '2026-12-01', 'cg_harina', 'harina:arroz', 'cat1', 'Harina', 'kg', 'ti_h2', 'Cartavio', 'Harina 1kg B', 'plazavea', 'pv_n2', 12.0, NULL, 1000.0, 'g', 'kg', 12.0),
+            (DATE '2026-12-01', 'cg_harina', 'harina:arroz', 'cat1', 'Harina', 'kg', 'ti_h3', 'Don Vittorio', 'Harina 1kg C', 'plazavea', 'pv_n3', 15.0, NULL, 1000.0, 'g', 'kg', 15.0),
+            (DATE '2026-12-01', 'cg_harina', 'harina:arroz', 'cat1', 'Harina', 'kg', 'ti_h4', 'Quaker', 'Harina 1kg D', 'plazavea', 'pv_n4', 18.0, NULL, 1000.0, 'g', 'kg', 18.0),
+            (DATE '2026-12-01', 'cg_harina', 'harina:arroz', 'cat1', 'Harina', 'kg', 'ti_h5', 'Costeño', 'Harina 1 g', 'plazavea', 'pv_harina', 9.9, NULL, 1.0, 'g', 'kg', 9900.0),
+            -- Different medida_base (L) that must not be mixed with kg
+            (DATE '2026-12-01', 'cg_aceite', 'aceite:vegetal', 'cat2', 'Aceite', 'L', 'ti_a1', 'Primor', 'Aceite 1L', 'plazavea', 'pv_jump', 30.0, NULL, 1000.0, 'ml', 'L', 30.0);
+
+        CREATE VIEW precios AS SELECT * FROM _raw_precios;
+        CREATE VIEW productos AS SELECT * FROM _raw_productos;
+        CREATE VIEW fichas AS SELECT * FROM _raw_fichas;
+        CREATE VIEW bridge_sku_trade_item AS SELECT * FROM _raw_bridge;
+        CREATE VIEW equivalentes AS SELECT * FROM _raw_equivalentes;
+
+        CREATE VIEW precio_unitario AS
+        SELECT
+            p.dt,
+            p.retailer,
+            p.sku_id,
+            p.departamento,
+            p.es_marketplace,
+            p.selling_price,
+            p.list_price,
+            p.card_price,
+            f.marca_norm,
+            f.combo,
+            f.al_peso,
+            f.unidades,
+            f.contenido_total,
+            f.contenido_unidad_base,
+            f.medida_base,
+            f.factor_base,
+            f.envase,
+            f.estado_ficha,
+            CASE
+                WHEN COALESCE(f.combo, false) THEN NULL
+                WHEN p.selling_price IS NULL OR p.selling_price <= 0 THEN NULL
+                WHEN f.factor_base IS NULL OR f.factor_base <= 0 THEN NULL
+                ELSE ROUND(p.selling_price / f.factor_base, 4)
+            END AS precio_por_unidad_base
+        FROM precios p
+        LEFT JOIN fichas f USING (retailer, sku_id);
+
+        CREATE VIEW mismo_producto AS
+        SELECT
+            p.dt,
+            b.trade_item_id,
+            'Gloria' AS marca_norm,
+            'Leche Evaporada Pack' AS descripcion_canonica,
+            'vigente' AS estado_trade_item,
+            count(DISTINCT p.retailer) AS n_tiendas,
+            count(*) AS n_skus,
+            list(DISTINCT p.retailer ORDER BY p.retailer) AS tiendas,
+            min(p.selling_price) AS precio_min,
+            max(p.selling_price) AS precio_max,
+            ROUND((max(p.selling_price) - min(p.selling_price)) / NULLIF(min(p.selling_price), 0) * 100.0, 2) AS brecha_pct
+        FROM precios p
+        JOIN bridge_sku_trade_item b USING (retailer, sku_id)
+        WHERE NOT COALESCE(p.es_marketplace, false)
+        GROUP BY p.dt, b.trade_item_id
+        HAVING count(DISTINCT p.retailer) >= 2;
+
+        CREATE VIEW auditoria_ofertas_30d AS
+        SELECT
+            dt,
+            retailer,
+            sku_id,
+            list_price,
+            selling_price,
+            CAST(12 AS BIGINT) AS n_obs_30d,
+            selling_price AS mediana_30d,
+            list_price AS min_list_prev_7d,
+            0.0 AS list_price_inflado_pct,
+            0.0 AS selling_vs_mediana_30d_pct,
+            (list_price > selling_price + 0.005) AS es_descuento_ficticio
+        FROM precios
+        WHERE NOT COALESCE(es_marketplace, false);
+        """
+    )
+    return con
+
+
+def test_run_duckdb_forensics_separates_null_marketplace_as_desconocido(
+    synthetic_duckdb: duckdb.DuckDBPyConnection,
+) -> None:
+    res = run_duckdb_forensics(
+        synthetic_duckdb, window_start="2026-11-26", target_dt="2026-12-01"
+    )
+    cobertura = res["cobertura"]
+
+    assert "2026-11-28" in cobertura["huecos"]
+    by_canal = cobertura["resumen_target_dt_canal"]
+    assert by_canal["desconocido"] == 1
+    assert by_canal["marketplace"] == 1
+    assert by_canal["propio"] == 10
+
+    tottus_rows = [
+        r
+        for r in cobertura["conteos_por_dt_retailer_canal"]
+        if r["dt"] == "2026-12-01" and r["retailer"] == "tottus"
+    ]
+    assert len(tottus_rows) == 1
+    assert tottus_rows[0]["canal"] == "desconocido"
+    assert tottus_rows[0]["n_rows"] == 1
+    assert res["cifras"]["cobertura_target_desconocido"] == 1
+    assert res["cifras"]["cobertura_target_marketplace"] == 1
+
+
+def test_run_duckdb_forensics_detects_unit_price_al_peso_jumps_and_gaps(
+    synthetic_duckdb: duckdb.DuckDBPyConnection,
+) -> None:
+    res = run_duckdb_forensics(
+        synthetic_duckdb, window_start="2026-11-26", target_dt="2026-12-01"
+    )
+
+    assert set(res.keys()) == {
+        "cobertura",
+        "absolutos",
+        "precio_unitario",
+        "al_peso",
+        "dinamica_y_brechas",
+        "cifras",
+    }
+
+    # Eje 1: absolutos (mal_categorizado own-channel + marketplace_absurdo)
+    propio_extremos = res["absolutos"]["propio_extremos"]
+    assert any(
+        r["sku_id"] == "pv_cama" and r["causa_code"] == "mal_categorizado"
+        for r in propio_extremos
+    )
+    mkt_extremos = res["absolutos"]["marketplace_extremos"]
+    assert any(
+        r["sku_id"] == "pv_mkt" and r["causa_code"] == "marketplace_absurdo"
+        for r in mkt_extremos
+    )
+
+    # Eje 2: precio_unitario (Harina 1 g -> 9900 + equivalentes outlier + sensibilidad)
+    pu = res["precio_unitario"]
+    assert any(
+        r["sku_id"] == "pv_harina" and r["causa_code"] == "typo_unidad_retailer"
+        for r in pu["extremos"]
+    )
+    assert any(
+        r["sku_id"] == "pv_harina" and r["medida_base"] == "kg"
+        for r in pu["equivalentes_outliers"]
+    )
+    sens_kg = pu["sensibilidad"]["por_medida_base"]["kg"]
+    assert sens_kg["antes"]["p99"] > sens_kg["despues"]["p99"]
+    assert sens_kg["n_excluidos"] == 1
+
+    # Eje 3: al_peso (unit_multiplier = 0.1)
+    al_peso = res["al_peso"]
+    assert any(
+        g["retailer"] == "wong"
+        and g["measurement_unit"] == "kg"
+        and g["unit_multiplier"] == pytest.approx(0.1)
+        and g["n_skus"] == 1
+        for g in al_peso["grupos"]
+    )
+
+    # Eje 4: dinamica_y_brechas (3.0x jump + 2.5x mismo_producto gap)
+    dyn = res["dinamica_y_brechas"]
+    jumps = [j for j in dyn["saltos_temporales"] if j["sku_id"] == "pv_jump"]
+    assert len(jumps) == 1
+    assert jumps[0]["ratio_max_min"] == pytest.approx(3.0)
+    assert jumps[0]["mediana_historica"] == pytest.approx(10.0)
+    assert jumps[0]["activo_target_dt"] is True
+
+    gaps = [g for g in dyn["brechas_mismo_producto"] if g["trade_item_id"] == "ti_gap"]
+    assert len(gaps) == 1
+    assert gaps[0]["ratio_max_min"] == pytest.approx(2.5)
+    detalle_by_ret = {d["retailer"]: d for d in gaps[0]["tiendas_detalle"]}
+    assert detalle_by_ret["plazavea"]["sku_id"] == "pv_gap"
+    assert detalle_by_ret["plazavea"]["product_url"] == "https://plazavea.com/p10"
+    assert detalle_by_ret["wong"]["sku_id"] == "w_gap"
+    assert detalle_by_ret["wong"]["product_url"] == "https://wong.pe/p11"
+
+    assert len(dyn["ofertas_30d_diario"]) >= 1
+
+    # Eje 5: cifras flat scalars
+    cifras = res["cifras"]
+    assert all(isinstance(v, (int, float, str, bool)) for v in cifras.values())
+    assert cifras["pu_causa_typo_unidad_retailer"] == 1
+    assert cifras["al_peso_total_skus"] == 1
+    assert cifras["dinamica_saltos_2x_ventana"] >= 1
+    assert cifras["brechas_mismo_producto_gt_2x"] == 1

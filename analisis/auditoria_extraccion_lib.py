@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 from dataclasses import dataclass
+from datetime import date, timedelta
 import json
 import math
 from pathlib import Path
@@ -979,3 +980,1137 @@ def classify_absolute_high_price(
         "canal_propio_revision",
         f"Precio elevado en canal propio sin patrón de lujo/electro ni mal categorizado (S/ {selling_price:.2f}).",
     )
+
+
+UNIT_PRICE_ERROR_CAUSES: frozenset[str] = frozenset(
+    {"typo_unidad_retailer", "bug_parser_multipack", "bug_parser_dosis_mg"}
+)
+
+
+def _date_range_iso(start_dt: str, end_dt: str) -> list[str]:
+    start = date.fromisoformat(start_dt)
+    end = date.fromisoformat(end_dt)
+    if end < start:
+        return []
+    days = (end - start).days + 1
+    return [(start + timedelta(days=offset)).isoformat() for offset in range(days)]
+
+
+def _quantile_summary(values: list[float]) -> dict[str, float | int | None]:
+    clean = sorted(num for val in values if (num := _positive_float(val)) is not None)
+    n = len(clean)
+    if n == 0:
+        return {"n": 0, "p50": None, "p95": None, "p99": None, "max": None}
+    return {
+        "n": n,
+        "p50": round(_linear_quantile(clean, 0.50), 4),
+        "p95": round(_linear_quantile(clean, 0.95), 4),
+        "p99": round(_linear_quantile(clean, 0.99), 4),
+        "max": round(clean[-1], 4),
+    }
+
+
+def _query_cobertura(
+    con: duckdb.DuckDBPyConnection, window_start: str, target_dt: str
+) -> dict[str, Any]:
+    rows = con.execute(
+        """
+        SELECT
+            CAST(dt AS VARCHAR) AS dt,
+            retailer,
+            CASE
+                WHEN es_marketplace IS NULL THEN 'desconocido'
+                WHEN es_marketplace THEN 'marketplace'
+                ELSE 'propio'
+            END AS canal,
+            CAST(COUNT(*) AS BIGINT) AS n_rows,
+            CAST(COUNT(DISTINCT sku_id) AS BIGINT) AS n_skus
+        FROM precios
+        GROUP BY 1, 2, 3
+        ORDER BY 1, 2, 3
+        """
+    ).fetchall()
+
+    conteos_por_dt_retailer_canal: list[dict[str, Any]] = []
+    fechas_set: set[str] = set()
+    resumen_target_dt_canal: dict[str, int] = {
+        "propio": 0,
+        "marketplace": 0,
+        "desconocido": 0,
+    }
+    resumen_target_dt_retailer_canal: list[dict[str, Any]] = []
+
+    for dt_str, retailer, canal, n_rows, n_skus in rows:
+        fechas_set.add(dt_str)
+        item = {
+            "dt": dt_str,
+            "retailer": retailer,
+            "canal": canal,
+            "n_rows": int(n_rows),
+            "n_skus": int(n_skus),
+        }
+        conteos_por_dt_retailer_canal.append(item)
+        if dt_str == target_dt:
+            resumen_target_dt_canal[canal] = resumen_target_dt_canal.get(canal, 0) + int(
+                n_rows
+            )
+            resumen_target_dt_retailer_canal.append(
+                {
+                    "retailer": retailer,
+                    "canal": canal,
+                    "n_rows": int(n_rows),
+                    "n_skus": int(n_skus),
+                }
+            )
+
+    fechas_disponibles = sorted(fechas_set)
+    fechas_ventana = [
+        d for d in fechas_disponibles if window_start <= d <= target_dt
+    ]
+    esperadas_ventana = _date_range_iso(window_start, target_dt)
+    huecos = [d for d in esperadas_ventana if d not in set(fechas_ventana)]
+
+    return {
+        "window_start": window_start,
+        "target_dt": target_dt,
+        "fechas_disponibles": fechas_disponibles,
+        "fechas_ventana": fechas_ventana,
+        "huecos": huecos,
+        "conteos_por_dt_retailer_canal": conteos_por_dt_retailer_canal,
+        "resumen_target_dt_canal": resumen_target_dt_canal,
+        "resumen_target_dt_retailer_canal": resumen_target_dt_retailer_canal,
+    }
+
+
+def _query_absolutos(
+    con: duckdb.DuckDBPyConnection, target_dt: str
+) -> dict[str, Any]:
+    summary_rows = con.execute(
+        """
+        SELECT
+            CASE
+                WHEN es_marketplace IS NULL THEN 'desconocido'
+                WHEN es_marketplace THEN 'marketplace'
+                ELSE 'propio'
+            END AS canal,
+            retailer,
+            CAST(COUNT(*) AS BIGINT) AS total_con_precio,
+            CAST(COUNT(*) FILTER (WHERE selling_price >= 500.0) AS BIGINT) AS ge_500,
+            CAST(COUNT(*) FILTER (WHERE selling_price >= 1000.0) AS BIGINT) AS ge_1000,
+            CAST(COUNT(*) FILTER (WHERE selling_price >= 3000.0) AS BIGINT) AS ge_3000,
+            CAST(MAX(selling_price) AS DOUBLE) AS max_selling_price,
+            CAST(MAX(list_price) AS DOUBLE) AS max_list_price,
+            CAST(MAX(card_price) AS DOUBLE) AS max_card_price
+        FROM precios
+        WHERE dt = CAST(? AS DATE)
+          AND selling_price IS NOT NULL
+          AND selling_price > 0
+        GROUP BY 1, 2
+        ORDER BY 1, 2
+        """,
+        [target_dt],
+    ).fetchall()
+
+    resumen_canal_cadena = [
+        {
+            "canal": canal,
+            "retailer": retailer,
+            "total_con_precio": int(total),
+            "ge_500": int(ge_500),
+            "ge_1000": int(ge_1000),
+            "ge_3000": int(ge_3000),
+            "max_selling_price": _finite_float(max_sell),
+            "max_list_price": _finite_float(max_list),
+            "max_card_price": _finite_float(max_card),
+        }
+        for canal, retailer, total, ge_500, ge_1000, ge_3000, max_sell, max_list, max_card in summary_rows
+    ]
+
+    propio_rows = con.execute(
+        """
+        SELECT
+            p.retailer,
+            p.sku_id,
+            pr.raw_name,
+            p.departamento,
+            COALESCE(p.category_path, pr.category_path) AS category_path,
+            CAST(p.list_price AS DOUBLE) AS list_price,
+            CAST(p.selling_price AS DOUBLE) AS selling_price,
+            CAST(p.card_price AS DOUBLE) AS card_price,
+            pr.product_url
+        FROM precios p
+        LEFT JOIN productos pr USING (retailer, sku_id)
+        WHERE p.dt = CAST(? AS DATE)
+          AND p.es_marketplace IS FALSE
+          AND p.selling_price IS NOT NULL
+          AND p.selling_price > 0
+        ORDER BY p.retailer, p.departamento, p.sku_id
+        """,
+        [target_dt],
+    ).fetchall()
+
+    grouped_propio: dict[tuple[str, str | None], list[tuple[Any, ...]]] = {}
+    for row in propio_rows:
+        key = (row[0], row[3])
+        grouped_propio.setdefault(key, []).append(row)
+
+    propio_extremos: list[dict[str, Any]] = []
+    propio_zmad_gt_3_5 = 0
+    propio_por_causa: dict[str, int] = {}
+
+    for (_retailer, _depto), group in grouped_propio.items():
+        prices = [float(r[6]) for r in group]
+        z_scores = modified_z_scores_log(prices)
+        iqr_fence = iqr_upper_fence(prices, k=3.0)
+
+        for row, z_mad in zip(group, z_scores):
+            (
+                retailer,
+                sku_id,
+                raw_name,
+                departamento,
+                category_path,
+                list_price,
+                selling_price,
+                card_price,
+                product_url,
+            ) = row
+            is_z_outlier = z_mad is not None and abs(z_mad) > 3.5
+            if is_z_outlier:
+                propio_zmad_gt_3_5 += 1
+            if selling_price < 500.0 and not is_z_outlier:
+                continue
+
+            causa_code, explicacion = classify_absolute_high_price(
+                raw_name=raw_name or "",
+                departamento=departamento,
+                category_path=category_path,
+                selling_price=float(selling_price),
+                es_marketplace=False,
+            )
+            propio_por_causa[causa_code] = propio_por_causa.get(causa_code, 0) + 1
+            propio_extremos.append(
+                {
+                    "retailer": retailer,
+                    "sku_id": sku_id,
+                    "raw_name": raw_name,
+                    "departamento": departamento,
+                    "category_path": category_path,
+                    "list_price": _finite_float(list_price),
+                    "selling_price": float(selling_price),
+                    "card_price": _finite_float(card_price),
+                    "z_mad": round(z_mad, 4) if z_mad is not None else None,
+                    "iqr_upper_fence": round(iqr_fence, 4)
+                    if iqr_fence is not None
+                    else None,
+                    "causa_code": causa_code,
+                    "explicacion": explicacion,
+                    "product_url": product_url,
+                }
+            )
+
+    propio_extremos.sort(
+        key=lambda r: (-r["selling_price"], r["retailer"], r["sku_id"])
+    )
+
+    mkt_rows = con.execute(
+        """
+        SELECT
+            p.retailer,
+            p.sku_id,
+            pr.raw_name,
+            p.departamento,
+            COALESCE(p.category_path, pr.category_path) AS category_path,
+            CAST(p.list_price AS DOUBLE) AS list_price,
+            CAST(p.selling_price AS DOUBLE) AS selling_price,
+            CAST(p.card_price AS DOUBLE) AS card_price,
+            p.seller_id,
+            p.seller_name,
+            pr.product_url
+        FROM precios p
+        LEFT JOIN productos pr USING (retailer, sku_id)
+        WHERE p.dt = CAST(? AS DATE)
+          AND p.es_marketplace IS TRUE
+          AND p.selling_price IS NOT NULL
+          AND p.selling_price >= 3000.0
+        ORDER BY p.selling_price DESC, p.retailer, p.sku_id
+        """,
+        [target_dt],
+    ).fetchall()
+
+    marketplace_extremos: list[dict[str, Any]] = []
+    marketplace_por_causa: dict[str, int] = {}
+    for row in mkt_rows:
+        (
+            retailer,
+            sku_id,
+            raw_name,
+            departamento,
+            category_path,
+            list_price,
+            selling_price,
+            card_price,
+            seller_id,
+            seller_name,
+            product_url,
+        ) = row
+        causa_code, explicacion = classify_absolute_high_price(
+            raw_name=raw_name or "",
+            departamento=departamento,
+            category_path=category_path,
+            selling_price=float(selling_price),
+            es_marketplace=True,
+        )
+        marketplace_por_causa[causa_code] = marketplace_por_causa.get(causa_code, 0) + 1
+        marketplace_extremos.append(
+            {
+                "retailer": retailer,
+                "sku_id": sku_id,
+                "raw_name": raw_name,
+                "departamento": departamento,
+                "category_path": category_path,
+                "list_price": _finite_float(list_price),
+                "selling_price": float(selling_price),
+                "card_price": _finite_float(card_price),
+                "seller_id": seller_id,
+                "seller_name": seller_name,
+                "causa_code": causa_code,
+                "explicacion": explicacion,
+                "product_url": product_url,
+            }
+        )
+
+    return {
+        "resumen_canal_cadena": resumen_canal_cadena,
+        "propio_zmad_gt_3_5": propio_zmad_gt_3_5,
+        "propio_por_causa": propio_por_causa,
+        "propio_extremos": propio_extremos,
+        "marketplace_por_causa": marketplace_por_causa,
+        "marketplace_extremos": marketplace_extremos,
+    }
+
+
+def _query_precio_unitario(
+    con: duckdb.DuckDBPyConnection, target_dt: str
+) -> dict[str, Any]:
+    pu_rows = con.execute(
+        """
+        SELECT
+            pu.retailer,
+            pu.sku_id,
+            pr.raw_name,
+            pu.departamento,
+            CAST(pu.selling_price AS DOUBLE) AS selling_price,
+            CAST(pu.list_price AS DOUBLE) AS list_price,
+            CAST(pu.card_price AS DOUBLE) AS card_price,
+            CAST(pu.precio_por_unidad_base AS DOUBLE) AS precio_por_unidad_base,
+            pu.medida_base,
+            CAST(pu.factor_base AS DOUBLE) AS factor_base,
+            CAST(pu.unidades AS BIGINT) AS unidades,
+            CAST(pr.unit_multiplier AS DOUBLE) AS unit_multiplier,
+            pr.product_url
+        FROM precio_unitario pu
+        LEFT JOIN productos pr USING (retailer, sku_id)
+        WHERE pu.dt = CAST(? AS DATE)
+          AND pu.es_marketplace IS FALSE
+          AND pu.precio_por_unidad_base IS NOT NULL
+          AND pu.precio_por_unidad_base > 0
+        ORDER BY pu.precio_por_unidad_base DESC, pu.retailer, pu.sku_id
+        """,
+        [target_dt],
+    ).fetchall()
+
+    extremos: list[dict[str, Any]] = []
+    resumen_causa_ret: dict[tuple[str, str], list[float]] = {}
+    resumen_por_causa: dict[str, int] = {}
+    values_by_unit_all: dict[str, list[float]] = {}
+    values_by_unit_clean: dict[str, list[float]] = {}
+    excluded_total = 0
+
+    for row in pu_rows:
+        (
+            retailer,
+            sku_id,
+            raw_name,
+            departamento,
+            selling_price,
+            list_price,
+            card_price,
+            ppu,
+            medida_base,
+            factor_base,
+            unidades,
+            unit_multiplier,
+            product_url,
+        ) = row
+        unit_key = medida_base or "desconocida"
+        ppu_f = float(ppu)
+        values_by_unit_all.setdefault(unit_key, []).append(ppu_f)
+
+        is_error_excluded = False
+        if ppu_f >= 500.0:
+            causa_code, explicacion = classify_unit_price_anomaly(
+                raw_name=raw_name or "",
+                selling_price=float(selling_price),
+                precio_por_unidad_base=ppu_f,
+                medida_base=medida_base,
+                factor_base=_finite_float(factor_base),
+                unidades=int(unidades) if unidades is not None else None,
+            )
+            resumen_por_causa[causa_code] = resumen_por_causa.get(causa_code, 0) + 1
+            resumen_causa_ret.setdefault((causa_code, retailer), []).append(ppu_f)
+            extremos.append(
+                {
+                    "retailer": retailer,
+                    "sku_id": sku_id,
+                    "raw_name": raw_name,
+                    "departamento": departamento,
+                    "selling_price": float(selling_price),
+                    "list_price": _finite_float(list_price),
+                    "card_price": _finite_float(card_price),
+                    "precio_por_unidad_base": ppu_f,
+                    "medida_base": medida_base,
+                    "factor_base": _finite_float(factor_base),
+                    "unidades": int(unidades) if unidades is not None else None,
+                    "unit_multiplier": _finite_float(unit_multiplier),
+                    "causa_code": causa_code,
+                    "explicacion": explicacion,
+                    "product_url": product_url,
+                }
+            )
+            if causa_code in UNIT_PRICE_ERROR_CAUSES:
+                is_error_excluded = True
+                excluded_total += 1
+
+        if not is_error_excluded:
+            values_by_unit_clean.setdefault(unit_key, []).append(ppu_f)
+
+    resumen_causa_retailer = [
+        {
+            "causa_code": causa_code,
+            "retailer": retailer,
+            "n_skus": len(vals),
+            "p50_ppu": round(statistics.median(vals), 4),
+            "max_ppu": round(max(vals), 4),
+        }
+        for (causa_code, retailer), vals in sorted(resumen_causa_ret.items())
+    ]
+
+    por_medida_base: dict[str, dict[str, Any]] = {}
+    for unit_key in sorted(values_by_unit_all):
+        all_vals = values_by_unit_all[unit_key]
+        clean_vals = values_by_unit_clean.get(unit_key, [])
+        por_medida_base[unit_key] = {
+            "antes": _quantile_summary(all_vals),
+            "despues": _quantile_summary(clean_vals),
+            "n_excluidos": len(all_vals) - len(clean_vals),
+        }
+
+    eq_rows = con.execute(
+        """
+        SELECT
+            eq.group_code,
+            eq.group_description,
+            eq.medida_base,
+            eq.retailer,
+            eq.sku_id,
+            COALESCE(pr.raw_name, eq.descripcion_canonica) AS raw_name,
+            CAST(eq.selling_price AS DOUBLE) AS selling_price,
+            CAST(eq.precio_por_unidad_base AS DOUBLE) AS precio_por_unidad_base,
+            CAST(f.factor_base AS DOUBLE) AS factor_base,
+            CAST(f.unidades AS BIGINT) AS unidades,
+            pr.product_url
+        FROM equivalentes eq
+        LEFT JOIN productos pr USING (retailer, sku_id)
+        LEFT JOIN fichas f USING (retailer, sku_id)
+        WHERE eq.dt = CAST(? AS DATE)
+          AND eq.precio_por_unidad_base IS NOT NULL
+          AND eq.precio_por_unidad_base > 0
+          AND eq.medida_base IS NOT NULL
+        ORDER BY eq.group_code, eq.medida_base, eq.retailer, eq.sku_id
+        """,
+        [target_dt],
+    ).fetchall()
+
+    # Never mix medida_base when computing MAD within equivalentes groups.
+    grouped_eq: dict[tuple[str, str], list[tuple[Any, ...]]] = {}
+    for row in eq_rows:
+        grouped_eq.setdefault((row[0], row[2]), []).append(row)
+
+    equivalentes_outliers: list[dict[str, Any]] = []
+    for (group_code, medida_base), group in grouped_eq.items():
+        ppus = [float(r[7]) for r in group]
+        z_scores = modified_z_scores_log(ppus)
+        iqr_fence = iqr_upper_fence(ppus, k=3.0)
+        for row, z_mad in zip(group, z_scores):
+            if z_mad is None or abs(z_mad) <= 3.5:
+                continue
+            (
+                _gc,
+                group_description,
+                _mb,
+                retailer,
+                sku_id,
+                raw_name,
+                selling_price,
+                ppu_val,
+                factor_base,
+                unidades,
+                product_url,
+            ) = row
+            causa_code, explicacion = classify_unit_price_anomaly(
+                raw_name=raw_name or "",
+                selling_price=float(selling_price),
+                precio_por_unidad_base=float(ppu_val),
+                medida_base=medida_base,
+                factor_base=_finite_float(factor_base),
+                unidades=int(unidades) if unidades is not None else None,
+            )
+            equivalentes_outliers.append(
+                {
+                    "group_code": group_code,
+                    "group_description": group_description,
+                    "medida_base": medida_base,
+                    "retailer": retailer,
+                    "sku_id": sku_id,
+                    "raw_name": raw_name,
+                    "selling_price": float(selling_price),
+                    "precio_por_unidad_base": float(ppu_val),
+                    "z_mad": round(z_mad, 4),
+                    "iqr_upper_fence": round(iqr_fence, 4)
+                    if iqr_fence is not None
+                    else None,
+                    "causa_code": causa_code,
+                    "explicacion": explicacion,
+                    "product_url": product_url,
+                }
+            )
+
+    equivalentes_outliers.sort(
+        key=lambda r: (-abs(r["z_mad"]), r["group_code"], r["retailer"], r["sku_id"])
+    )
+
+    return {
+        "n_validos": len(pu_rows),
+        "n_ge_500": len(extremos),
+        "resumen_por_causa": resumen_por_causa,
+        "resumen_por_causa_retailer": resumen_causa_retailer,
+        "extremos": extremos,
+        "equivalentes_outliers": equivalentes_outliers,
+        "sensibilidad": {
+            "por_medida_base": por_medida_base,
+            "n_excluidos_total": excluded_total,
+        },
+    }
+
+
+def _query_al_peso(
+    con: duckdb.DuckDBPyConnection, target_dt: str
+) -> dict[str, Any]:
+    group_rows = con.execute(
+        """
+        SELECT
+            p.retailer,
+            pr.measurement_unit,
+            CAST(pr.unit_multiplier AS DOUBLE) AS unit_multiplier,
+            CAST(COUNT(*) AS BIGINT) AS n_skus,
+            CAST(COUNT(*) FILTER (WHERE COALESCE(f.al_peso, false)) AS BIGINT) AS n_fichas_al_peso,
+            CAST(COUNT(*) FILTER (
+                WHERE f.factor_base IS NOT NULL
+                  AND ABS(f.factor_base - pr.unit_multiplier) <= 1e-6
+            ) AS BIGINT) AS n_factor_match_multiplier,
+            CAST(COUNT(*) FILTER (
+                WHERE f.factor_base IS NOT NULL
+                  AND ABS(f.factor_base - 1.0) <= 1e-6
+            ) AS BIGINT) AS n_factor_1,
+            CAST(MIN(p.selling_price) AS DOUBLE) AS min_selling_price,
+            CAST(QUANTILE_CONT(p.selling_price, 0.25) AS DOUBLE) AS p25_selling_price,
+            CAST(QUANTILE_CONT(p.selling_price, 0.50) AS DOUBLE) AS p50_selling_price,
+            CAST(QUANTILE_CONT(p.selling_price, 0.75) AS DOUBLE) AS p75_selling_price,
+            CAST(MAX(p.selling_price) AS DOUBLE) AS max_selling_price
+        FROM precios p
+        JOIN productos pr USING (retailer, sku_id)
+        LEFT JOIN fichas f USING (retailer, sku_id)
+        WHERE p.dt = CAST(? AS DATE)
+          AND p.es_marketplace IS FALSE
+          AND p.selling_price IS NOT NULL
+          AND p.selling_price > 0
+          AND pr.unit_multiplier IS NOT NULL
+          AND pr.unit_multiplier != 1.0
+        GROUP BY p.retailer, pr.measurement_unit, pr.unit_multiplier
+        ORDER BY n_skus DESC, p.retailer, pr.unit_multiplier
+        """,
+        [target_dt],
+    ).fetchall()
+
+    grupos = [
+        {
+            "retailer": retailer,
+            "measurement_unit": mu,
+            "unit_multiplier": float(mult),
+            "n_skus": int(n_skus),
+            "n_fichas_al_peso": int(n_al_peso),
+            "n_factor_match_multiplier": int(n_match),
+            "n_factor_1": int(n_fac1),
+            "min_selling_price": round(float(min_p), 4),
+            "p25_selling_price": round(float(p25_p), 4),
+            "p50_selling_price": round(float(p50_p), 4),
+            "p75_selling_price": round(float(p75_p), 4),
+            "max_selling_price": round(float(max_p), 4),
+        }
+        for (
+            retailer,
+            mu,
+            mult,
+            n_skus,
+            n_al_peso,
+            n_match,
+            n_fac1,
+            min_p,
+            p25_p,
+            p50_p,
+            p75_p,
+            max_p,
+        ) in group_rows
+    ]
+
+    sku_rows = con.execute(
+        """
+        SELECT
+            p.retailer,
+            p.sku_id,
+            pr.raw_name,
+            p.departamento,
+            CAST(p.list_price AS DOUBLE) AS list_price,
+            CAST(p.selling_price AS DOUBLE) AS selling_price,
+            CAST(p.card_price AS DOUBLE) AS card_price,
+            pr.measurement_unit,
+            CAST(pr.unit_multiplier AS DOUBLE) AS unit_multiplier,
+            COALESCE(f.al_peso, false) AS al_peso,
+            CAST(f.factor_base AS DOUBLE) AS factor_base,
+            f.medida_base,
+            CAST(pu.precio_por_unidad_base AS DOUBLE) AS precio_por_unidad_base,
+            pr.product_url
+        FROM precios p
+        JOIN productos pr USING (retailer, sku_id)
+        LEFT JOIN fichas f USING (retailer, sku_id)
+        LEFT JOIN precio_unitario pu
+          ON pu.dt = p.dt AND pu.retailer = p.retailer AND pu.sku_id = p.sku_id
+        WHERE p.dt = CAST(? AS DATE)
+          AND p.es_marketplace IS FALSE
+          AND p.selling_price IS NOT NULL
+          AND p.selling_price > 0
+          AND pr.unit_multiplier IS NOT NULL
+          AND pr.unit_multiplier != 1.0
+        ORDER BY p.retailer, pr.unit_multiplier, p.sku_id
+        """,
+        [target_dt],
+    ).fetchall()
+
+    skus = [
+        {
+            "retailer": retailer,
+            "sku_id": sku_id,
+            "raw_name": raw_name,
+            "departamento": departamento,
+            "list_price": _finite_float(list_price),
+            "selling_price": float(selling_price),
+            "card_price": _finite_float(card_price),
+            "measurement_unit": mu,
+            "unit_multiplier": float(mult),
+            "al_peso": bool(al_peso),
+            "factor_base": _finite_float(factor_base),
+            "medida_base": medida_base,
+            "precio_por_unidad_base": _finite_float(ppu),
+            "product_url": product_url,
+        }
+        for (
+            retailer,
+            sku_id,
+            raw_name,
+            departamento,
+            list_price,
+            selling_price,
+            card_price,
+            mu,
+            mult,
+            al_peso,
+            factor_base,
+            medida_base,
+            ppu,
+            product_url,
+        ) in sku_rows
+    ]
+
+    por_retailer: dict[str, int] = {}
+    for g in grupos:
+        por_retailer[g["retailer"]] = por_retailer.get(g["retailer"], 0) + g["n_skus"]
+
+    return {
+        "total_skus": sum(g["n_skus"] for g in grupos),
+        "n_fichas_al_peso": sum(g["n_fichas_al_peso"] for g in grupos),
+        "n_factor_match_multiplier": sum(
+            g["n_factor_match_multiplier"] for g in grupos
+        ),
+        "n_factor_1": sum(g["n_factor_1"] for g in grupos),
+        "por_retailer": por_retailer,
+        "grupos": grupos,
+        "skus": skus,
+    }
+
+
+def _query_dinamica_y_brechas(
+    con: duckdb.DuckDBPyConnection,
+    window_start: str,
+    target_dt: str,
+    baseline_start: str = "2026-11-15",
+) -> dict[str, Any]:
+    jump_rows = con.execute(
+        """
+        WITH win_stats AS (
+            SELECT
+                retailer,
+                sku_id,
+                CAST(COUNT(*) AS BIGINT) AS n_obs_ventana,
+                CAST(MIN(selling_price) AS DOUBLE) AS min_price,
+                CAST(MAX(selling_price) AS DOUBLE) AS max_price,
+                arg_min(CAST(dt AS VARCHAR), selling_price) AS min_dt,
+                arg_max(CAST(dt AS VARCHAR), selling_price) AS max_dt,
+                CAST(MAX(CASE WHEN dt = CAST(? AS DATE) THEN selling_price END) AS DOUBLE) AS selling_price_target_dt,
+                CAST(MAX(CASE WHEN dt = CAST(? AS DATE) THEN list_price END) AS DOUBLE) AS list_price_target_dt,
+                CAST(MAX(CASE WHEN dt = CAST(? AS DATE) THEN card_price END) AS DOUBLE) AS card_price_target_dt,
+                MAX(CASE WHEN dt = CAST(? AS DATE) THEN departamento END) AS departamento_target_dt,
+                BOOL_OR(dt = CAST(? AS DATE)) AS activo_target_dt
+            FROM precios
+            WHERE dt BETWEEN CAST(? AS DATE) AND CAST(? AS DATE)
+              AND es_marketplace IS FALSE
+              AND selling_price IS NOT NULL
+              AND selling_price > 0
+            GROUP BY retailer, sku_id
+            HAVING COUNT(*) >= 2
+               AND MAX(selling_price) / MIN(selling_price) >= 2.0
+        ),
+        hist_stats AS (
+            SELECT
+                retailer,
+                sku_id,
+                CAST(COUNT(*) AS BIGINT) AS n_obs_hist,
+                CAST(MEDIAN(selling_price) AS DOUBLE) AS mediana_historica,
+                CAST(MEDIAN(CASE WHEN dt < CAST(? AS DATE) THEN selling_price END) AS DOUBLE) AS mediana_previa
+            FROM precios
+            WHERE dt BETWEEN CAST(? AS DATE) AND CAST(? AS DATE)
+              AND es_marketplace IS FALSE
+              AND selling_price IS NOT NULL
+              AND selling_price > 0
+            GROUP BY retailer, sku_id
+        )
+        SELECT
+            w.retailer,
+            w.sku_id,
+            pr.raw_name,
+            COALESCE(w.departamento_target_dt, pr.category_path) AS departamento,
+            w.n_obs_ventana,
+            w.min_price,
+            w.max_price,
+            w.min_dt,
+            w.max_dt,
+            CAST(w.max_price / w.min_price AS DOUBLE) AS ratio_max_min,
+            w.activo_target_dt,
+            w.selling_price_target_dt,
+            w.list_price_target_dt,
+            w.card_price_target_dt,
+            h.n_obs_hist,
+            h.mediana_historica,
+            h.mediana_previa,
+            CAST(pr.unit_multiplier AS DOUBLE) AS unit_multiplier,
+            pr.product_url
+        FROM win_stats w
+        LEFT JOIN hist_stats h USING (retailer, sku_id)
+        LEFT JOIN productos pr USING (retailer, sku_id)
+        ORDER BY ratio_max_min DESC, w.retailer, w.sku_id
+        """,
+        [
+            target_dt,
+            target_dt,
+            target_dt,
+            target_dt,
+            target_dt,
+            window_start,
+            target_dt,
+            window_start,
+            baseline_start,
+            target_dt,
+        ],
+    ).fetchall()
+
+    saltos_temporales: list[dict[str, Any]] = []
+    for row in jump_rows:
+        (
+            retailer,
+            sku_id,
+            raw_name,
+            departamento,
+            n_obs_ventana,
+            min_price,
+            max_price,
+            min_dt,
+            max_dt,
+            ratio_max_min,
+            activo_target_dt,
+            sell_target,
+            list_target,
+            card_target,
+            n_obs_hist,
+            med_hist,
+            med_prev,
+            unit_multiplier,
+            product_url,
+        ) = row
+        med_hist_f = _positive_float(med_hist)
+        sell_target_f = _positive_float(sell_target)
+        saltos_temporales.append(
+            {
+                "retailer": retailer,
+                "sku_id": sku_id,
+                "raw_name": raw_name,
+                "departamento": departamento,
+                "n_obs_ventana": int(n_obs_ventana),
+                "min_price": float(min_price),
+                "max_price": float(max_price),
+                "min_dt": min_dt,
+                "max_dt": max_dt,
+                "ratio_max_min": round(float(ratio_max_min), 4),
+                "activo_target_dt": bool(activo_target_dt),
+                "selling_price_target_dt": sell_target_f,
+                "list_price_target_dt": _finite_float(list_target),
+                "card_price_target_dt": _finite_float(card_target),
+                "n_obs_hist": int(n_obs_hist) if n_obs_hist is not None else 0,
+                "mediana_historica": round(med_hist_f, 4)
+                if med_hist_f is not None
+                else None,
+                "mediana_previa": _positive_float(med_prev),
+                "ratio_max_vs_mediana_hist": round(float(max_price) / med_hist_f, 4)
+                if med_hist_f is not None
+                else None,
+                "ratio_target_vs_mediana_hist": round(sell_target_f / med_hist_f, 4)
+                if (sell_target_f is not None and med_hist_f is not None)
+                else None,
+                "unit_multiplier": _finite_float(unit_multiplier),
+                "product_url": product_url,
+            }
+        )
+
+    mp_rows = con.execute(
+        """
+        SELECT
+            trade_item_id,
+            marca_norm,
+            descripcion_canonica,
+            CAST(n_tiendas AS BIGINT) AS n_tiendas,
+            CAST(n_skus AS BIGINT) AS n_skus,
+            tiendas,
+            CAST(precio_min AS DOUBLE) AS precio_min,
+            CAST(precio_max AS DOUBLE) AS precio_max,
+            CAST(brecha_pct AS DOUBLE) AS brecha_pct
+        FROM mismo_producto
+        WHERE dt = CAST(? AS DATE)
+          AND precio_min IS NOT NULL
+          AND precio_min > 0
+          AND precio_max / precio_min > 2.0
+        ORDER BY (precio_max / precio_min) DESC, trade_item_id
+        """,
+        [target_dt],
+    ).fetchall()
+
+    detail_rows = con.execute(
+        """
+        WITH mp_gaps AS (
+            SELECT trade_item_id
+            FROM mismo_producto
+            WHERE dt = CAST(? AS DATE)
+              AND precio_min IS NOT NULL
+              AND precio_min > 0
+              AND precio_max / precio_min > 2.0
+        ),
+        per_ret AS (
+            SELECT
+                b.trade_item_id,
+                p.retailer,
+                p.sku_id,
+                pr.raw_name,
+                p.departamento,
+                CAST(p.list_price AS DOUBLE) AS list_price,
+                CAST(p.selling_price AS DOUBLE) AS selling_price,
+                CAST(p.card_price AS DOUBLE) AS card_price,
+                CAST(pr.unit_multiplier AS DOUBLE) AS unit_multiplier,
+                pr.product_url,
+                ROW_NUMBER() OVER (
+                    PARTITION BY b.trade_item_id, p.retailer
+                    ORDER BY p.selling_price ASC, p.sku_id ASC
+                ) AS rn
+            FROM mp_gaps g
+            JOIN bridge_sku_trade_item b ON b.trade_item_id = g.trade_item_id
+            JOIN precios p ON p.retailer = b.retailer AND p.sku_id = b.sku_id
+            LEFT JOIN productos pr ON pr.retailer = p.retailer AND pr.sku_id = p.sku_id
+            WHERE p.dt = CAST(? AS DATE)
+              AND p.es_marketplace IS FALSE
+              AND p.selling_price IS NOT NULL
+              AND p.selling_price > 0
+        )
+        SELECT
+            trade_item_id,
+            retailer,
+            sku_id,
+            raw_name,
+            departamento,
+            list_price,
+            selling_price,
+            card_price,
+            unit_multiplier,
+            product_url
+        FROM per_ret
+        WHERE rn = 1
+        ORDER BY trade_item_id, selling_price ASC, retailer
+        """,
+        [target_dt, target_dt],
+    ).fetchall()
+
+    details_by_ti: dict[str, list[dict[str, Any]]] = {}
+    for (
+        ti_id,
+        retailer,
+        sku_id,
+        raw_name,
+        departamento,
+        list_price,
+        selling_price,
+        card_price,
+        unit_multiplier,
+        product_url,
+    ) in detail_rows:
+        details_by_ti.setdefault(ti_id, []).append(
+            {
+                "retailer": retailer,
+                "sku_id": sku_id,
+                "raw_name": raw_name,
+                "departamento": departamento,
+                "list_price": _finite_float(list_price),
+                "selling_price": float(selling_price),
+                "card_price": _finite_float(card_price),
+                "unit_multiplier": _finite_float(unit_multiplier),
+                "product_url": product_url,
+            }
+        )
+
+    brechas_mismo_producto = [
+        {
+            "trade_item_id": ti_id,
+            "marca_norm": marca_norm,
+            "descripcion_canonica": desc_canonica,
+            "n_tiendas": int(n_tiendas),
+            "n_skus": int(n_skus),
+            "tiendas": list(tiendas) if tiendas is not None else [],
+            "precio_min": float(p_min),
+            "precio_max": float(p_max),
+            "brecha_pct": _finite_float(brecha_pct),
+            "ratio_max_min": round(float(p_max) / float(p_min), 4),
+            "tiendas_detalle": details_by_ti.get(ti_id, []),
+        }
+        for (
+            ti_id,
+            marca_norm,
+            desc_canonica,
+            n_tiendas,
+            n_skus,
+            tiendas,
+            p_min,
+            p_max,
+            brecha_pct,
+        ) in mp_rows
+    ]
+
+    ofertas_rows = con.execute(
+        """
+        SELECT
+            CAST(dt AS VARCHAR) AS dt,
+            CAST(COUNT(*) AS BIGINT) AS total_filas,
+            CAST(COUNT(*) FILTER (WHERE n_obs_30d >= 10) AS BIGINT) AS n_obs_30d_ge_10,
+            CAST(COUNT(*) FILTER (WHERE COALESCE(es_descuento_ficticio, false)) AS BIGINT) AS n_descuento_ficticio
+        FROM auditoria_ofertas_30d
+        WHERE dt BETWEEN CAST(? AS DATE) AND CAST(? AS DATE)
+        GROUP BY dt
+        ORDER BY dt
+        """,
+        [baseline_start, target_dt],
+    ).fetchall()
+
+    ofertas_30d_diario = [
+        {
+            "dt": dt_str,
+            "total_filas": int(total),
+            "n_obs_30d_ge_10": int(n_ge_10),
+            "n_descuento_ficticio": int(n_fict),
+            "pct_descuento_ficticio": round(100.0 * int(n_fict) / int(total), 4)
+            if total > 0
+            else 0.0,
+        }
+        for dt_str, total, n_ge_10, n_fict in ofertas_rows
+    ]
+
+    return {
+        "baseline_start": baseline_start,
+        "saltos_temporales": saltos_temporales,
+        "brechas_mismo_producto": brechas_mismo_producto,
+        "ofertas_30d_diario": ofertas_30d_diario,
+    }
+
+
+def _build_cifras(
+    cobertura: dict[str, Any],
+    absolutos: dict[str, Any],
+    precio_unitario: dict[str, Any],
+    al_peso: dict[str, Any],
+    dinamica_y_brechas: dict[str, Any],
+    target_dt: str,
+) -> dict[str, int | float | str | bool]:
+    cifras: dict[str, int | float | str | bool] = {}
+
+    target_canal = cobertura["resumen_target_dt_canal"]
+    cifras["cobertura_total_fechas"] = len(cobertura["fechas_disponibles"])
+    cifras["cobertura_fechas_ventana"] = len(cobertura["fechas_ventana"])
+    cifras["cobertura_huecos_ventana"] = len(cobertura["huecos"])
+    cifras["cobertura_target_propio"] = target_canal.get("propio", 0)
+    cifras["cobertura_target_marketplace"] = target_canal.get("marketplace", 0)
+    cifras["cobertura_target_desconocido"] = target_canal.get("desconocido", 0)
+    cifras["cobertura_target_skus_total"] = sum(target_canal.values())
+
+    for row in cobertura["resumen_target_dt_retailer_canal"]:
+        key = f"cobertura_target_{row['retailer']}_{row['canal']}"
+        cifras[key] = row["n_rows"]
+
+    propio_ge_500 = 0
+    propio_ge_1000 = 0
+    propio_ge_3000 = 0
+    mkt_ge_500 = 0
+    mkt_ge_1000 = 0
+    mkt_ge_3000 = 0
+    for row in absolutos["resumen_canal_cadena"]:
+        if row["canal"] == "propio":
+            propio_ge_500 += row["ge_500"]
+            propio_ge_1000 += row["ge_1000"]
+            propio_ge_3000 += row["ge_3000"]
+        elif row["canal"] == "marketplace":
+            mkt_ge_500 += row["ge_500"]
+            mkt_ge_1000 += row["ge_1000"]
+            mkt_ge_3000 += row["ge_3000"]
+
+    cifras["absolutos_propio_ge_500"] = propio_ge_500
+    cifras["absolutos_propio_ge_1000"] = propio_ge_1000
+    cifras["absolutos_propio_ge_3000"] = propio_ge_3000
+    cifras["absolutos_propio_zmad_gt_3_5"] = absolutos["propio_zmad_gt_3_5"]
+    cifras["absolutos_propio_extremos_total"] = len(absolutos["propio_extremos"])
+    for causa in (
+        "mal_categorizado",
+        "lujo_o_electro_legitimo",
+        "canal_propio_revision",
+    ):
+        cifras[f"absolutos_propio_causa_{causa}"] = absolutos["propio_por_causa"].get(
+            causa, 0
+        )
+
+    cifras["absolutos_marketplace_ge_500"] = mkt_ge_500
+    cifras["absolutos_marketplace_ge_1000"] = mkt_ge_1000
+    cifras["absolutos_marketplace_ge_3000"] = mkt_ge_3000
+    for causa in ("marketplace_absurdo", "marketplace_extremo"):
+        cifras[f"absolutos_marketplace_causa_{causa}"] = absolutos[
+            "marketplace_por_causa"
+        ].get(causa, 0)
+
+    cifras["pu_propio_validos"] = precio_unitario["n_validos"]
+    cifras["pu_propio_ge_500"] = precio_unitario["n_ge_500"]
+    for causa in (
+        "typo_unidad_retailer",
+        "bug_parser_multipack",
+        "bug_parser_dosis_mg",
+        "formato_pequeno_legitimo",
+        "precio_unitario_revision",
+    ):
+        cifras[f"pu_causa_{causa}"] = precio_unitario["resumen_por_causa"].get(causa, 0)
+    cifras["pu_equivalentes_outliers"] = len(precio_unitario["equivalentes_outliers"])
+    cifras["pu_sensibilidad_n_excluidos_total"] = precio_unitario["sensibilidad"][
+        "n_excluidos_total"
+    ]
+
+    for medida, sens in precio_unitario["sensibilidad"]["por_medida_base"].items():
+        cifras[f"pu_sensibilidad_{medida}_n_excluidos"] = sens["n_excluidos"]
+        for stage in ("antes", "despues"):
+            cifras[f"pu_sensibilidad_{medida}_n_{stage}"] = sens[stage]["n"]
+            for metric in ("p50", "p95", "p99", "max"):
+                val = sens[stage][metric]
+                if val is not None:
+                    cifras[f"pu_sensibilidad_{medida}_{metric}_{stage}"] = val
+
+    cifras["al_peso_total_skus"] = al_peso["total_skus"]
+    cifras["al_peso_grupos"] = len(al_peso["grupos"])
+    cifras["al_peso_fichas_true"] = al_peso["n_fichas_al_peso"]
+    cifras["al_peso_factor_match_multiplier"] = al_peso["n_factor_match_multiplier"]
+    cifras["al_peso_factor_1"] = al_peso["n_factor_1"]
+
+    saltos = dinamica_y_brechas["saltos_temporales"]
+    cifras["dinamica_saltos_2x_ventana"] = len(saltos)
+    cifras["dinamica_saltos_2x_activos_hoy"] = sum(
+        1 for s in saltos if s["activo_target_dt"]
+    )
+    cifras["brechas_mismo_producto_gt_2x"] = len(
+        dinamica_y_brechas["brechas_mismo_producto"]
+    )
+
+    ofertas_target = next(
+        (
+            r
+            for r in dinamica_y_brechas["ofertas_30d_diario"]
+            if r["dt"] == target_dt
+        ),
+        None,
+    )
+    cifras["ofertas_30d_target_total"] = (
+        ofertas_target["total_filas"] if ofertas_target else 0
+    )
+    cifras["ofertas_30d_target_n_obs_ge_10"] = (
+        ofertas_target["n_obs_30d_ge_10"] if ofertas_target else 0
+    )
+    cifras["ofertas_30d_target_ficticias"] = (
+        ofertas_target["n_descuento_ficticio"] if ofertas_target else 0
+    )
+    return cifras
+
+
+def run_duckdb_forensics(
+    con: duckdb.DuckDBPyConnection,
+    window_start: str = "2026-11-26",
+    target_dt: str = "2026-12-01",
+) -> dict[str, Any]:
+    """Runs read-only DuckDB forensic queries across all 5 audit axes."""
+    cobertura = _query_cobertura(con, window_start=window_start, target_dt=target_dt)
+    absolutos = _query_absolutos(con, target_dt=target_dt)
+    precio_unitario = _query_precio_unitario(con, target_dt=target_dt)
+    al_peso = _query_al_peso(con, target_dt=target_dt)
+    dinamica_y_brechas = _query_dinamica_y_brechas(
+        con, window_start=window_start, target_dt=target_dt
+    )
+    cifras = _build_cifras(
+        cobertura=cobertura,
+        absolutos=absolutos,
+        precio_unitario=precio_unitario,
+        al_peso=al_peso,
+        dinamica_y_brechas=dinamica_y_brechas,
+        target_dt=target_dt,
+    )
+    return {
+        "cobertura": cobertura,
+        "absolutos": absolutos,
+        "precio_unitario": precio_unitario,
+        "al_peso": al_peso,
+        "dinamica_y_brechas": dinamica_y_brechas,
+        "cifras": cifras,
+    }
