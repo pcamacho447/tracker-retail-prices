@@ -819,7 +819,9 @@ _MG_SUPPLEMENT_RE = re.compile(
 )
 _MULTIPACK_RE = re.compile(
     r"\b(\d{2,3})\s*(?:sobres?|bolsitas?|sachets?|unidades?|un|unid\.?|und\.?|"
-    r"tabs?|caps(?:ulas?)?|c[aá]ps(?:ulas?)?)\b",
+    r"tabs?|caps(?:ulas?)?|c[aá]ps(?:ulas?)?)\b"
+    r"|\bx\s*\d{1,3}(?:\s*(?:un|unid\.?|und\.?|sobres?|bolsitas?))?\b"
+    r"|\b(?:two\s*pack|six\s*pack|multipack|pack)\b",
     re.IGNORECASE,
 )
 _TYPO_1G_RE = re.compile(r"\b1\s*gr?\b", re.IGNORECASE)
@@ -911,10 +913,10 @@ def classify_unit_price_anomaly(
         )
 
     multipack_match = _MULTIPACK_RE.search(name)
-    if multipack_match and fb is not None and fb <= 0.01 and unit_count == 1:
+    if multipack_match and fb is not None and fb <= 0.1:
         return (
             "bug_parser_multipack",
-            f"Multipack ({multipack_match.group(0)}) parseado con unidades=1 y factor_base={fb}.",
+            f"Multipack ({multipack_match.group(0)}) parseado con unidades={unit_count} y factor_base={fb} por unidad.",
         )
 
     small_factor = fb is None or fb <= 0.01
@@ -1177,7 +1179,7 @@ def _query_absolutos(
                 card_price,
                 product_url,
             ) = row
-            is_z_outlier = z_mad is not None and abs(z_mad) > 3.5
+            is_z_outlier = z_mad is not None and z_mad > 3.5
             if is_z_outlier:
                 propio_zmad_gt_3_5 += 1
             if selling_price < 500.0 and not is_z_outlier:

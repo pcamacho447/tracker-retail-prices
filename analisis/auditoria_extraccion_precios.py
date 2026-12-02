@@ -121,11 +121,49 @@ def _plot_fig01_distribucion_canal(
     plt.close(fig)
 
 
+def extract_chart_series(forensics: dict[str, Any]) -> dict[str, Any]:
+    """Extracts non-empty chart series from run_duckdb_forensics output."""
+    pu = forensics.get("precio_unitario", {})
+    by_cause_ret_list = pu.get("resumen_por_causa_retailer", [])
+    counts_by_ret_cause: dict[str, dict[str, int]] = {
+        ret: {cause: 0 for cause in ROOT_CAUSES}
+        for ret in RETAILER_ORDER
+    }
+    for row in by_cause_ret_list:
+        ret = row.get("retailer")
+        cause = row.get("causa_code")
+        if ret in counts_by_ret_cause and cause in counts_by_ret_cause[ret]:
+            counts_by_ret_cause[ret][cause] += int(row.get("n_skus") or 0)
+
+    por_medida = pu.get("sensibilidad", {}).get("por_medida_base", {})
+    medida_key = "kg" if "kg" in por_medida else next(iter(por_medida), None)
+    medida_stats = por_medida.get(medida_key, {}) if medida_key else {}
+    before = medida_stats.get("antes", {})
+    after = medida_stats.get("despues", {})
+
+    din = forensics.get("dinamica_y_brechas", {})
+    saltos_list = din.get("saltos_temporales", [])
+    saltos_counter = Counter(s.get("retailer") for s in saltos_list if s.get("retailer"))
+    saltos_por_cadena = {ret: int(saltos_counter.get(ret, 0)) for ret in RETAILER_ORDER}
+    ofertas_30d = din.get("ofertas_30d_diario", [])
+
+    return {
+        "counts_by_ret_cause": counts_by_ret_cause,
+        "medida_key": medida_key or "kg",
+        "before_p95": float(before.get("p95") or 0.0),
+        "before_p99": float(before.get("p99") or 0.0),
+        "after_p95": float(after.get("p95") or 0.0),
+        "after_p99": float(after.get("p99") or 0.0),
+        "saltos_por_cadena": saltos_por_cadena,
+        "ofertas_30d_diario": ofertas_30d,
+    }
+
+
 def _plot_fig02_causas_precio_unitario(
     forensics: dict[str, Any], out_path: Path
 ) -> None:
-    pu = forensics.get("precio_unitario", {})
-    by_ret_cause = pu.get("por_cadena_y_causa", {})
+    series = extract_chart_series(forensics)
+    by_ret_cause = series["counts_by_ret_cause"]
 
     fig, (ax_left, ax_right) = plt.subplots(1, 2, figsize=(13, 5))
 
@@ -149,11 +187,9 @@ def _plot_fig02_causas_precio_unitario(
     ax_left.grid(axis="y", alpha=0.25, linestyle=":")
     ax_left.legend(fontsize=8, frameon=False)
 
-    before = pu.get("cuantiles_antes_depurar", {})
-    after = pu.get("cuantiles_despues_depurar", {})
     labels = ["P95", "P99"]
-    before_vals = [float(before.get("p95") or 0.0), float(before.get("p99") or 0.0)]
-    after_vals = [float(after.get("p95") or 0.0), float(after.get("p99") or 0.0)]
+    before_vals = [series["before_p95"], series["before_p99"]]
+    after_vals = [series["after_p95"], series["after_p99"]]
 
     x2 = np.arange(len(labels))
     w2 = 0.32
@@ -168,8 +204,10 @@ def _plot_fig02_causas_precio_unitario(
         ax_right.text(i + w2 / 2, a_v, f"S/ {a_v:,.1f}", ha="center", va="bottom", fontsize=8)
     ax_right.set_xticks(x2)
     ax_right.set_xticklabels(labels, fontsize=10)
-    ax_right.set_ylabel("precio_por_unidad_base (S/)", fontsize=9)
-    ax_right.set_title("Impacto en P95 / P99", fontsize=11, fontweight="bold")
+    ax_right.set_ylabel(f"precio_por_unidad_base (S/{series['medida_key']})", fontsize=9)
+    ax_right.set_title(
+        f"Impacto en P95 / P99 ({series['medida_key']})", fontsize=11, fontweight="bold"
+    )
     ax_right.grid(axis="y", alpha=0.25, linestyle=":")
     ax_right.legend(fontsize=8, frameon=False)
 
@@ -232,8 +270,9 @@ def _plot_fig03_al_peso_y_saltos(
     ax_left.grid(alpha=0.25, linestyle=":")
     ax_left.legend(fontsize=8, frameon=False)
 
-    din = forensics.get("dinamica_y_brechas", {})
-    saltos_por_cadena = din.get("saltos_por_cadena", {})
+    series = extract_chart_series(forensics)
+    saltos_por_cadena = series["saltos_por_cadena"]
+    ofertas_days = len(series["ofertas_30d_diario"])
     x_ret = np.arange(len(RETAILER_ORDER))
     salto_counts = [int(saltos_por_cadena.get(r, 0)) for r in RETAILER_ORDER]
     ax_right.bar(
@@ -248,7 +287,7 @@ def _plot_fig03_al_peso_y_saltos(
     ax_right.set_xticklabels(RETAILER_ORDER, fontsize=9)
     ax_right.set_ylabel("Saltos >= 2.0x", fontsize=10)
     ax_right.set_title(
-        f"Saltos >= 2.0x ({window_start} a {target_dt})",
+        f"Saltos >= 2.0x ({window_start} a {target_dt} | {ofertas_days}d ofertas)",
         fontsize=11,
         fontweight="bold",
     )

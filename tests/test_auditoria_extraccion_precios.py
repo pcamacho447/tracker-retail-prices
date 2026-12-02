@@ -464,6 +464,15 @@ def test_classify_unit_price_anomaly_all_four_root_causes() -> None:
             1,
             "bug_parser_multipack",
         ),
+        (
+            "Pack Alimento Húmedo DOG CHOW 85g x3un",
+            46.75,
+            550.0,
+            "kg",
+            0.085,
+            3,
+            "bug_parser_multipack",
+        ),
         ("Zinc 30Mg Mason Natural 100Tab", 63.9, 2130000.0, "kg", 3e-05, 1, "bug_parser_dosis_mg"),
         (
             "Azafrán Hebra Carmencita Contenido 0.375 g",
@@ -1258,3 +1267,45 @@ def test_auditar_cifras_extraccion_detects_mismatch_and_non_today_csv_row(
         ]
     )
     assert rc_non_today == 1
+
+
+def test_extract_chart_series_reads_non_empty_forensics() -> None:
+    from analisis.auditoria_extraccion_precios import extract_chart_series
+
+    forensics = {
+        "precio_unitario": {
+            "resumen_por_causa_retailer": [
+                {"causa_code": "typo_unidad_retailer", "retailer": "plazavea", "n_skus": 5},
+                {"causa_code": "typo_unidad_retailer", "retailer": "wong", "n_skus": 2},
+                {"causa_code": "bug_parser_multipack", "retailer": "metro", "n_skus": 3},
+            ],
+            "sensibilidad": {
+                "por_medida_base": {
+                    "kg": {
+                        "antes": {"p95": 120.0, "p99": 450.0},
+                        "despues": {"p95": 95.0, "p99": 210.0},
+                    }
+                }
+            },
+        },
+        "dinamica_y_brechas": {
+            "saltos_temporales": [
+                {"retailer": "plazavea"},
+                {"retailer": "plazavea"},
+                {"retailer": "tottus"},
+            ],
+            "ofertas_30d_diario": [
+                {"dt": "2026-12-01", "total_con_precio": 1000, "pct_descuento_ge_10": 15.0}
+            ],
+        },
+    }
+    series = extract_chart_series(forensics)
+    total_causes = sum(
+        sum(causes.values()) for causes in series["counts_by_ret_cause"].values()
+    )
+    assert total_causes == 10
+    assert series["before_p95"] == 120.0
+    assert series["after_p99"] == 210.0
+    assert series["saltos_por_cadena"]["plazavea"] == 2
+    assert series["saltos_por_cadena"]["tottus"] == 1
+    assert len(series["ofertas_30d_diario"]) == 1
