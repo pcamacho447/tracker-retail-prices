@@ -17,7 +17,12 @@ if str(ROOT_DIR) not in sys.path:
 from analisis.auditoria_extraccion_lib import (
     ParsedPayloadPrices,
     audit_bronze_vs_precios,
+    classify_absolute_high_price,
+    classify_unit_price_anomaly,
+    iqr_upper_fence,
+    modified_z_scores_log,
     parse_bronze_payload_prices,
+    wilson_ci,
 )
 
 
@@ -391,3 +396,136 @@ def test_audit_bronze_vs_precios_deduplicates_latest_excludes_oos_and_uses_best_
     assert res["payload_vs_bronze_mismatches"] == 0
     assert res["bronze_vs_precios_mismatches"] == 0
     assert res["discrepancias"] == []
+
+
+def test_modified_z_scores_log_handles_degenerate_mad_zero() -> None:
+    degenerate = modified_z_scores_log([10.0, 10.0, 10.0, 10.0, 999.0])
+    assert degenerate == [None, None, None, None, None]
+
+    dispersed = modified_z_scores_log([10.0, 12.0, 15.0, 18.0, 20.0, 5000.0])
+    assert len(dispersed) == 6
+    assert all(z is not None for z in dispersed)
+    assert dispersed[-1] is not None and dispersed[-1] > 3.5
+
+    assert modified_z_scores_log([]) == []
+    with_non_positive = modified_z_scores_log([0.0, -5.0, 10.0, 12.0, 15.0, 20.0, 5000.0])
+    assert with_non_positive[0] is None
+    assert with_non_positive[1] is None
+    assert with_non_positive[-1] is not None and with_non_positive[-1] > 3.5
+
+
+def test_iqr_upper_fence_linear_interpolation_and_min_length() -> None:
+    assert iqr_upper_fence([10.0, 20.0, 30.0]) is None
+    # For [10, 20, 30, 40]: Q1 = 17.5, Q3 = 32.5, IQR = 15.0 -> fence(k=3.0) = 77.5
+    assert iqr_upper_fence([40.0, 10.0, 30.0, 20.0], k=3.0) == pytest.approx(77.5)
+    assert iqr_upper_fence([10.0, 20.0, 30.0, 40.0], k=1.5) == pytest.approx(55.0)
+
+
+def test_wilson_ci_bounds() -> None:
+    lo, hi = wilson_ci(38, 40)
+    assert 0.83 < lo < 0.85
+    assert 0.98 < hi < 0.995
+    assert wilson_ci(0, 0) == (0.0, 0.0)
+
+
+def test_classify_unit_price_anomaly_all_four_root_causes() -> None:
+    cases = [
+        ("Harina de Arroz Costeño 1 g", 9.9, 9900.0, "kg", 0.001, 1, "typo_unidad_retailer"),
+        (
+            "Quitamanchas Líquido Sapolio Ropa Color 3.785 ml",
+            34.9,
+            9220.6,
+            "L",
+            0.003785,
+            1,
+            "typo_unidad_retailer",
+        ),
+        (
+            "Pisco CUATRO GALLOS Italia Botella 1.75ml",
+            79.9,
+            45657.1,
+            "L",
+            0.00175,
+            1,
+            "typo_unidad_retailer",
+        ),
+        (
+            "Endulzante Con Sucralosa Cuisine&Co Caja 200 Sobres de 1 gr c/u",
+            33.2,
+            33200.0,
+            "kg",
+            0.001,
+            1,
+            "bug_parser_multipack",
+        ),
+        ("Zinc 30Mg Mason Natural 100Tab", 63.9, 2130000.0, "kg", 3e-05, 1, "bug_parser_dosis_mg"),
+        (
+            "Azafrán Hebra Carmencita Contenido 0.375 g",
+            25.9,
+            69066.7,
+            "kg",
+            0.000375,
+            1,
+            "formato_pequeno_legitimo",
+        ),
+        ("Sérum Facial ISDIN 30ml", 299.9, 9996.7, "L", 0.03, 1, "formato_pequeno_legitimo"),
+        ("Producto Desconocido Extraño 500g", 600.0, 1200.0, "kg", 0.5, 1, "precio_unitario_revision"),
+    ]
+    for raw_name, selling_price, ppu, medida_base, factor_base, unidades, expected in cases:
+        code, expl = classify_unit_price_anomaly(
+            raw_name, selling_price, ppu, medida_base, factor_base, unidades
+        )
+        assert code == expected, f"Failed for {raw_name}: got {code} ({expl})"
+        assert isinstance(expl, str) and len(expl) > 0
+
+
+def test_classify_absolute_high_price_separates_miscategorized_luxury_and_marketplace() -> None:
+    c1, e1 = classify_absolute_high_price(
+        "Shampoo Head & Shoulders 180ml",
+        "Cuidado Personal y Salud",
+        None,
+        9899.0,
+        es_marketplace=True,
+    )
+    assert c1 == "marketplace_absurdo"
+    assert e1
+
+    c2, e2 = classify_absolute_high_price(
+        "Cama Europea Pocket Max King 2 Plazas",
+        "Higiene, Salud y Belleza",
+        "/Higiene, Salud y Belleza/Cuidado Facial y Corporal/Cremas Corporales/",
+        1399.0,
+        es_marketplace=False,
+    )
+    assert c2 == "mal_categorizado"
+    assert e2
+
+    c3, e3 = classify_absolute_high_price(
+        "Vino Tinto Tempranillo Vega Sicilia Único 750ml",
+        "Cervezas, Vinos y Licores",
+        None,
+        4399.0,
+        es_marketplace=False,
+    )
+    assert c3 == "lujo_o_electro_legitimo"
+    assert e3
+
+    c4, e4 = classify_absolute_high_price(
+        "Televisor OLED 65 Pulgadas 4K",
+        "Tecnología",
+        None,
+        5999.0,
+        es_marketplace=True,
+    )
+    assert c4 == "marketplace_extremo"
+    assert e4
+
+    c5, e5 = classify_absolute_high_price(
+        "Artículo Inusual Sin Clasificación Clara",
+        "Abarrotes",
+        None,
+        1500.0,
+        es_marketplace=False,
+    )
+    assert c5 == "canal_propio_revision"
+    assert e5
