@@ -1097,3 +1097,164 @@ def test_write_review_list_md_handles_missing_url_without_broken_link(tmp_path: 
         "unit_multiplier,causa_probable,product_url,precio_web_observado,coincide_web,comentario"
     )
     assert csv_lines[0] == expected_header
+
+
+def test_auditar_cifras_extraccion_detects_mismatch_and_non_today_csv_row(
+    tmp_path: Path,
+) -> None:
+    from analisis.auditar_cifras_extraccion import main as auditar_main
+
+    db_path = tmp_path / "historial.duckdb"
+    con = duckdb.connect(str(db_path))
+    con.execute(
+        """
+        CREATE TABLE precios (
+            dt DATE,
+            retailer VARCHAR,
+            sku_id VARCHAR,
+            selling_price DOUBLE
+        )
+        """
+    )
+    con.execute(
+        """
+        INSERT INTO precios VALUES
+            (DATE '2026-12-01', 'plazavea', 'sku_today', 12.50),
+            (DATE '2026-11-30', 'metro', 'sku_old', 9.90)
+        """
+    )
+    con.close()
+
+    assets_dir = tmp_path / "assets"
+    assets_dir.mkdir(parents=True, exist_ok=True)
+    fig_path = assets_dir / "fig_aud01_distribucion_canal.png"
+    fig_path.write_bytes(b"png")
+
+    json_path = assets_dir / "auditoria_extraccion_2026-12-01.json"
+    json_path.write_text(
+        json.dumps(
+            {
+                "target_dt": "2026-12-01",
+                "bronze_vs_precios": {"total_bronze_rows": 123},
+            }
+        ),
+        encoding="utf-8",
+    )
+
+    csv_path = assets_dir / "lista-revision-links-2026-12-01.csv"
+    write_review_list_csv(
+        [
+            ReviewRow(
+                prioridad="P0",
+                categoria_alerta="UNIT_PRICE",
+                retailer="plazavea",
+                canal="propio",
+                sku_id="sku_today",
+                raw_name="Producto Hoy",
+                departamento="Abarrotes",
+                list_price=15.0,
+                selling_price=12.5,
+                card_price=None,
+                precio_unitario=12.5,
+                medida_base="kg",
+                factor_base=1.0,
+                unit_multiplier=1.0,
+                causa_probable="typo_unidad_retailer",
+                product_url="https://plazavea.com.pe/sku_today",
+            )
+        ],
+        csv_path,
+    )
+
+    report_path = tmp_path / "reporte.md"
+    report_path.write_text(
+        "\n".join(
+            [
+                "# Reporte",
+                "Total: <!-- cifra:bronze_vs_precios.total_bronze_rows=123 -->",
+                "![Fig 1](assets/fig_aud01_distribucion_canal.png)",
+                "[Lista CSV](assets/lista-revision-links-2026-12-01.csv)",
+            ]
+        ),
+        encoding="utf-8",
+    )
+
+    # 1. Consistent case -> exit code 0
+    rc_ok = auditar_main(
+        [
+            "--report",
+            str(report_path),
+            "--json",
+            str(json_path),
+            "--csv",
+            str(csv_path),
+            "--db",
+            str(db_path),
+            "--target-dt",
+            "2026-12-01",
+        ]
+    )
+    assert rc_ok == 0
+
+    # 2. Mismatched cifra tag -> exit code 1
+    bad_report_path = tmp_path / "reporte_bad.md"
+    bad_report_path.write_text(
+        "Total: <!-- cifra:bronze_vs_precios.total_bronze_rows=999 -->\n",
+        encoding="utf-8",
+    )
+    rc_mismatch = auditar_main(
+        [
+            "--report",
+            str(bad_report_path),
+            "--json",
+            str(json_path),
+            "--csv",
+            str(csv_path),
+            "--db",
+            str(db_path),
+            "--target-dt",
+            "2026-12-01",
+        ]
+    )
+    assert rc_mismatch == 1
+
+    # 3. CSV row not present on target_dt (only on 2026-11-30) -> exit code 1
+    bad_csv_path = assets_dir / "lista-revision-links-bad.csv"
+    write_review_list_csv(
+        [
+            ReviewRow(
+                prioridad="P0",
+                categoria_alerta="UNIT_PRICE",
+                retailer="metro",
+                canal="propio",
+                sku_id="sku_old",
+                raw_name="Producto Ayer",
+                departamento="Abarrotes",
+                list_price=10.0,
+                selling_price=9.9,
+                card_price=None,
+                precio_unitario=9.9,
+                medida_base="kg",
+                factor_base=1.0,
+                unit_multiplier=1.0,
+                causa_probable="typo_unidad_retailer",
+                product_url="https://metro.pe/sku_old",
+            )
+        ],
+        bad_csv_path,
+    )
+    rc_non_today = auditar_main(
+        [
+            "--report",
+            str(report_path),
+            "--json",
+            str(json_path),
+            "--csv",
+            str(bad_csv_path),
+            "--db",
+            str(db_path),
+            "--target-dt",
+            "2026-12-01",
+        ]
+    )
+    assert rc_non_today == 1
