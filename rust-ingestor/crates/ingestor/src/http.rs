@@ -33,6 +33,37 @@ pub(crate) fn compute_backoff_ms(
         .max(retry_after_ms.unwrap_or(0))
 }
 
+fn default_jitter_sample() -> u64 {
+    let bytes = uuid::Uuid::new_v4().into_bytes();
+    u64::from_le_bytes([
+        bytes[0], bytes[1], bytes[2], bytes[3], bytes[4], bytes[5], bytes[9], bytes[10],
+    ])
+}
+
+#[must_use]
+pub(crate) fn apply_upward_jitter_ms(floor_ms: u64, sample: u64) -> u64 {
+    if floor_ms < 4 {
+        return floor_ms;
+    }
+    let max_extra = floor_ms / 4;
+    let extra = u64::try_from((u128::from(sample) * u128::from(max_extra)) / u128::from(u64::MAX))
+        .unwrap_or(max_extra);
+    floor_ms.saturating_add(extra)
+}
+
+#[must_use]
+pub(crate) fn compute_backoff_with_jitter_ms(
+    base_backoff_ms: u64,
+    attempt: u32,
+    is_server_error: bool,
+    retry_after_ms: Option<u64>,
+    jitter_sample: u64,
+) -> u64 {
+    let exp_ms = compute_backoff_ms(base_backoff_ms, attempt, is_server_error, None);
+    let jittered = apply_upward_jitter_ms(exp_ms, jitter_sample);
+    jittered.max(retry_after_ms.unwrap_or(0))
+}
+
 #[derive(Debug)]
 pub struct HttpStatusError {
     pub url: String,
@@ -92,6 +123,7 @@ pub struct RateLimitedHttpClient {
     limiter: RateLimiter<NotKeyed, InMemoryState, DefaultClock>,
     max_retries: u32,
     base_backoff_ms: u64,
+    jitter_source: fn() -> u64,
     requests_ok: AtomicU64,
     requests_error: AtomicU64,
 }
@@ -168,9 +200,16 @@ impl RateLimitedHttpClient {
             limiter,
             max_retries,
             base_backoff_ms,
+            jitter_source: default_jitter_sample,
             requests_ok: AtomicU64::new(0),
             requests_error: AtomicU64::new(0),
         })
+    }
+
+    #[cfg(test)]
+    pub(crate) fn with_jitter_source(mut self, source: fn() -> u64) -> Self {
+        self.jitter_source = source;
+        self
     }
 
     pub async fn get_text(&self, url: &str) -> anyhow::Result<HttpResponseData> {
@@ -304,17 +343,25 @@ impl RateLimitedHttpClient {
         is_server_error: bool,
         retry_after_ms: Option<u64>,
     ) {
-        let backoff_ms = compute_backoff_ms(
+        let unperturbed_backoff_ms = compute_backoff_ms(
             self.base_backoff_ms,
             attempt,
             is_server_error,
             retry_after_ms,
+        );
+        let backoff_ms = compute_backoff_with_jitter_ms(
+            self.base_backoff_ms,
+            attempt,
+            is_server_error,
+            retry_after_ms,
+            (self.jitter_source)(),
         );
         tracing::warn!(
             url = url,
             attempt = attempt + 1,
             max_retries = self.max_retries,
             backoff_ms = backoff_ms,
+            unperturbed_backoff_ms = unperturbed_backoff_ms,
             reason = reason,
             "Retrying HTTP request with exponential backoff"
         );
@@ -758,5 +805,84 @@ mod tests {
         // Retry-After overrides if larger
         assert_eq!(compute_backoff_ms(500, 0, true, Some(10_000)), 10_000);
         assert_eq!(compute_backoff_ms(500, 0, true, Some(1_000)), 4_000);
+    }
+
+    #[test]
+    fn apply_upward_jitter_ms_bounds_and_monotonicity() {
+        // Below 4ms: no jitter
+        assert_eq!(apply_upward_jitter_ms(0, u64::MAX), 0);
+        assert_eq!(apply_upward_jitter_ms(3, u64::MAX), 3);
+
+        // 4_000ms -> [4_000, 5_000]
+        assert_eq!(apply_upward_jitter_ms(4_000, 0), 4_000);
+        assert_eq!(apply_upward_jitter_ms(4_000, u64::MAX), 5_000);
+
+        let low = apply_upward_jitter_ms(4_000, u64::MAX / 4);
+        let mid = apply_upward_jitter_ms(4_000, u64::MAX / 2);
+        let high = apply_upward_jitter_ms(4_000, (u64::MAX / 4) * 3);
+        assert!(4_000 <= low && low <= mid && mid <= high && high <= 5_000);
+    }
+
+    #[test]
+    fn compute_backoff_with_jitter_ms_never_undercuts_retry_after() {
+        // Even with sample = 0, Retry-After is respected
+        assert_eq!(
+            compute_backoff_with_jitter_ms(500, 0, false, Some(12_000), 0),
+            12_000
+        );
+        // If jittered backoff exceeds Retry-After, jittered value wins
+        assert_eq!(
+            compute_backoff_with_jitter_ms(500, 0, true, Some(4_500), u64::MAX),
+            5_000
+        );
+        // If Retry-After is smaller than floor, floor is preserved
+        assert_eq!(
+            compute_backoff_with_jitter_ms(500, 0, true, Some(1_000), 0),
+            4_000
+        );
+    }
+
+    #[test]
+    fn compute_backoff_with_jitter_ms_5xx_preserves_cdn_ttl_floor() {
+        for sample in [0, 1, u64::MAX / 2, u64::MAX - 1, u64::MAX] {
+            let a0 = compute_backoff_with_jitter_ms(500, 0, true, None, sample);
+            let a1 = compute_backoff_with_jitter_ms(500, 1, true, None, sample);
+            let a2 = compute_backoff_with_jitter_ms(500, 2, true, None, sample);
+            assert!((4_000..=5_000).contains(&a0));
+            assert!((8_000..=10_000).contains(&a1));
+            assert!((16_000..=20_000).contains(&a2));
+            let sum = a0 + a1 + a2;
+            assert!((28_000..=35_000).contains(&sum));
+        }
+    }
+
+    #[tokio::test]
+    async fn http_client_sleep_uses_injected_jitter_source() {
+        fn fixed_max_jitter() -> u64 {
+            u64::MAX
+        }
+
+        let client = RateLimitedHttpClient::with_config(
+            NonZeroU32::new(100).unwrap(),
+            1,
+            40,
+            Duration::from_secs(2),
+        )
+        .unwrap()
+        .with_jitter_source(fixed_max_jitter);
+
+        let start = Instant::now();
+        client
+            .sleep_backoff(0, "https://example.test", "test", false, None)
+            .await;
+        // 40ms + 25% = 50ms
+        assert!(start.elapsed() >= Duration::from_millis(45));
+    }
+
+    #[test]
+    fn default_jitter_sample_produces_varying_values() {
+        let samples: Vec<u64> = (0..16).map(|_| default_jitter_sample()).collect();
+        let first = samples[0];
+        assert!(samples.iter().any(|&s| s != first));
     }
 }
