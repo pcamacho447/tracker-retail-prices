@@ -280,6 +280,34 @@ def test_build_day_tables_upserts_productos_first_and_last_seen(tmp_path):
     assert rows_after[0] == ("A", "Nombre A nuevo", d16, d17)
 
 
+def test_build_day_tables_preserves_existing_ean_when_new_day_is_null(tmp_path):
+    repo = tmp_path
+    d16 = date(2026, 11, 16)
+    d17 = date(2026, 11, 17)
+    import duckdb
+
+    _write_test_bronze(repo, d16, "tottus", [
+        {"sku_id": "A", "ean": "7750000000001"},
+        {"sku_id": "B", "ean": None},
+    ])
+    build_day_tables(repo, d16)
+
+    _write_test_bronze(repo, d17, "tottus", [
+        {"sku_id": "A", "ean": None},
+        {"sku_id": "B", "ean": "7750000000002"},
+    ])
+    build_day_tables(repo, d17)
+
+    prod_file = productos_path(repo, "2026-11_2026-12")
+    rows = duckdb.connect().sql(
+        f"SELECT sku_id, ean FROM read_parquet('{prod_file}') ORDER BY sku_id"
+    ).fetchall()
+    assert rows == [
+        ("A", "7750000000001"),
+        ("B", "7750000000002"),
+    ]
+
+
 def test_build_day_tables_is_idempotent(tmp_path):
     repo = tmp_path
     dt = date(2026, 11, 15)

@@ -139,12 +139,20 @@ impl TottusPdpCache {
     }
 }
 
+#[derive(Default)]
+struct PdpBudgetState {
+    requests_used: usize,
+    attempted_skus: HashSet<String>,
+}
+
 pub struct FalabellaListingAdapter {
     base_url: String,
     http: Arc<RateLimitedHttpClient>,
     enrich_pdp: bool,
     cache_path: Option<PathBuf>,
     cache: Mutex<Option<TottusPdpCache>>,
+    max_pdp_requests: usize,
+    pdp_budget: Mutex<PdpBudgetState>,
 }
 
 impl FalabellaListingAdapter {
@@ -176,7 +184,14 @@ impl FalabellaListingAdapter {
             enrich_pdp,
             cache_path,
             cache: Mutex::new(None),
+            max_pdp_requests: 250,
+            pdp_budget: Mutex::new(PdpBudgetState::default()),
         }
+    }
+
+    pub fn with_max_pdp_requests(mut self, max_pdp_requests: usize) -> Self {
+        self.max_pdp_requests = max_pdp_requests;
+        self
     }
 
     async fn apply_cache_and_collect_pdp_targets(
@@ -919,14 +934,50 @@ impl RetailerAdapter for FalabellaListingAdapter {
             .await?;
         if !to_fetch.is_empty() {
             let mut fetched: HashMap<String, TottusPdpEnrichment> = HashMap::new();
+            let mut consecutive_blocked: usize = 0;
             for (sku_id, pdp_url) in to_fetch {
+                {
+                    let mut budget = self.pdp_budget.lock().await;
+                    if budget.requests_used >= self.max_pdp_requests {
+                        tracing::info!(
+                            max_pdp_requests = self.max_pdp_requests,
+                            "Reached max_pdp_requests budget; skipping remaining PDPs"
+                        );
+                        break;
+                    }
+                    if !budget.attempted_skus.insert(sku_id.clone()) {
+                        continue;
+                    }
+                    budget.requests_used += 1;
+                }
+
                 match self.http.get_text(&pdp_url).await {
                     Ok(pdp_resp) => {
+                        consecutive_blocked = 0;
                         total_bytes += pdp_resp.bytes;
                         let enrichment = parse_tottus_pdp_html(&pdp_resp.body, &sku_id);
                         fetched.insert(sku_id, enrichment);
                     }
                     Err(err) => {
+                        if crate::http::blocking_status(&err).is_some() {
+                            consecutive_blocked += 1;
+                            if consecutive_blocked >= 2 {
+                                if !fetched.is_empty() {
+                                    let mut guard = self.cache.lock().await;
+                                    if let Some(cache) = guard.as_mut() {
+                                        for (k, enrichment) in &fetched {
+                                            cache.record_pdp_enrichment(k, enrichment);
+                                        }
+                                        cache.persist_if_dirty()?;
+                                    }
+                                }
+                                return Err(err.context(crate::runner::RetailerBlocked {
+                                    consecutive: consecutive_blocked,
+                                }));
+                            }
+                        } else {
+                            consecutive_blocked = 0;
+                        }
                         tracing::warn!(
                             sku_id = %sku_id,
                             url = %pdp_url,
@@ -2589,5 +2640,253 @@ mod tests {
         assert_eq!(in_sku.availability_status, "in_stock");
         assert_eq!(in_sku.availability_source, "tottus_pdp");
         assert_eq!(in_sku.available_qty, Some(7));
+    }
+
+    #[tokio::test]
+    async fn pdp_enrichment_respects_max_pdp_requests_budget() {
+        use std::sync::atomic::{AtomicUsize, Ordering};
+        use tokio::io::{AsyncReadExt, AsyncWriteExt};
+        use tokio::net::TcpListener;
+
+        let listing_html = r#"<html><body><script id="__NEXT_DATA__" type="application/json">{"props":{"pageProps":{"results":[
+          {"productId":"P1","skuId":"S1","displayName":"Leche 1","url":"/tottus-pe/product/P1/leche-1/S1","offeringId":"o1","prices":[{"type":"internetPrice","price":["5.00"]}]},
+          {"productId":"P2","skuId":"S2","displayName":"Leche 2","url":"/tottus-pe/product/P2/leche-2/S2","offeringId":"o2","prices":[{"type":"internetPrice","price":["6.00"]}]}
+        ]}}}</script></body></html>"#.to_string();
+
+        let pdp_ok = r#"<html><head><script type="application/ld+json">{"@type":"Product","gtin13":"7750000000007"}</script></head></html>"#.to_string();
+        let pdp_hits = Arc::new(AtomicUsize::new(0));
+        let pdp_hits_srv = Arc::clone(&pdp_hits);
+
+        let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let addr = listener.local_addr().unwrap();
+        tokio::spawn(async move {
+            loop {
+                let Ok((mut socket, _)) = listener.accept().await else {
+                    break;
+                };
+                let listing_html = listing_html.clone();
+                let pdp_ok = pdp_ok.clone();
+                let pdp_hits_srv = Arc::clone(&pdp_hits_srv);
+                tokio::spawn(async move {
+                    let mut buf = [0u8; 4096];
+                    let n = socket.read(&mut buf).await.unwrap_or(0);
+                    let req = String::from_utf8_lossy(&buf[..n]);
+                    let path = req
+                        .lines()
+                        .next()
+                        .and_then(|l| l.split_whitespace().nth(1))
+                        .unwrap_or("/");
+                    let body = if path.contains("/tottus-pe/product/") {
+                        pdp_hits_srv.fetch_add(1, Ordering::SeqCst);
+                        pdp_ok
+                    } else {
+                        listing_html
+                    };
+                    let resp = format!("HTTP/1.1 200 OK\r\nContent-Type: text/html\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{}", body.len(), body);
+                    let _ = socket.write_all(resp.as_bytes()).await;
+                });
+            }
+        });
+
+        let dir = tempfile::tempdir().unwrap();
+        let adapter = FalabellaListingAdapter::with_enrichment(
+            format!("http://{addr}"),
+            test_http(),
+            true,
+            Some(dir.path().join("cache.json")),
+        )
+        .with_max_pdp_requests(1);
+
+        let ctx = FetchContext::for_run(Uuid::new_v4(), "PE", None);
+        let batch = adapter.fetch_page("leche", 0, 20, &ctx).await.unwrap();
+        assert_eq!(pdp_hits.load(Ordering::SeqCst), 1);
+        assert_eq!(
+            batch.products[0].skus[0].ean.as_deref(),
+            Some("7750000000007")
+        );
+        assert!(batch.products[1].skus[0].ean.is_none());
+    }
+
+    #[tokio::test]
+    async fn pdp_enrichment_deduplicates_attempted_skus_within_run() {
+        use std::sync::atomic::{AtomicUsize, Ordering};
+        use tokio::io::{AsyncReadExt, AsyncWriteExt};
+        use tokio::net::TcpListener;
+
+        let listing_html = r#"<html><body><script id="__NEXT_DATA__" type="application/json">{"props":{"pageProps":{"results":[
+          {"productId":"P1","skuId":"S1","displayName":"Leche 1","url":"/tottus-pe/product/P1/leche-1/S1","offeringId":"o1","prices":[{"type":"internetPrice","price":["5.00"]}]}
+        ]}}}</script></body></html>"#.to_string();
+
+        let pdp_hits = Arc::new(AtomicUsize::new(0));
+        let pdp_hits_srv = Arc::clone(&pdp_hits);
+
+        let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let addr = listener.local_addr().unwrap();
+        tokio::spawn(async move {
+            loop {
+                let Ok((mut socket, _)) = listener.accept().await else {
+                    break;
+                };
+                let listing_html = listing_html.clone();
+                let pdp_hits_srv = Arc::clone(&pdp_hits_srv);
+                tokio::spawn(async move {
+                    let mut buf = [0u8; 4096];
+                    let n = socket.read(&mut buf).await.unwrap_or(0);
+                    let req = String::from_utf8_lossy(&buf[..n]);
+                    let path = req
+                        .lines()
+                        .next()
+                        .and_then(|l| l.split_whitespace().nth(1))
+                        .unwrap_or("/");
+                    if path.contains("/tottus-pe/product/") {
+                        pdp_hits_srv.fetch_add(1, Ordering::SeqCst);
+                        let resp = "HTTP/1.1 404 Not Found\r\nContent-Length: 0\r\nConnection: close\r\n\r\n";
+                        let _ = socket.write_all(resp.as_bytes()).await;
+                    } else {
+                        let resp = format!("HTTP/1.1 200 OK\r\nContent-Type: text/html\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{}", listing_html.len(), listing_html);
+                        let _ = socket.write_all(resp.as_bytes()).await;
+                    }
+                });
+            }
+        });
+
+        let dir = tempfile::tempdir().unwrap();
+        let adapter = FalabellaListingAdapter::with_enrichment(
+            format!("http://{addr}"),
+            test_http(),
+            true,
+            Some(dir.path().join("cache.json")),
+        );
+
+        let ctx = FetchContext::for_run(Uuid::new_v4(), "PE", None);
+        let _ = adapter.fetch_page("leche", 0, 20, &ctx).await.unwrap();
+        let _ = adapter.fetch_page("lacteos", 0, 20, &ctx).await.unwrap();
+        assert_eq!(pdp_hits.load(Ordering::SeqCst), 1);
+    }
+
+    #[tokio::test]
+    async fn pdp_enrichment_circuit_breaker_persists_and_returns_retailer_blocked_on_two_403s() {
+        use tokio::io::{AsyncReadExt, AsyncWriteExt};
+        use tokio::net::TcpListener;
+
+        let listing_html = r#"<html><body><script id="__NEXT_DATA__" type="application/json">{"props":{"pageProps":{"results":[
+          {"productId":"P1","skuId":"S1","displayName":"Leche 1","url":"/tottus-pe/product/P1/leche-1/S1","offeringId":"o1","prices":[{"type":"internetPrice","price":["5.00"]}]},
+          {"productId":"P2","skuId":"S2","displayName":"Leche 2","url":"/tottus-pe/product/P2/leche-2/S2","offeringId":"o2","prices":[{"type":"internetPrice","price":["6.00"]}]},
+          {"productId":"P3","skuId":"S3","displayName":"Leche 3","url":"/tottus-pe/product/P3/leche-3/S3","offeringId":"o3","prices":[{"type":"internetPrice","price":["7.00"]}]}
+        ]}}}</script></body></html>"#.to_string();
+
+        let pdp_ok = r#"<html><head><script type="application/ld+json">{"@type":"Product","gtin13":"7750000000007"}</script></head></html>"#.to_string();
+
+        let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let addr = listener.local_addr().unwrap();
+        tokio::spawn(async move {
+            loop {
+                let Ok((mut socket, _)) = listener.accept().await else {
+                    break;
+                };
+                let listing_html = listing_html.clone();
+                let pdp_ok = pdp_ok.clone();
+                tokio::spawn(async move {
+                    let mut buf = [0u8; 4096];
+                    let n = socket.read(&mut buf).await.unwrap_or(0);
+                    let req = String::from_utf8_lossy(&buf[..n]);
+                    let path = req
+                        .lines()
+                        .next()
+                        .and_then(|l| l.split_whitespace().nth(1))
+                        .unwrap_or("/");
+                    if path.contains("/S1") {
+                        let resp = format!("HTTP/1.1 200 OK\r\nContent-Type: text/html\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{}", pdp_ok.len(), pdp_ok);
+                        let _ = socket.write_all(resp.as_bytes()).await;
+                    } else if path.contains("/S2") || path.contains("/S3") {
+                        let resp = "HTTP/1.1 403 Forbidden\r\nContent-Length: 0\r\nConnection: close\r\n\r\n";
+                        let _ = socket.write_all(resp.as_bytes()).await;
+                    } else {
+                        let resp = format!("HTTP/1.1 200 OK\r\nContent-Type: text/html\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{}", listing_html.len(), listing_html);
+                        let _ = socket.write_all(resp.as_bytes()).await;
+                    }
+                });
+            }
+        });
+
+        let dir = tempfile::tempdir().unwrap();
+        let cache_path = dir.path().join("cache.json");
+        let adapter = FalabellaListingAdapter::with_enrichment(
+            format!("http://{addr}"),
+            test_http(),
+            true,
+            Some(cache_path.clone()),
+        );
+
+        let ctx = FetchContext::for_run(Uuid::new_v4(), "PE", None);
+        let err = adapter.fetch_page("leche", 0, 20, &ctx).await.unwrap_err();
+        assert!(crate::runner::is_retailer_blocked(&err));
+
+        let cache = TottusPdpCache::load(&cache_path).unwrap();
+        assert_eq!(
+            cache.get("S1").and_then(|e| e.ean.as_deref()),
+            Some("7750000000007")
+        );
+    }
+
+    #[tokio::test]
+    async fn pdp_enrichment_resets_consecutive_blocked_after_200_ok() {
+        use tokio::io::{AsyncReadExt, AsyncWriteExt};
+        use tokio::net::TcpListener;
+
+        let listing_html = r#"<html><body><script id="__NEXT_DATA__" type="application/json">{"props":{"pageProps":{"results":[
+          {"productId":"P1","skuId":"S1","displayName":"Leche 1","url":"/tottus-pe/product/P1/leche-1/S1","offeringId":"o1","prices":[{"type":"internetPrice","price":["5.00"]}]},
+          {"productId":"P2","skuId":"S2","displayName":"Leche 2","url":"/tottus-pe/product/P2/leche-2/S2","offeringId":"o2","prices":[{"type":"internetPrice","price":["6.00"]}]},
+          {"productId":"P3","skuId":"S3","displayName":"Leche 3","url":"/tottus-pe/product/P3/leche-3/S3","offeringId":"o3","prices":[{"type":"internetPrice","price":["7.00"]}]}
+        ]}}}</script></body></html>"#.to_string();
+
+        let pdp_ok = r#"<html><head><script type="application/ld+json">{"@type":"Product","gtin13":"7750000000007"}</script></head></html>"#.to_string();
+
+        let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let addr = listener.local_addr().unwrap();
+        tokio::spawn(async move {
+            loop {
+                let Ok((mut socket, _)) = listener.accept().await else {
+                    break;
+                };
+                let listing_html = listing_html.clone();
+                let pdp_ok = pdp_ok.clone();
+                tokio::spawn(async move {
+                    let mut buf = [0u8; 4096];
+                    let n = socket.read(&mut buf).await.unwrap_or(0);
+                    let req = String::from_utf8_lossy(&buf[..n]);
+                    let path = req
+                        .lines()
+                        .next()
+                        .and_then(|l| l.split_whitespace().nth(1))
+                        .unwrap_or("/");
+                    if path.contains("/S1") || path.contains("/S3") {
+                        let resp = "HTTP/1.1 403 Forbidden\r\nContent-Length: 0\r\nConnection: close\r\n\r\n";
+                        let _ = socket.write_all(resp.as_bytes()).await;
+                    } else if path.contains("/S2") {
+                        let resp = format!("HTTP/1.1 200 OK\r\nContent-Type: text/html\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{}", pdp_ok.len(), pdp_ok);
+                        let _ = socket.write_all(resp.as_bytes()).await;
+                    } else {
+                        let resp = format!("HTTP/1.1 200 OK\r\nContent-Type: text/html\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{}", listing_html.len(), listing_html);
+                        let _ = socket.write_all(resp.as_bytes()).await;
+                    }
+                });
+            }
+        });
+
+        let dir = tempfile::tempdir().unwrap();
+        let adapter = FalabellaListingAdapter::with_enrichment(
+            format!("http://{addr}"),
+            test_http(),
+            true,
+            Some(dir.path().join("cache.json")),
+        );
+
+        let ctx = FetchContext::for_run(Uuid::new_v4(), "PE", None);
+        let batch = adapter.fetch_page("leche", 0, 20, &ctx).await.unwrap();
+        assert_eq!(
+            batch.products[1].skus[0].ean.as_deref(),
+            Some("7750000000007")
+        );
     }
 }

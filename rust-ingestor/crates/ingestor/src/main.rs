@@ -93,6 +93,9 @@ pub struct Cli {
     #[arg(long, default_value_t = false)]
     pub enrich_tottus_pdp: bool,
 
+    #[arg(long, default_value_t = 250)]
+    pub max_pdp_requests: usize,
+
     #[arg(long, default_value = "state/tottus_ean_cache.json")]
     pub tottus_ean_cache: PathBuf,
 
@@ -120,17 +123,23 @@ pub fn build_adapter_for_cli(
         RetailerArg::Tottus => {
             let cache_path = (!cli.tottus_ean_cache.as_os_str().is_empty())
                 .then(|| cli.tottus_ean_cache.clone());
-            Box::new(FalabellaListingAdapter::new_tottus_with_enrichment(
-                http,
-                cli.enrich_tottus_pdp,
-                cache_path,
-            ))
+            Box::new(
+                FalabellaListingAdapter::new_tottus_with_enrichment(
+                    http,
+                    cli.enrich_tottus_pdp,
+                    cache_path,
+                )
+                .with_max_pdp_requests(cli.max_pdp_requests),
+            )
         }
         other => build_adapter(other, http),
     }
 }
 
 pub fn cli_to_config(cli: &Cli) -> anyhow::Result<IngestConfig> {
+    if cli.enrich_tottus_pdp && cli.max_pdp_requests == 0 {
+        bail!("--max-pdp-requests must be > 0 when --enrich-tottus-pdp is enabled");
+    }
     if cli.discover_categories.is_some() && cli.retailer == RetailerArg::Tottus {
         bail!("Tottus catalog is configured manually in config/catalog/tottus.json");
     }
@@ -380,6 +389,7 @@ mod tests {
             Cli::try_parse_from(["ingestor", "--retailer", "tottus", "--categories", "leche"])
                 .unwrap();
         assert!(!default_cli.enrich_tottus_pdp);
+        assert_eq!(default_cli.max_pdp_requests, 250);
         assert_eq!(
             default_cli.tottus_ean_cache,
             PathBuf::from("state/tottus_ean_cache.json")
@@ -392,11 +402,27 @@ mod tests {
             "--categories",
             "leche,abarrotes",
             "--enrich-tottus-pdp",
+            "--max-pdp-requests",
+            "40",
             "--tottus-ean-cache",
             "/tmp/custom_tottus_cache.json",
         ])
         .unwrap();
         assert!(enriched_cli.enrich_tottus_pdp);
+        assert_eq!(enriched_cli.max_pdp_requests, 40);
+
+        let zero_budget_cli = Cli::try_parse_from([
+            "ingestor",
+            "--retailer",
+            "tottus",
+            "--categories",
+            "leche",
+            "--enrich-tottus-pdp",
+            "--max-pdp-requests",
+            "0",
+        ])
+        .unwrap();
+        assert!(cli_to_config(&zero_budget_cli).is_err());
         assert_eq!(
             enriched_cli.tottus_ean_cache,
             PathBuf::from("/tmp/custom_tottus_cache.json")

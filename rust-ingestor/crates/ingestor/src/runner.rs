@@ -299,7 +299,10 @@ pub async fn run_ingest(
                         error = %format!("{err:#}"),
                         "Failed fetching page"
                     );
-                    if crate::http::blocking_status(&err).is_some() {
+                    if is_retailer_blocked(&err) {
+                        consecutive_blocked = BLOCK_LIMIT;
+                        cat_stop_reason = Some("blocked");
+                    } else if crate::http::blocking_status(&err).is_some() {
                         consecutive_blocked += 1;
                         cat_stop_reason = Some("blocked");
                     } else {
@@ -1792,5 +1795,68 @@ mod tests {
             stop_reasons,
             vec!["blocked", "exhausted", "blocked", "exhausted"]
         );
+    }
+
+    #[tokio::test]
+    async fn run_ingest_stops_immediately_when_adapter_returns_retailer_blocked() {
+        use std::sync::atomic::{AtomicUsize, Ordering};
+        struct BlockedAdapter {
+            calls: Arc<AtomicUsize>,
+        }
+        #[async_trait::async_trait]
+        impl RetailerAdapter for BlockedAdapter {
+            fn retailer_slug(&self) -> &'static str {
+                "tottus"
+            }
+            fn extractor_version(&self) -> &'static str {
+                "test"
+            }
+            fn build_page_url(
+                &self,
+                _category_or_query: &str,
+                _offset: usize,
+                _page_size: usize,
+            ) -> String {
+                String::new()
+            }
+            fn parse_page_payload(
+                &self,
+                _body: &str,
+                _ctx: &FetchContext,
+            ) -> anyhow::Result<Vec<crate::domain::Product>> {
+                Ok(Vec::new())
+            }
+            async fn fetch_page(
+                &self,
+                _category: &str,
+                _offset: usize,
+                _page_size: usize,
+                _ctx: &FetchContext,
+            ) -> anyhow::Result<crate::adapter::PageBatch> {
+                self.calls.fetch_add(1, Ordering::SeqCst);
+                Err(anyhow::anyhow!("PDP 403").context(RetailerBlocked { consecutive: 2 }))
+            }
+        }
+
+        let dir = tempfile::tempdir().unwrap();
+        let http = fast_http();
+        let calls = Arc::new(AtomicUsize::new(0));
+        let adapter = BlockedAdapter {
+            calls: Arc::clone(&calls),
+        };
+        let cfg = IngestConfig {
+            retailer: "tottus".to_string(),
+            categories: vec!["cat1".to_string(), "cat2".to_string()],
+            page_size: 20,
+            max_pages: 1,
+            output_dir: dir.path().to_path_buf(),
+            resume: false,
+            market_id: "PE".to_string(),
+            postal_code: None,
+        };
+
+        let err = run_ingest(&adapter, &http, &cfg).await.unwrap_err();
+        assert!(is_retailer_blocked(&err));
+        assert_eq!(calls.load(Ordering::SeqCst), 1);
     }
 }

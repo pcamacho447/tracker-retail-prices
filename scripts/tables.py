@@ -426,7 +426,7 @@ def build_day_tables(repo: Path, dt: date) -> dict[str, int]:
             CASE
                 WHEN d.sku_id IS NULL THEN e.ean
                 WHEN e.sku_id IS NULL THEN d.ean
-                WHEN CAST('{dt}' AS DATE) >= e.last_seen THEN d.ean
+                WHEN CAST('{dt}' AS DATE) >= e.last_seen THEN COALESCE(d.ean, e.ean)
                 ELSE e.ean
             END AS ean,
             CASE
