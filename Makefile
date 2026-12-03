@@ -95,8 +95,10 @@ identidad-backup:
 identidad-verify-recovery:
 	set -a; [ -f $(HOME)/.config/retail-intel-pe/env ] && . $(HOME)/.config/retail-intel-pe/env; set +a; .venv/bin/python -m scripts.matching.verify_recovery
 
+MAX_PENDING ?= 500
+
 identidad-candidatos:
-	set -a; [ -f $(HOME)/.config/retail-intel-pe/env ] && . $(HOME)/.config/retail-intel-pe/env; set +a; .venv/bin/python -m scripts.matching.probabilistico
+	set -a; [ -f $(HOME)/.config/retail-intel-pe/env ] && . $(HOME)/.config/retail-intel-pe/env; set +a; .venv/bin/python -m scripts.matching.probabilistico --retailer $(if $(RETAILER),$(RETAILER),all) --max-pending $(MAX_PENDING)
 
 RETAILER ?=
 REASON ?=

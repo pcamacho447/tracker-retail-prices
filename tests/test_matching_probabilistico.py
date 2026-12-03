@@ -73,3 +73,59 @@ def test_probabilistic_respects_a3_marketplace_and_human_rejections():
         retailer_filter=None,
     )
     assert cands_after_rej == []
+
+    # Si el par ya está pendiente en match_review_queue, tampoco debe volver a proponerse
+    cands_after_pending = generate_probabilistic_candidates(
+        skus,
+        active_bridges=active_bridges,
+        existing_trade_items=existing_tis,
+        existing_gtins={},
+        rejected_pairs=set(),
+        pending_pairs={("tottus", "t_ok", ti_gloria)},
+        idf={},
+        rules=rules,
+        model=model,
+        retailer_filter=None,
+    )
+    assert cands_after_pending == []
+
+
+def test_enqueue_probabilistic_short_circuit_and_partial_cap(tmp_path: Path, monkeypatch):
+    from scripts.matching import probabilistico as prob
+
+    # Caso 1: pending_before >= max_pending -> short-circuit sin cargar fichas
+    monkeypatch.setattr(
+        prob,
+        "_load_pending_probabilistic_pairs",
+        lambda **kw: {("tottus", f"s{i}", f"ti{i}") for i in range(500)},
+    )
+    monkeypatch.setattr(
+        prob,
+        "load_catalog_with_fichas",
+        lambda *a, **kw: (_ for _ in ()).throw(AssertionError("No debe cargar fichas cuando está en tope")),
+    )
+    res_cap = prob.enqueue_probabilistic_candidates(tmp_path, max_pending=500, dry_run=True)
+    assert res_cap["skipped_at_cap"] is True
+    assert res_cap["candidates_generated"] == 0
+    assert res_cap["pending_before"] == 500
+    assert res_cap["pending_after"] == 500
+
+    # Caso 2: pending_before = 498, max_pending = 500 -> limit efectivo = 2
+    monkeypatch.setattr(
+        prob,
+        "_load_pending_probabilistic_pairs",
+        lambda **kw: {("tottus", f"s{i}", f"ti{i}") for i in range(498)},
+    )
+    monkeypatch.setattr(prob, "load_catalog_with_fichas", lambda *a, **kw: [])
+    monkeypatch.setattr(prob, "load_pg_state", lambda **kw: ({}, {}, {}))
+    monkeypatch.setattr(prob, "_load_human_rejected_pairs", lambda **kw: set())
+    captured: dict[str, int] = {}
+
+    def _fake_gen(*args, **kwargs):
+        captured["limit"] = kwargs["limit"]
+        return []
+
+    monkeypatch.setattr(prob, "generate_probabilistic_candidates", _fake_gen)
+    res_part = prob.enqueue_probabilistic_candidates(tmp_path, limit=500, max_pending=500, dry_run=True)
+    assert res_part["skipped_at_cap"] is False
+    assert captured["limit"] == 2

@@ -43,6 +43,22 @@ def _load_human_rejected_pairs(*, database: str | None = None, env: dict[str, st
     return {(str(r["retailer"]), str(r["sku_id"]), str(r["ti_id"])) for r in rows}
 
 
+def _load_pending_probabilistic_pairs(*, database: str | None = None, env: dict[str, str] | None = None) -> set[tuple[str, str, str]]:
+    """Lee pares (retailer, sku_id, candidate_trade_item_id) ya pendientes en match_review_queue."""
+    rows = query_csv(
+        """
+        SELECT retailer, sku_id, candidate_trade_item_id::text AS ti_id
+        FROM match_review_queue
+        WHERE status = 'pending'
+          AND reason IN ('abstencion_n3', 'colision_gtin_distinto')
+          AND candidate_trade_item_id IS NOT NULL
+        """,
+        database=database,
+        env=env,
+    )
+    return {(str(r["retailer"]), str(r["sku_id"]), str(r["ti_id"])) for r in rows}
+
+
 def generate_probabilistic_candidates(
     sku_records: list[dict[str, Any]],
     *,
@@ -58,6 +74,7 @@ def generate_probabilistic_candidates(
     top_k_per_sku: int = 1,
     limit: int = 500,
     min_score: float | None = None,
+    pending_pairs: set[tuple[str, str, str]] | None = None,
 ) -> list[dict[str, Any]]:
     """Genera candidatos probabilísticos ordenados por prioridad, sin conflictos críticos (A3)
     y excluyendo marketplace y pares ya descartados por humanos.
@@ -175,6 +192,8 @@ def generate_probabilistic_candidates(
                         continue
             if (ret, sid, tid) in rejected_pairs:
                 continue
+            if pending_pairs and (ret, sid, tid) in pending_pairs:
+                continue
 
             ec = ti_ext_map[tid]
             side_b = {"retailer": "_canonical_", "sku_id": tid, "mkt": False, "gtin": None, "gtin_interno": False}
@@ -240,9 +259,10 @@ def generate_probabilistic_candidates(
 def enqueue_probabilistic_candidates(
     repo: Path,
     *,
-    retailer: str | None = "tottus",
+    retailer: str | None = None,
     departamento: str | None = None,
     limit: int = 500,
+    max_pending: int | None = 500,
     min_score: float | None = None,
     dry_run: bool = False,
     database: str | None = None,
@@ -252,6 +272,30 @@ def enqueue_probabilistic_candidates(
     repo = Path(repo).resolve()
     rules = load_rules()
     model = load_fs_model()
+    pending_pairs = _load_pending_probabilistic_pairs(database=database, env=env)
+    pending_before = len(pending_pairs)
+
+    if max_pending is not None and max_pending > 0:
+        remaining_slots = max(0, max_pending - pending_before)
+        if remaining_slots == 0:
+            return {
+                "dry_run": dry_run,
+                "model_version": model.model_version,
+                "rule_version": rules.version,
+                "retailer_filter": retailer or "all",
+                "departamento_filter": departamento or "all",
+                "candidates_generated": 0,
+                "pending_before": pending_before,
+                "pending_after": pending_before,
+                "max_pending": max_pending,
+                "skipped_at_cap": True,
+                "top5_scores": [],
+                "reasons": {},
+            }
+        effective_limit = min(limit, remaining_slots) if limit else remaining_slots
+    else:
+        effective_limit = limit
+
     idf_cfg = repo / "config" / "matching" / "idf_v0.json"
     idf_fix = repo / "tests" / "fixtures" / "matching" / "idf_v0.json"
     idf_path = idf_cfg if idf_cfg.exists() else idf_fix
@@ -267,12 +311,13 @@ def enqueue_probabilistic_candidates(
         existing_trade_items=existing_tis,
         existing_gtins=existing_gtins,
         rejected_pairs=rejected,
+        pending_pairs=pending_pairs,
         idf=idf,
         rules=rules,
         model=model,
         retailer_filter=retailer,
         departamento_filter=departamento,
-        limit=limit,
+        limit=effective_limit,
         min_score=min_score,
     )
 
@@ -336,6 +381,7 @@ COMMIT;
 """
         execute_transaction_with_csv(sql, payloads, database=database, env=env)
 
+    pending_after = pending_before + (len(cands) if not dry_run else 0)
     top_scores = [c["fs_score"] for c in cands[:5]]
     return {
         "dry_run": dry_run,
@@ -344,6 +390,10 @@ COMMIT;
         "retailer_filter": retailer or "all",
         "departamento_filter": departamento or "all",
         "candidates_generated": len(cands),
+        "pending_before": pending_before,
+        "pending_after": pending_after,
+        "max_pending": max_pending,
+        "skipped_at_cap": False,
         "top5_scores": top_scores,
         "reasons": dict(Counter(c["reason"] for c in cands)),
     }
@@ -352,9 +402,10 @@ COMMIT;
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description="Genera candidatos probabilísticos FS v1 en match_review_queue (N3 apagado).")
     parser.add_argument("--repo", default=".", help="Raíz del repositorio")
-    parser.add_argument("--retailer", default="tottus", help="Tienda origen a priorizar ('all' para todas)")
+    parser.add_argument("--retailer", default="all", help="Tienda origen a priorizar ('all' para todas)")
     parser.add_argument("--departamento", default=None, help="Filtro opcional de departamento/categoría")
     parser.add_argument("--limite", type=int, default=500, help="Tope de candidatos a encolar")
+    parser.add_argument("--max-pending", type=int, default=500, help="Tope total de pendientes probabilísticos en cola (0 = sin tope)")
     parser.add_argument("--min-score", type=float, default=None, help="Umbral mínimo FS (default: umbral del modelo)")
     parser.add_argument("--dry-run", action="store_true", help="Mostrar conteos sin escribir a Postgres")
     args = parser.parse_args(argv)
@@ -365,13 +416,16 @@ def main(argv: list[str] | None = None) -> int:
         retailer=ret,
         departamento=args.departamento,
         limit=args.limite,
+        max_pending=(args.max_pending if args.max_pending > 0 else None),
         min_score=args.min_score,
         dry_run=args.dry_run,
     )
     prefix = "[DRY-RUN] " if res["dry_run"] else ""
+    cap_msg = " [EN TOPE, OMITIDO]" if res.get("skipped_at_cap") else ""
     print(
         f"{prefix}Candidatos FS ({res['model_version']}): encolados={res['candidates_generated']} "
-        f"(retailer={res['retailer_filter']}, depto={res['departamento_filter']}, motivos={res['reasons']})"
+        f"pendientes={res['pending_before']}->{res['pending_after']} (max={res['max_pending']}{cap_msg}, "
+        f"retailer={res['retailer_filter']}, depto={res['departamento_filter']}, motivos={res['reasons']})"
     )
     if res["top5_scores"]:
         print(f"  Top-5 puntajes FS: {res['top5_scores']}")

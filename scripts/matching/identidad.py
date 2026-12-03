@@ -23,6 +23,7 @@ from scripts.matching.db import (
     check_connection,
     execute_transaction_with_csv,
     query_csv,
+    run_sql,
 )
 from scripts.matching.extractor import CompiledRules, extract_record_v1, norm_text
 from scripts.matching.fichas import build_fichas, compute_fingerprint
@@ -386,11 +387,14 @@ def plan_identity_updates(
 
         prev_br = active_bridges.get((ret, sid))
 
-        # Paso 0: huella igual + misma versión -> 0 trabajo, 0 escrituras (§ 7.5 / C2 / D3)
+        # Paso 0: huella igual + (misma versión o vínculo humano H) -> 0 trabajo, 0 escrituras (§ 7.5 / C2 / D3 / A5)
         if (
             prev_br is not None
             and prev_br.get("sku_fingerprint") == huella
-            and prev_br.get("rule_version") == bundle.version
+            and (
+                prev_br.get("rule_version") == bundle.version
+                or prev_br.get("match_method") == "H"
+            )
         ):
             plan.skus_skipped += 1
             continue
@@ -405,7 +409,14 @@ def plan_identity_updates(
             prev_ti = ti_map.get(prev_br["trade_item_id"])
             prev_crit_sig = prev_br.get("critical_sig")
             # Si conocemos la firma crítica previa (guardada en evidence) y no cambió -> solo refrescar huella sin cerrar vínculo
-            if prev_crit_sig and prev_crit_sig == crit_sig and prev_br.get("rule_version") == bundle.version:
+            if (
+                prev_crit_sig
+                and prev_crit_sig == crit_sig
+                and (
+                    prev_br.get("rule_version") == bundle.version
+                    or prev_br.get("match_method") == "H"
+                )
+            ):
                 plan.skus_processed += 1
                 plan.decisions_fingerprint_refresh += 1
                 did = _make_decision(
@@ -1106,6 +1117,40 @@ def load_catalog_with_fichas(repo: Path) -> list[dict[str, Any]]:
     return df.to_dicts()
 
 
+def dismiss_unchanged_human_queue(
+    *,
+    database: str | None = None,
+    env: dict[str, str] | None = None,
+) -> int:
+    """Descarta falsos 'cambio_sku_humano' pendientes cuya huella no cambió respecto al bridge 'H' vigente."""
+    sql = """
+BEGIN;
+SELECT pg_advisory_xact_lock(918273645);
+WITH updated AS (
+    UPDATE match_review_queue q
+    SET status = 'dismissed',
+        resolved_at = now(),
+        evidence = q.evidence || jsonb_build_object('dismissed_reason', 'unchanged_fingerprint_rule_bump')
+    FROM bridge_sku_trade_item b
+    WHERE q.status = 'pending'
+      AND q.reason = 'cambio_sku_humano'
+      AND b.valid_to IS NULL
+      AND b.match_method = 'H'
+      AND b.retailer = q.retailer
+      AND b.sku_id = q.sku_id
+      AND b.trade_item_id = q.candidate_trade_item_id
+      AND b.sku_fingerprint IS NOT NULL
+      AND b.sku_fingerprint = q.evidence->>'sku_fingerprint'
+    RETURNING q.queue_id
+)
+SELECT COUNT(*) FROM updated;
+COMMIT;
+"""
+    out = run_sql(sql, database=database, env=env, tuples_only=True)
+    lines = [ln.strip() for ln in out.splitlines() if ln.strip().isdigit()]
+    return int(lines[-1]) if lines else 0
+
+
 def run_identity_sync(
     repo: Path,
     *,
@@ -1171,6 +1216,7 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--dry-run", action="store_true", help="Planificar sin escribir en Postgres ni Parquet")
     parser.add_argument("--backup", action="store_true", help="Generar respaldo pg_dump en data/backups/")
     parser.add_argument("--if-configured", action="store_true", help="Con --backup, omitir sin error si PGDATABASE no está definido")
+    parser.add_argument("--dismiss-stale-human-queue", action="store_true", help="Descartar falsos cambio_sku_humano con huella idéntica al bridge H")
     parser.add_argument("--database", default=None, help="Nombre de base PostgreSQL (opcional, usa PGDATABASE)")
     args = parser.parse_args(argv)
 
@@ -1191,6 +1237,11 @@ def main(argv: list[str] | None = None) -> int:
         out_path = repo / "data" / "backups" / f"retail_intel_{today}.dump"
         res = backup_db(out_path, database=args.database)
         print(f"Respaldo generado: {res['dump_path']} (sha256={res['sha256'][:16]}...)")
+        return 0
+
+    if args.dismiss_stale_human_queue:
+        n_dismissed = dismiss_unchanged_human_queue(database=args.database)
+        print(f"Falsos cambio_sku_humano descartados: {n_dismissed}")
         return 0
 
     st = run_identity_sync(repo, dry_run=args.dry_run, database=args.database)

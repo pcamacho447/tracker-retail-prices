@@ -815,6 +815,38 @@ def run_identity_step(repo: Path, today: date) -> dict[str, Any]:
         if not skip_cg:
             cg_stats = sync_comparison_groups(repo, dry_run=False)
         open_history(repo)
+
+        from scripts.matching.probabilistico import enqueue_probabilistic_candidates
+
+        daily_cand_limit = 500
+        daily_cand_max_pending = 500
+        cand_fields: dict[str, Any] = {}
+        try:
+            cand_stats = enqueue_probabilistic_candidates(
+                repo,
+                retailer=None,
+                limit=daily_cand_limit,
+                max_pending=daily_cand_max_pending,
+                dry_run=False,
+            )
+            cand_fields = {
+                "candidatos_status": "ok",
+                "candidatos_encolados": int(cand_stats.get("candidates_generated", 0)),
+                "candidatos_pendientes": int(cand_stats.get("pending_after", 0)),
+                "candidatos_tope": daily_cand_max_pending,
+                "candidatos_omitido_por_tope": bool(cand_stats.get("skipped_at_cap", False)),
+                "candidatos_error": None,
+            }
+        except Exception as cand_exc:
+            cand_fields = {
+                "candidatos_status": "failed",
+                "candidatos_encolados": 0,
+                "candidatos_pendientes": 0,
+                "candidatos_tope": daily_cand_max_pending,
+                "candidatos_omitido_por_tope": False,
+                "candidatos_error": str(cand_exc),
+            }
+
         dur = round(time.monotonic() - t0, 3)
         return {
             "status": "ok",
@@ -829,6 +861,7 @@ def run_identity_step(repo: Path, today: date) -> dict[str, Any]:
             "queued_review": id_stats.get("queued_review", 0),
             "equivalentes_grupos": cg_stats.get("groups_active", 0),
             "equivalentes_asignados": cg_stats.get("trade_items_assigned", 0),
+            **cand_fields,
             "error": None,
         }
     except Exception as exc:
@@ -1054,6 +1087,15 @@ def write_report(
             if "equivalentes_grupos" in identidad:
                 md_lines.append(
                     f"- **Grupos de comparación (`equivalentes`):** grupos `{identidad.get('equivalentes_grupos', 0):,}` · productos asignados `{identidad.get('equivalentes_asignados', 0):,}`"
+                )
+            if identidad.get("candidatos_status") == "ok":
+                cap_note = " (en tope, omitido)" if identidad.get("candidatos_omitido_por_tope") else ""
+                md_lines.append(
+                    f"- **Candidatos probabilísticos (FS v1):** nuevos `{identidad.get('candidatos_encolados', 0)}` · pendientes `{identidad.get('candidatos_pendientes', 0)} / {identidad.get('candidatos_tope', 500)}`{cap_note}"
+                )
+            elif identidad.get("candidatos_status") == "failed":
+                md_lines.append(
+                    f"- **Candidatos probabilísticos (FS v1):** `failed` ({identidad.get('candidatos_error')})"
                 )
         elif id_st == "skipped":
             md_lines.append(f"- **Estado:** `skipped` ({identidad.get('reason', 'no configurado')})")

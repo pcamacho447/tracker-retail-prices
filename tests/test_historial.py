@@ -595,5 +595,34 @@ def test_gold_views_expose_multicombo_promo_columns(tmp_path: Path) -> None:
         con.close()
 
 
+def test_open_history_precio_unitario_excludes_marketplace(tmp_path):
+    import duckdb
+
+    repo = tmp_path
+    period = "2026-11_2026-12"
+    dt = date(2026, 12, 1)
+    _write_test_precios(repo, dt, [
+        {"retailer": "plazavea", "sku_id": "propio1", "selling_price": 10.0, "es_marketplace": False},
+        {"retailer": "plazavea", "sku_id": "mkt1", "selling_price": 9899.0, "es_marketplace": True},
+    ])
+    _write_test_productos(repo, period, [
+        {"retailer": "plazavea", "sku_id": "propio1", "raw_name": "Arroz Extra 1kg", "brand": "COSTEÑO"},
+        {"retailer": "plazavea", "sku_id": "mkt1", "raw_name": "Shampoo 180ml", "brand": "H&S"},
+    ])
+    from scripts.matching.fichas import build_fichas
+    build_fichas(repo)
+
+    db_path, rejected = open_history(repo)
+    assert rejected == []
+    con = duckdb.connect(str(db_path), read_only=True)
+    try:
+        total_precios = con.execute("SELECT COUNT(*) FROM precios").fetchone()[0]
+        assert total_precios == 2
+        pu_rows = con.execute("SELECT sku_id, es_marketplace FROM precio_unitario ORDER BY sku_id").fetchall()
+        assert pu_rows == [("propio1", False)]
+    finally:
+        con.close()
+
+
 
 

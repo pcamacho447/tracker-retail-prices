@@ -191,3 +191,41 @@ def test_d2_determinismo_exacto():
     assert [(b["retailer"], b["sku_id"], b["trade_item_id"], b["match_method"]) for b in p_a.new_bridges] == [
         (b["retailer"], b["sku_id"], b["trade_item_id"], b["match_method"]) for b in p_b.new_bridges
     ]
+
+
+def test_human_match_unchanged_fingerprint_survives_rule_version_bump():
+    rules = load_rules()
+    sku = _sku("tottus", "t_h1", "Leche Gloria Lata 390g", "GLORIA", gtin=None)
+    p1 = plan_identity_updates([sku], active_bridges={}, existing_trade_items={}, existing_gtins={}, rules=rules, now_iso="2026-11-25T10:00:00-05:00")
+    active_bridges, tis, gtins = {}, {}, {}
+    _apply_plan_in_memory(p1, active_bridges, tis, gtins)
+
+    # Simular vínculo humano H creado con una versión de reglas anterior
+    active_bridges[("tottus", "t_h1")]["match_method"] = "H"
+    active_bridges[("tottus", "t_h1")]["rule_version"] = "v1.0.0+oldhash00000"
+
+    p2 = plan_identity_updates([sku], active_bridges=active_bridges, existing_trade_items=tis, existing_gtins=gtins, rules=rules, now_iso="2026-12-03T10:00:00-05:00")
+    assert p2.skus_skipped == 1
+    assert p2.skus_processed == 0
+    assert p2.decisions_keep_human == 0
+    assert p2.queued_review == 0
+
+
+def test_human_match_non_critical_change_refreshes_without_queue():
+    rules = load_rules()
+    sku1 = _sku("tottus", "t_h2", "Leche Gloria Lata 390g", "GLORIA", gtin=None)
+    p1 = plan_identity_updates([sku1], active_bridges={}, existing_trade_items={}, existing_gtins={}, rules=rules, now_iso="2026-11-25T10:00:00-05:00")
+    active_bridges, tis, gtins = {}, {}, {}
+    _apply_plan_in_memory(p1, active_bridges, tis, gtins)
+
+    # Guardar critical_sig vigente en el bridge pero con rule_version vieja y match_method='H'
+    active_bridges[("tottus", "t_h2")]["match_method"] = "H"
+    active_bridges[("tottus", "t_h2")]["rule_version"] = "v1.0.0+oldhash00000"
+    active_bridges[("tottus", "t_h2")]["critical_sig"] = p1.new_decisions[0]["evidence"]["critical_sig"]
+
+    # Cambio no crítico (solo category_path cambia la huella, critical_sig queda igual)
+    sku2 = dict(sku1, category_path="/Abarrotes/Lacteos")
+    p2 = plan_identity_updates([sku2], active_bridges=active_bridges, existing_trade_items=tis, existing_gtins=gtins, rules=rules, now_iso="2026-12-03T10:00:00-05:00")
+    assert p2.decisions_fingerprint_refresh == 1
+    assert p2.decisions_keep_human == 0
+    assert p2.queued_review == 0
