@@ -38,15 +38,33 @@ fn strip_volatile_keys(value: &mut Value, volatile_keys: &[&str]) {
 /// and serializing with canonical key ordering. Falls back to `compute_payload_hash`
 /// when `raw_payload` is not valid JSON.
 pub fn compute_content_hash(raw_payload: &str, volatile_keys: &[&str]) -> String {
+    if volatile_keys.is_empty() {
+        return compute_payload_hash(raw_payload);
+    }
     let Ok(mut parsed) = serde_json::from_str::<Value>(raw_payload) else {
         return compute_payload_hash(raw_payload);
     };
-    if !volatile_keys.is_empty() {
-        strip_volatile_keys(&mut parsed, volatile_keys);
-    }
+    strip_volatile_keys(&mut parsed, volatile_keys);
     match serde_json::to_string(&parsed) {
         Ok(canonical) => compute_payload_hash(&canonical),
         Err(_) => compute_payload_hash(raw_payload),
+    }
+}
+
+/// Computes the SHA-256 content hash directly from a parsed `serde_json::Value`,
+/// avoiding a redundant JSON parse when the caller already holds the AST.
+pub fn compute_content_hash_from_value(value: &Value, volatile_keys: &[&str]) -> String {
+    if volatile_keys.is_empty() {
+        return match serde_json::to_string(value) {
+            Ok(canonical) => compute_payload_hash(&canonical),
+            Err(_) => String::new(),
+        };
+    }
+    let mut cloned = value.clone();
+    strip_volatile_keys(&mut cloned, volatile_keys);
+    match serde_json::to_string(&cloned) {
+        Ok(canonical) => compute_payload_hash(&canonical),
+        Err(_) => String::new(),
     }
 }
 
@@ -138,7 +156,7 @@ impl PayloadDeduplicator {
 
         let mut hashes: Vec<String> = self.seen.iter().cloned().collect();
         hashes.sort();
-        let payload = serde_json::to_vec_pretty(&SeenHashesFile {
+        let payload = serde_json::to_vec(&SeenHashesFile {
             seen_hashes: hashes,
         })?;
         crate::atomic_write(&self.index_path, &payload)

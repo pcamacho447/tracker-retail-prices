@@ -6,7 +6,7 @@ use serde_json::Value;
 
 use crate::adapter::{FetchContext, PageBatch, RetailerAdapter};
 use crate::adapters::{absolutize_url, encode_url_segment, value_as_string};
-use crate::dedup::{compute_content_hash, compute_payload_hash};
+use crate::dedup::{compute_content_hash_from_value, compute_payload_hash};
 use crate::domain::{normalize_opt_string, validate_gtin_mod10, AvailabilityObs, Product, SkuItem};
 use crate::http::RateLimitedHttpClient;
 
@@ -131,7 +131,11 @@ impl VtexAdapter {
 
             let raw_payload = serde_json::to_string(elem)?;
             let payload_hash = compute_payload_hash(&raw_payload);
-            let content_hash = compute_content_hash(&raw_payload, volatile_keys);
+            let content_hash = if volatile_keys.is_empty() {
+                payload_hash.clone()
+            } else {
+                compute_content_hash_from_value(elem, volatile_keys)
+            };
             let raw_name = normalize_opt_string(
                 elem.get("productName")
                     .or_else(|| elem.get("productTitle"))

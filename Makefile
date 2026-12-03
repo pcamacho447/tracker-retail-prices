@@ -172,3 +172,8 @@ verify-price-drop-ml:
 price-drop-notebook:
 	$(VENV_ML)/bin/python -m scripts.ml.price_drop.export_notebook_diagnostics --models-dir models/price_drop --docs-dir docs/ml/price_drop --seed 42
 	$(VENV_ANALISIS)/bin/python analisis/construir_notebook_price_drop.py
+
+.PHONY: bench
+bench:
+	cd rust-ingestor && cargo build --release --locked --bins
+	.venv/bin/python scripts/benchmark_ladder.py

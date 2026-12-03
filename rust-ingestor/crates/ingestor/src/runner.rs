@@ -11,7 +11,7 @@ use crate::dedup::PayloadDeduplicator;
 use crate::domain::{BronzeSkuRow, BRONZE_CONTRACT_VERSION};
 use crate::http::RateLimitedHttpClient;
 use crate::metrics::{read_peak_ram_mb, CategoryOutcome, RunMetrics};
-use crate::storage::parquet_writer::BronzeWriter;
+use crate::storage::parquet_writer::{parquet_chunk_output_path, BronzeWriter};
 
 const LIMA_UTC_OFFSET_SECS: i32 = 5 * 3600;
 
@@ -66,10 +66,21 @@ pub struct IngestConfig {
     pub postal_code: Option<String>,
 }
 
+pub const DEFAULT_CHUNK_MAX_ROWS: usize = 20_000;
+
 pub async fn run_ingest(
     adapter: &dyn RetailerAdapter,
     http: &RateLimitedHttpClient,
     config: &IngestConfig,
+) -> anyhow::Result<RunMetrics> {
+    run_ingest_with_chunk_max_rows(adapter, http, config, DEFAULT_CHUNK_MAX_ROWS).await
+}
+
+pub async fn run_ingest_with_chunk_max_rows(
+    adapter: &dyn RetailerAdapter,
+    http: &RateLimitedHttpClient,
+    config: &IngestConfig,
+    chunk_max_rows: usize,
 ) -> anyhow::Result<RunMetrics> {
     let started_at = Instant::now();
     let started_utc = Utc::now();
@@ -102,6 +113,12 @@ pub async fn run_ingest(
     );
 
     let mut writer = BronzeWriter::create(&config.output_dir, run_date, slug, extraction_run_id)?;
+    let mut chunk_seq: usize = 0;
+    let mut chunks_written: usize = 0;
+    let mut total_flushed_row_groups: usize = 0;
+    let mut max_peak_in_progress_bytes: usize = 0;
+    let mut total_parquet_write_secs: f64 = 0.0;
+    let mut total_parquet_finish_secs: f64 = 0.0;
     let mut pending_checkpoints: Vec<CheckpointState> = Vec::new();
     let mut categories_detail: Vec<CategoryOutcome> = Vec::with_capacity(config.categories.len());
     let mut products_recovered: usize = 0;
@@ -223,6 +240,38 @@ pub async fn run_ingest(
                         skus_recovered += bronze_rows.len();
                         cat_skus += bronze_rows.len();
                         page_rows.extend(bronze_rows);
+                    }
+
+                    if chunk_max_rows > 0
+                        && writer.rows_written() > 0
+                        && writer.rows_written() >= chunk_max_rows
+                    {
+                        let stats = writer.finish_with_stats()?;
+                        total_flushed_row_groups += stats.flushed_row_groups;
+                        max_peak_in_progress_bytes =
+                            max_peak_in_progress_bytes.max(stats.peak_in_progress_bytes);
+                        total_parquet_write_secs += stats.parquet_write_secs;
+                        total_parquet_finish_secs += stats.parquet_finish_secs;
+                        chunks_written += 1;
+
+                        if chunk_seq == 0 {
+                            let first_chunk_path = parquet_chunk_output_path(
+                                &config.output_dir,
+                                run_date,
+                                slug,
+                                extraction_run_id,
+                                0,
+                            );
+                            std::fs::rename(&stats.path, &first_chunk_path)?;
+                        }
+                        chunk_seq += 1;
+                        writer = BronzeWriter::create_chunk(
+                            &config.output_dir,
+                            run_date,
+                            slug,
+                            extraction_run_id,
+                            chunk_seq,
+                        )?;
                     }
 
                     if let Err(err) = writer.write_rows(&page_rows) {
@@ -371,8 +420,18 @@ pub async fn run_ingest(
     }
 
     // Finalize Parquet first so dedup hashes and checkpoints are only committed once Bronze data is durable.
-    let parquet_path = writer.finish()?;
+    let final_stats = writer.finish_with_stats()?;
+    total_flushed_row_groups += final_stats.flushed_row_groups;
+    max_peak_in_progress_bytes = max_peak_in_progress_bytes.max(final_stats.peak_in_progress_bytes);
+    total_parquet_write_secs += final_stats.parquet_write_secs;
+    total_parquet_finish_secs += final_stats.parquet_finish_secs;
+    chunks_written += 1;
+    let parquet_path = final_stats.path;
+
+    let dedup_t0 = Instant::now();
     dedup.persist()?;
+    let dedup_persist_secs = dedup_t0.elapsed().as_secs_f64();
+    let seen_hashes_count = dedup.len();
     for cp in &pending_checkpoints {
         checkpoints.save(cp)?;
     }
@@ -423,6 +482,13 @@ pub async fn run_ingest(
         parquet_path: parquet_path.display().to_string(),
         page_size: config.page_size,
         max_pages: config.max_pages,
+        flushed_row_groups: total_flushed_row_groups,
+        peak_in_progress_bytes: max_peak_in_progress_bytes,
+        parquet_write_secs: total_parquet_write_secs,
+        parquet_finish_secs: total_parquet_finish_secs,
+        dedup_persist_secs,
+        seen_hashes_count,
+        chunks_written,
     };
 
     let metrics_dir = parquet_path
@@ -1858,5 +1924,176 @@ mod tests {
         let err = run_ingest(&adapter, &http, &cfg).await.unwrap_err();
         assert!(is_retailer_blocked(&err));
         assert_eq!(calls.load(Ordering::SeqCst), 1);
+    }
+
+    #[tokio::test]
+    async fn run_ingest_rotates_parquet_chunks_and_preserves_all_rows_without_duplicates() {
+        use parquet::arrow::arrow_reader::ParquetRecordBatchReaderBuilder;
+        use std::collections::HashSet;
+
+        struct MultiPageAdapter;
+        #[async_trait::async_trait]
+        impl RetailerAdapter for MultiPageAdapter {
+            fn retailer_slug(&self) -> &'static str {
+                "plazavea"
+            }
+            fn extractor_version(&self) -> &'static str {
+                "test-v1"
+            }
+            fn build_page_url(
+                &self,
+                _category_or_query: &str,
+                _offset: usize,
+                _page_size: usize,
+            ) -> String {
+                "http://127.0.0.1/test".to_string()
+            }
+            fn parse_page_payload(
+                &self,
+                _body: &str,
+                _ctx: &FetchContext,
+            ) -> anyhow::Result<Vec<crate::domain::Product>> {
+                Ok(Vec::new())
+            }
+            async fn fetch_page(
+                &self,
+                _category: &str,
+                offset: usize,
+                page_size: usize,
+                ctx: &FetchContext,
+            ) -> anyhow::Result<crate::adapter::PageBatch> {
+                if offset >= 6 {
+                    return Ok(crate::adapter::PageBatch {
+                        products: Vec::new(),
+                        has_more: false,
+                        next_offset: offset,
+                        products_rejected: 0,
+                        raw_bytes: 0,
+                        http_status: 200,
+                        latency_ms: 1.0,
+                        total_available: Some(6),
+                    });
+                }
+                let mut products = Vec::new();
+                for i in 0..page_size.min(6 - offset) {
+                    let idx = offset + i;
+                    products.push(crate::domain::Product {
+                        retailer: "plazavea".to_string(),
+                        market_id: "PE".to_string(),
+                        store_id: None,
+                        product_id: format!("p-{idx}"),
+                        raw_name: format!("Product {idx}"),
+                        brand: None,
+                        category_path: None,
+                        raw_description: None,
+                        product_url: None,
+                        currency: "PEN".to_string(),
+                        sales_channel: "web".to_string(),
+                        postal_code: None,
+                        scraped_at: Utc::now(),
+                        extraction_run_id: ctx.extraction_run_id,
+                        extractor_version: "test-v1".to_string(),
+                        source_endpoint: "http://127.0.0.1/test".to_string(),
+                        http_status: 200,
+                        payload_hash: format!("hash-{idx}"),
+                        content_hash: format!("chash-{idx}"),
+                        raw_payload: "{}".to_string(),
+                        query_term: "cat1".to_string(),
+                        skus: vec![crate::domain::SkuItem {
+                            sku_id: format!("sku-{idx}"),
+                            raw_name: format!("Product {idx}"),
+                            image_url: None,
+                            ean: None,
+                            ean_source: None,
+                            seller_id: None,
+                            seller_name: None,
+                            seller_count: None,
+                            is_default_seller: None,
+                            list_price: Some(10.0),
+                            selling_price: Some(9.0),
+                            card_price: None,
+                            card_program: None,
+                            available_qty: Some(5),
+                            availability_status: "in_stock".to_string(),
+                            availability_source: "test".to_string(),
+                            measurement_unit: None,
+                            unit_multiplier: None,
+                        }],
+                    });
+                }
+                Ok(crate::adapter::PageBatch {
+                    products,
+                    has_more: offset + page_size < 6,
+                    next_offset: offset + page_size,
+                    products_rejected: 0,
+                    raw_bytes: 100,
+                    http_status: 200,
+                    latency_ms: 1.0,
+                    total_available: Some(6),
+                })
+            }
+        }
+
+        let dir = tempfile::tempdir().unwrap();
+        let http = fast_http();
+        let adapter = MultiPageAdapter;
+        let cfg = IngestConfig {
+            retailer: "plazavea".to_string(),
+            categories: vec!["cat1".to_string()],
+            page_size: 2,
+            max_pages: 5,
+            output_dir: dir.path().to_path_buf(),
+            resume: false,
+            market_id: "PE".to_string(),
+            postal_code: None,
+        };
+
+        let metrics = run_ingest_with_chunk_max_rows(&adapter, &http, &cfg, 2)
+            .await
+            .unwrap();
+        assert_eq!(metrics.skus_recovered, 6);
+        assert!(
+            metrics.chunks_written >= 2,
+            "expected >= 2 chunks, got {}",
+            metrics.chunks_written
+        );
+        assert_eq!(metrics.chunks_written, 3);
+        assert_eq!(metrics.seen_hashes_count, 6);
+
+        let part_dir = std::path::Path::new(&metrics.parquet_path)
+            .parent()
+            .unwrap();
+        let mut parquet_files: Vec<_> = std::fs::read_dir(part_dir)
+            .unwrap()
+            .filter_map(|e| e.ok().map(|e| e.path()))
+            .filter(|p| p.extension().and_then(|s| s.to_str()) == Some("parquet"))
+            .collect();
+        parquet_files.sort();
+        assert_eq!(parquet_files.len(), 3);
+
+        let mut seen_skus = HashSet::new();
+        let mut total_rows = 0usize;
+        for pf in &parquet_files {
+            let file = std::fs::File::open(pf).unwrap();
+            let reader = ParquetRecordBatchReaderBuilder::try_new(file)
+                .unwrap()
+                .build()
+                .unwrap();
+            for batch in reader {
+                let batch = batch.unwrap();
+                total_rows += batch.num_rows();
+                let sku_col = batch
+                    .column_by_name("sku_id")
+                    .unwrap()
+                    .as_any()
+                    .downcast_ref::<arrow::array::StringArray>()
+                    .unwrap();
+                for i in 0..sku_col.len() {
+                    assert!(seen_skus.insert(sku_col.value(i).to_string()));
+                }
+            }
+        }
+        assert_eq!(total_rows, 6);
+        assert_eq!(seen_skus.len(), 6);
     }
 }

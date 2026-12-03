@@ -50,6 +50,20 @@ pub struct RunMetrics {
     pub page_size: usize,
     #[serde(default)]
     pub max_pages: usize,
+    #[serde(default)]
+    pub flushed_row_groups: usize,
+    #[serde(default)]
+    pub peak_in_progress_bytes: usize,
+    #[serde(default)]
+    pub parquet_write_secs: f64,
+    #[serde(default)]
+    pub parquet_finish_secs: f64,
+    #[serde(default)]
+    pub dedup_persist_secs: f64,
+    #[serde(default)]
+    pub seen_hashes_count: usize,
+    #[serde(default)]
+    pub chunks_written: usize,
 }
 
 fn parse_kb_line(line: &str) -> Option<f64> {
@@ -208,6 +222,13 @@ mod tests {
             parquet_path: "data/bronze/dt=2026-11-13/retailer=plazavea/part.parquet".to_string(),
             page_size: 20,
             max_pages: 2,
+            flushed_row_groups: 0,
+            peak_in_progress_bytes: 0,
+            parquet_write_secs: 0.0,
+            parquet_finish_secs: 0.0,
+            dedup_persist_secs: 0.0,
+            seen_hashes_count: 0,
+            chunks_written: 1,
         };
 
         let out_path = metrics.write_json(dir.path()).unwrap();

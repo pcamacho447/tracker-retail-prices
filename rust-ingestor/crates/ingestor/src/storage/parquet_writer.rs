@@ -1,6 +1,7 @@
 use std::fs::{self, File};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
+use std::time::Instant;
 
 use anyhow::Context;
 use arrow::array::{
@@ -78,6 +79,20 @@ pub fn parquet_output_path(
         .join(format!("dt={}", dt.format("%Y-%m-%d")))
         .join(format!("retailer={retailer}"))
         .join(format!("part-{run_id}.parquet"))
+}
+
+#[must_use]
+pub fn parquet_chunk_output_path(
+    output_dir: &Path,
+    dt: NaiveDate,
+    retailer: &str,
+    run_id: Uuid,
+    chunk_seq: usize,
+) -> PathBuf {
+    output_dir
+        .join(format!("dt={}", dt.format("%Y-%m-%d")))
+        .join(format!("retailer={retailer}"))
+        .join(format!("part-{run_id}-c{chunk_seq:04}.parquet"))
 }
 
 fn build_record_batch(schema: Arc<Schema>, rows: &[BronzeSkuRow]) -> anyhow::Result<RecordBatch> {
@@ -183,15 +198,31 @@ fn build_record_batch(schema: Arc<Schema>, rows: &[BronzeSkuRow]) -> anyhow::Res
 }
 
 pub const BRONZE_ROW_GROUP_ROWS: usize = 2_000;
+pub const BRONZE_FLUSH_BYTES: usize = 32 * 1024 * 1024;
+
+#[derive(Debug, Clone)]
+pub struct BronzeWriterStats {
+    pub path: PathBuf,
+    pub rows_written: usize,
+    pub flushed_row_groups: usize,
+    pub peak_in_progress_bytes: usize,
+    pub parquet_write_secs: f64,
+    pub parquet_finish_secs: f64,
+}
 
 /// Streaming Parquet writer that buffers at most one row group (`BRONZE_ROW_GROUP_ROWS`)
-/// into a temporary file and atomically renames it into the Hive partition on `finish`.
+/// or `BRONZE_FLUSH_BYTES` (32 MiB) into a temporary file and atomically renames it into
+/// the Hive partition on `finish`.
 pub struct BronzeWriter {
     writer: Option<ArrowWriter<File>>,
     schema: Arc<Schema>,
     tmp_path: PathBuf,
     final_path: PathBuf,
     rows_written: usize,
+    flushed_row_groups: usize,
+    peak_in_progress_bytes: usize,
+    parquet_write_secs: f64,
+    parquet_finish_secs: f64,
     finished: bool,
 }
 
@@ -203,6 +234,21 @@ impl BronzeWriter {
         run_id: Uuid,
     ) -> anyhow::Result<Self> {
         let final_path = parquet_output_path(output_dir, dt, retailer, run_id);
+        Self::create_at_path(final_path, run_id)
+    }
+
+    pub fn create_chunk(
+        output_dir: &Path,
+        dt: NaiveDate,
+        retailer: &str,
+        run_id: Uuid,
+        chunk_seq: usize,
+    ) -> anyhow::Result<Self> {
+        let final_path = parquet_chunk_output_path(output_dir, dt, retailer, run_id, chunk_seq);
+        Self::create_at_path(final_path, run_id)
+    }
+
+    fn create_at_path(final_path: PathBuf, run_id: Uuid) -> anyhow::Result<Self> {
         let parent = final_path
             .parent()
             .context("Parquet output path must have a parent directory")?;
@@ -234,6 +280,10 @@ impl BronzeWriter {
             tmp_path,
             final_path,
             rows_written: 0,
+            flushed_row_groups: 0,
+            peak_in_progress_bytes: 0,
+            parquet_write_secs: 0.0,
+            parquet_finish_secs: 0.0,
             finished: false,
         })
     }
@@ -242,6 +292,7 @@ impl BronzeWriter {
         if rows.is_empty() {
             return Ok(());
         }
+        let t0 = Instant::now();
         let writer = self
             .writer
             .as_mut()
@@ -249,20 +300,61 @@ impl BronzeWriter {
         let batch = build_record_batch(self.schema.clone(), rows)?;
         writer.write(&batch)?;
         self.rows_written += rows.len();
+
+        let in_progress_bytes = writer.in_progress_size();
+        if in_progress_bytes > self.peak_in_progress_bytes {
+            self.peak_in_progress_bytes = in_progress_bytes;
+        }
+        if in_progress_bytes >= BRONZE_FLUSH_BYTES
+            || writer.in_progress_rows() >= BRONZE_ROW_GROUP_ROWS
+        {
+            writer.flush()?;
+            self.flushed_row_groups += 1;
+        }
+        self.parquet_write_secs += t0.elapsed().as_secs_f64();
         Ok(())
     }
 
+    #[must_use]
     pub fn rows_written(&self) -> usize {
         self.rows_written
     }
 
-    pub fn finish(mut self) -> anyhow::Result<PathBuf> {
+    #[must_use]
+    pub fn flushed_row_groups(&self) -> usize {
+        self.flushed_row_groups
+    }
+
+    #[must_use]
+    pub fn peak_in_progress_bytes(&self) -> usize {
+        self.peak_in_progress_bytes
+    }
+
+    #[must_use]
+    pub fn parquet_write_secs(&self) -> f64 {
+        self.parquet_write_secs
+    }
+
+    #[must_use]
+    pub fn parquet_finish_secs(&self) -> f64 {
+        self.parquet_finish_secs
+    }
+
+    pub fn finish(self) -> anyhow::Result<PathBuf> {
+        Ok(self.finish_with_stats()?.path)
+    }
+
+    pub fn finish_with_stats(mut self) -> anyhow::Result<BronzeWriterStats> {
         self.finished = true;
+        let t0 = Instant::now();
         let res = (|| -> anyhow::Result<()> {
             let writer = self
                 .writer
                 .take()
                 .context("BronzeWriter already finalized")?;
+            if writer.in_progress_rows() > 0 {
+                self.flushed_row_groups += 1;
+            }
             let file = writer.into_inner()?;
             file.sync_all()?;
             drop(file);
@@ -280,8 +372,16 @@ impl BronzeWriter {
             let _ = fs::remove_file(&self.tmp_path);
             return Err(err);
         }
+        self.parquet_finish_secs = t0.elapsed().as_secs_f64();
 
-        Ok(self.final_path.clone())
+        Ok(BronzeWriterStats {
+            path: self.final_path.clone(),
+            rows_written: self.rows_written,
+            flushed_row_groups: self.flushed_row_groups,
+            peak_in_progress_bytes: self.peak_in_progress_bytes,
+            parquet_write_secs: self.parquet_write_secs,
+            parquet_finish_secs: self.parquet_finish_secs,
+        })
     }
 
     pub fn abort(mut self) {
