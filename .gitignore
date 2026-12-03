@@ -23,6 +23,12 @@ models/
 # Superpowers scratch
 .superpowers/
 
+# Local-only notebooks and Markdown docs (only root README.md is published to GitHub)
+*.ipynb
+.ipynb_checkpoints/
+*.md
+!README.md
+
 # OS / Editor
 .DS_Store
 *.swp

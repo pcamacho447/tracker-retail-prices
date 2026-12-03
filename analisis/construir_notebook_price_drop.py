@@ -9,6 +9,7 @@ import time
 from pathlib import Path
 
 import nbformat
+from jupyter_client.kernelspec import KernelSpecManager
 from nbclient import NotebookClient
 
 AQUI = Path(__file__).resolve().parent
@@ -63,11 +64,16 @@ def _collect_outputs_text(nb: nbformat.NotebookNode) -> str:
 def main() -> int:
     nb = nbformat.v4.new_notebook()
     nb.cells = parsear_celdas(FUENTE.read_text(encoding="utf-8"))
-    nb.metadata["kernelspec"] = {"name": "python3", "display_name": "Python 3 (retail-analisis)", "language": "python"}
+    kernel_name = "retail-analisis" if "retail-analisis" in KernelSpecManager().find_kernel_specs() else "python3"
+    nb.metadata["kernelspec"] = {
+        "name": "retail-analisis",
+        "display_name": "Python 3 (retail-analisis)",
+        "language": "python",
+    }
     nb.metadata["language_info"] = {"name": "python"}
 
     t0 = time.time()
-    cliente = NotebookClient(nb, timeout=600, kernel_name="python3", resources={"metadata": {"path": str(REPO)}})
+    cliente = NotebookClient(nb, timeout=600, kernel_name=kernel_name, resources={"metadata": {"path": str(REPO)}})
     cliente.execute()
     nbformat.write(nb, DESTINO)
 

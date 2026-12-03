@@ -151,7 +151,7 @@ def test_root_readme_covers_architecture_commands_and_valid_links() -> None:
         "E1.6",
         "E1.7",
         "E1.8",
-        "docs/analisis/reporte-precios-retail-pe.md",
+        "analisis/reporte_precios_retail_pe.py",
         "make release",
         "make daily",
         "make verify",
@@ -168,6 +168,7 @@ def test_root_readme_covers_architecture_commands_and_valid_links() -> None:
         if target.startswith(("http://", "https://", "#")):
             continue
         rel = target.split("#", 1)[0]
+        assert not rel.endswith((".md", ".ipynb")), f"README.md no debe enlazar a .md/.ipynb no rastreado: {target}"
         assert (ROOT_DIR / rel).exists(), f"Enlace roto en README.md: {target}"
 
     mermaid_blocks = re.findall(r"```mermaid\n(.*?)```", text, flags=re.DOTALL)

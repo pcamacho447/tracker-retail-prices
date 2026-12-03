@@ -7,8 +7,6 @@
 
 Monitor diario de precios, promociones y surtido de supermercados en Perú (**Plaza Vea**, **Metro**, **Wong** y **Tottus**), diseñado con arquitectura *local-first* a costo operativo `$0/mes`, reproducibilidad 100 % determinística sin LLM y separación estricta entre **canal propio** y *marketplace*.
 
-**[Documentación Técnica](docs/README.md)** · **[Estudio Black Friday 2026](docs/analisis/reporte-precios-retail-pe.md)**
-
 ---
 
 ## Executive Summary (English)
@@ -37,9 +35,8 @@ make demo
 
 ## Estudio Empírico — Black Friday 2026 (`15–27 nov`)
 
-- **Informe completo:** [`docs/analisis/reporte-precios-retail-pe.md`](docs/analisis/reporte-precios-retail-pe.md)
-- **Notebook reproducible:** [`analisis/reporte_precios_retail_pe.ipynb`](analisis/reporte_precios_retail_pe.ipynb) (fuente en [`analisis/reporte_precios_retail_pe.py`](analisis/reporte_precios_retail_pe.py))
-- **Notebooks exploratorios:** [`01_cobertura_y_estabilidad_ingesta.ipynb`](notebooks/01_cobertura_y_estabilidad_ingesta.ipynb), [`02_dinamica_precios_y_competitividad.ipynb`](notebooks/02_dinamica_precios_y_competitividad.ipynb), [`03_analisis_etiquetado_y_matching.ipynb`](notebooks/03_analisis_etiquetado_y_matching.ipynb)
+- **Script reproducible:** [`analisis/reporte_precios_retail_pe.py`](analisis/reporte_precios_retail_pe.py) (genera localmente el notebook e informe detallado en `docs/analisis/`).
+- **Notebooks exploratorios:** generados y conservados localmente en `notebooks/` (`01_cobertura_y_estabilidad_ingesta`, `02_dinamica_precios_y_competitividad`, `03_analisis_etiquetado_y_matching`).
 
 Principales hallazgos empíricos sobre **10 capturas** (`494,559` filas de canal propio; `77.9 %` de las filas de Plaza Vea corresponden a *marketplace* y se aíslan del análisis):
 - **Posicionamiento de precios:** Empate técnico entre **Plaza Vea** y **Tottus** (`+0.11 %` en canasta común de 4 tiendas `n = 280`, `+0.20 %` en modelo CPD `n = 10,648`), mientras **Metro** (`+3.95 %` CPD) y **Wong** (`+4.50 %` CPD) operan prácticamente con un precio único Cencosud (`72.3 %` de igualdad exacta).
@@ -213,12 +210,5 @@ make verify
 - [`config/catalog/scope.json`](config/catalog/scope.json) y [`config/catalog/tottus.json`](config/catalog/tottus.json): alcance supermercado por cadena.
 - [`config/matching/`](config/matching/) y [`config/analisis/canasta_inei.json`](config/analisis/canasta_inei.json): diccionarios determinísticos, reglas de comparación y pesos oficiales INEI.
 - [`ops/systemd/`](ops/systemd/): unidades [`retail-intel-daily.service`](ops/systemd/retail-intel-daily.service) y [`retail-intel-weekly.service`](ops/systemd/retail-intel-weekly.service) (con sus `.timer`).
-- **Guías operativas y técnicas ([`docs/README.md`](docs/README.md)):**
-  - [`docs/architecture.md`](docs/architecture.md) — Arquitectura integral vigente (`v0.2.0`: `E1`–`E1.8`, Gold DuckDB, analítica, `systemd` y CI).
-  - [`docs/architecture-e1.md`](docs/architecture-e1.md) — Registro histórico de la arquitectura base E1 (`v0.1.5`).
-  - [`docs/operacion-diaria.md`](docs/operacion-diaria.md) — Operación del orquestador, reglas `D0`–`D13`, retención y `systemd`.
-  - [`docs/tablas.md`](docs/tablas.md) — Esquemas Parquet (`precios`, `productos`), ciclo bimestral y consultas DuckDB.
-  - [`docs/crawl-policy.md`](docs/crawl-policy.md) — Política de tráfico (`<= 2 req/s`), backoff y freno ante bloqueos.
-  - [`docs/catalog-discovery.md`](docs/catalog-discovery.md) — Descubrimiento VTEX, bisección de precios y `robots.txt`.
-  - [`docs/bitacora-operativa.md`](docs/bitacora-operativa.md) — Registro histórico de incidentes y estabilizaciones.
+- **Guías operativas, bitácora y notebooks:** conservados localmente en `docs/` y `notebooks/` (ignorados en GitHub; solo `README.md` se publica en el repositorio).
 - **Licencia e Integración Continua:** [`LICENSE`](LICENSE) (MIT) · [`.github/workflows/ci.yml`](.github/workflows/ci.yml).
