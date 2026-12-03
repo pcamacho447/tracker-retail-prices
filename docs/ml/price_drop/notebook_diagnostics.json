@@ -1,0 +1,7646 @@
+{
+  "best_model": "xgboost",
+  "n_holdout_rows": 49330,
+  "threshold_frontier": {
+    "heuristic_baseline": [
+      {
+        "threshold": 0.05,
+        "wait_rate": 1.0,
+        "n_wait": 49330,
+        "precision_on_wait": 0.065802,
+        "net_savings_pct": -0.007581,
+        "net_savings_soles": -19020.62,
+        "capture_ratio": -0.446319,
+        "n_trigger_hits": 3246,
+        "n_price_increases_on_wait": 5981,
+        "n_stockouts_on_wait": 76
+      },
+      {
+        "threshold": 0.1,
+        "wait_rate": 0.998824,
+        "n_wait": 49272,
+        "precision_on_wait": 0.065879,
+        "net_savings_pct": -0.007406,
+        "net_savings_soles": -18928.96,
+        "capture_ratio": -0.436044,
+        "n_trigger_hits": 3246,
+        "n_price_increases_on_wait": 5937,
+        "n_stockouts_on_wait": 76
+      },
+      {
+        "threshold": 0.15,
+        "wait_rate": 0.131097,
+        "n_wait": 6467,
+        "precision_on_wait": 0.15324,
+        "net_savings_pct": -0.003107,
+        "net_savings_soles": -4122.5,
+        "capture_ratio": -0.182923,
+        "n_trigger_hits": 991,
+        "n_price_increases_on_wait": 1711,
+        "n_stockouts_on_wait": 5
+      },
+      {
+        "threshold": 0.2,
+        "wait_rate": 0.080762,
+        "n_wait": 3984,
+        "precision_on_wait": 0.112199,
+        "net_savings_pct": -0.005256,
+        "net_savings_soles": -6483.12,
+        "capture_ratio": -0.309439,
+        "n_trigger_hits": 447,
+        "n_price_increases_on_wait": 1612,
+        "n_stockouts_on_wait": 2
+      },
+      {
+        "threshold": 0.25,
+        "wait_rate": 0.017494,
+        "n_wait": 863,
+        "precision_on_wait": 0.320973,
+        "net_savings_pct": 0.001036,
+        "net_savings_soles": 1035.44,
+        "capture_ratio": 0.060971,
+        "n_trigger_hits": 277,
+        "n_price_increases_on_wait": 38,
+        "n_stockouts_on_wait": 0
+      },
+      {
+        "threshold": 0.3,
+        "wait_rate": 0.006933,
+        "n_wait": 342,
+        "precision_on_wait": 0.368421,
+        "net_savings_pct": 0.000556,
+        "net_savings_soles": 463.47,
+        "capture_ratio": 0.032745,
+        "n_trigger_hits": 126,
+        "n_price_increases_on_wait": 7,
+        "n_stockouts_on_wait": 0
+      },
+      {
+        "threshold": 0.35,
+        "wait_rate": 0.002169,
+        "n_wait": 107,
+        "precision_on_wait": 0.373832,
+        "net_savings_pct": 0.000152,
+        "net_savings_soles": 130.64,
+        "capture_ratio": 0.008979,
+        "n_trigger_hits": 40,
+        "n_price_increases_on_wait": 3,
+        "n_stockouts_on_wait": 0
+      },
+      {
+        "threshold": 0.4,
+        "wait_rate": 0.001034,
+        "n_wait": 51,
+        "precision_on_wait": 0.392157,
+        "net_savings_pct": 8.6e-05,
+        "net_savings_soles": 60.14,
+        "capture_ratio": 0.005055,
+        "n_trigger_hits": 20,
+        "n_price_increases_on_wait": 0,
+        "n_stockouts_on_wait": 0
+      },
+      {
+        "threshold": 0.45,
+        "wait_rate": 0.000385,
+        "n_wait": 19,
+        "precision_on_wait": 0.473684,
+        "net_savings_pct": 4.3e-05,
+        "net_savings_soles": 23.7,
+        "capture_ratio": 0.002538,
+        "n_trigger_hits": 9,
+        "n_price_increases_on_wait": 0,
+        "n_stockouts_on_wait": 0
+      },
+      {
+        "threshold": 0.5,
+        "wait_rate": 0.0,
+        "n_wait": 0,
+        "precision_on_wait": 0.0,
+        "net_savings_pct": 0.0,
+        "net_savings_soles": 0.0,
+        "capture_ratio": 0.0,
+        "n_trigger_hits": 0,
+        "n_price_increases_on_wait": 0,
+        "n_stockouts_on_wait": 0
+      },
+      {
+        "threshold": 0.55,
+        "wait_rate": 0.0,
+        "n_wait": 0,
+        "precision_on_wait": 0.0,
+        "net_savings_pct": 0.0,
+        "net_savings_soles": 0.0,
+        "capture_ratio": 0.0,
+        "n_trigger_hits": 0,
+        "n_price_increases_on_wait": 0,
+        "n_stockouts_on_wait": 0
+      },
+      {
+        "threshold": 0.6,
+        "wait_rate": 0.0,
+        "n_wait": 0,
+        "precision_on_wait": 0.0,
+        "net_savings_pct": 0.0,
+        "net_savings_soles": 0.0,
+        "capture_ratio": 0.0,
+        "n_trigger_hits": 0,
+        "n_price_increases_on_wait": 0,
+        "n_stockouts_on_wait": 0
+      },
+      {
+        "threshold": 0.65,
+        "wait_rate": 0.0,
+        "n_wait": 0,
+        "precision_on_wait": 0.0,
+        "net_savings_pct": 0.0,
+        "net_savings_soles": 0.0,
+        "capture_ratio": 0.0,
+        "n_trigger_hits": 0,
+        "n_price_increases_on_wait": 0,
+        "n_stockouts_on_wait": 0
+      },
+      {
+        "threshold": 0.7,
+        "wait_rate": 0.0,
+        "n_wait": 0,
+        "precision_on_wait": 0.0,
+        "net_savings_pct": 0.0,
+        "net_savings_soles": 0.0,
+        "capture_ratio": 0.0,
+        "n_trigger_hits": 0,
+        "n_price_increases_on_wait": 0,
+        "n_stockouts_on_wait": 0
+      },
+      {
+        "threshold": 0.75,
+        "wait_rate": 0.0,
+        "n_wait": 0,
+        "precision_on_wait": 0.0,
+        "net_savings_pct": 0.0,
+        "net_savings_soles": 0.0,
+        "capture_ratio": 0.0,
+        "n_trigger_hits": 0,
+        "n_price_increases_on_wait": 0,
+        "n_stockouts_on_wait": 0
+      },
+      {
+        "threshold": 0.8,
+        "wait_rate": 0.0,
+        "n_wait": 0,
+        "precision_on_wait": 0.0,
+        "net_savings_pct": 0.0,
+        "net_savings_soles": 0.0,
+        "capture_ratio": 0.0,
+        "n_trigger_hits": 0,
+        "n_price_increases_on_wait": 0,
+        "n_stockouts_on_wait": 0
+      },
+      {
+        "threshold": 0.85,
+        "wait_rate": 0.0,
+        "n_wait": 0,
+        "precision_on_wait": 0.0,
+        "net_savings_pct": 0.0,
+        "net_savings_soles": 0.0,
+        "capture_ratio": 0.0,
+        "n_trigger_hits": 0,
+        "n_price_increases_on_wait": 0,
+        "n_stockouts_on_wait": 0
+      },
+      {
+        "threshold": 0.9,
+        "wait_rate": 0.0,
+        "n_wait": 0,
+        "precision_on_wait": 0.0,
+        "net_savings_pct": 0.0,
+        "net_savings_soles": 0.0,
+        "capture_ratio": 0.0,
+        "n_trigger_hits": 0,
+        "n_price_increases_on_wait": 0,
+        "n_stockouts_on_wait": 0
+      },
+      {
+        "threshold": 0.95,
+        "wait_rate": 0.0,
+        "n_wait": 0,
+        "precision_on_wait": 0.0,
+        "net_savings_pct": 0.0,
+        "net_savings_soles": 0.0,
+        "capture_ratio": 0.0,
+        "n_trigger_hits": 0,
+        "n_price_increases_on_wait": 0,
+        "n_stockouts_on_wait": 0
+      }
+    ],
+    "catboost": [
+      {
+        "threshold": 0.05,
+        "wait_rate": 0.889256,
+        "n_wait": 43867,
+        "precision_on_wait": 0.068389,
+        "net_savings_pct": -0.003717,
+        "net_savings_soles": -15652.95,
+        "capture_ratio": -0.218874,
+        "n_trigger_hits": 3000,
+        "n_price_increases_on_wait": 4987,
+        "n_stockouts_on_wait": 63
+      },
+      {
+        "threshold": 0.1,
+        "wait_rate": 0.808514,
+        "n_wait": 39884,
+        "precision_on_wait": 0.07078,
+        "net_savings_pct": -0.001953,
+        "net_savings_soles": -11959.99,
+        "capture_ratio": -0.115001,
+        "n_trigger_hits": 2823,
+        "n_price_increases_on_wait": 4306,
+        "n_stockouts_on_wait": 59
+      },
+      {
+        "threshold": 0.15,
+        "wait_rate": 0.73059,
+        "n_wait": 36040,
+        "precision_on_wait": 0.073973,
+        "net_savings_pct": -0.000402,
+        "net_savings_soles": -7888.89,
+        "capture_ratio": -0.023672,
+        "n_trigger_hits": 2666,
+        "n_price_increases_on_wait": 3699,
+        "n_stockouts_on_wait": 56
+      },
+      {
+        "threshold": 0.2,
+        "wait_rate": 0.653112,
+        "n_wait": 32218,
+        "precision_on_wait": 0.077627,
+        "net_savings_pct": 0.001313,
+        "net_savings_soles": -1812.91,
+        "capture_ratio": 0.077314,
+        "n_trigger_hits": 2501,
+        "n_price_increases_on_wait": 3055,
+        "n_stockouts_on_wait": 50
+      },
+      {
+        "threshold": 0.25,
+        "wait_rate": 0.573546,
+        "n_wait": 28293,
+        "precision_on_wait": 0.082282,
+        "net_savings_pct": 0.002286,
+        "net_savings_soles": 1157.56,
+        "capture_ratio": 0.134577,
+        "n_trigger_hits": 2328,
+        "n_price_increases_on_wait": 2513,
+        "n_stockouts_on_wait": 47
+      },
+      {
+        "threshold": 0.3,
+        "wait_rate": 0.48952,
+        "n_wait": 24148,
+        "precision_on_wait": 0.086467,
+        "net_savings_pct": 0.002937,
+        "net_savings_soles": 3409.27,
+        "capture_ratio": 0.172893,
+        "n_trigger_hits": 2088,
+        "n_price_increases_on_wait": 2005,
+        "n_stockouts_on_wait": 45
+      },
+      {
+        "threshold": 0.35,
+        "wait_rate": 0.423475,
+        "n_wait": 20890,
+        "precision_on_wait": 0.090378,
+        "net_savings_pct": 0.003664,
+        "net_savings_soles": 4973.92,
+        "capture_ratio": 0.21571,
+        "n_trigger_hits": 1888,
+        "n_price_increases_on_wait": 1528,
+        "n_stockouts_on_wait": 37
+      },
+      {
+        "threshold": 0.4,
+        "wait_rate": 0.353902,
+        "n_wait": 17458,
+        "precision_on_wait": 0.093596,
+        "net_savings_pct": 0.00382,
+        "net_savings_soles": 5430.45,
+        "capture_ratio": 0.224891,
+        "n_trigger_hits": 1634,
+        "n_price_increases_on_wait": 1119,
+        "n_stockouts_on_wait": 33
+      },
+      {
+        "threshold": 0.45,
+        "wait_rate": 0.2955,
+        "n_wait": 14577,
+        "precision_on_wait": 0.100158,
+        "net_savings_pct": 0.003893,
+        "net_savings_soles": 5362.88,
+        "capture_ratio": 0.22919,
+        "n_trigger_hits": 1460,
+        "n_price_increases_on_wait": 861,
+        "n_stockouts_on_wait": 29
+      },
+      {
+        "threshold": 0.5,
+        "wait_rate": 0.239469,
+        "n_wait": 11813,
+        "precision_on_wait": 0.112503,
+        "net_savings_pct": 0.003911,
+        "net_savings_soles": 5411.16,
+        "capture_ratio": 0.230258,
+        "n_trigger_hits": 1329,
+        "n_price_increases_on_wait": 624,
+        "n_stockouts_on_wait": 27
+      },
+      {
+        "threshold": 0.55,
+        "wait_rate": 0.187148,
+        "n_wait": 9232,
+        "precision_on_wait": 0.127058,
+        "net_savings_pct": 0.003728,
+        "net_savings_soles": 5483.14,
+        "capture_ratio": 0.219514,
+        "n_trigger_hits": 1173,
+        "n_price_increases_on_wait": 448,
+        "n_stockouts_on_wait": 21
+      },
+      {
+        "threshold": 0.6,
+        "wait_rate": 0.138151,
+        "n_wait": 6815,
+        "precision_on_wait": 0.15055,
+        "net_savings_pct": 0.003432,
+        "net_savings_soles": 5206.01,
+        "capture_ratio": 0.202072,
+        "n_trigger_hits": 1026,
+        "n_price_increases_on_wait": 322,
+        "n_stockouts_on_wait": 15
+      },
+      {
+        "threshold": 0.65,
+        "wait_rate": 0.100912,
+        "n_wait": 4978,
+        "precision_on_wait": 0.173564,
+        "net_savings_pct": 0.003019,
+        "net_savings_soles": 4447.23,
+        "capture_ratio": 0.177734,
+        "n_trigger_hits": 864,
+        "n_price_increases_on_wait": 202,
+        "n_stockouts_on_wait": 12
+      },
+      {
+        "threshold": 0.7,
+        "wait_rate": 0.066734,
+        "n_wait": 3292,
+        "precision_on_wait": 0.214459,
+        "net_savings_pct": 0.002571,
+        "net_savings_soles": 3251.14,
+        "capture_ratio": 0.151351,
+        "n_trigger_hits": 706,
+        "n_price_increases_on_wait": 118,
+        "n_stockouts_on_wait": 8
+      },
+      {
+        "threshold": 0.75,
+        "wait_rate": 0.044942,
+        "n_wait": 2217,
+        "precision_on_wait": 0.260713,
+        "net_savings_pct": 0.002176,
+        "net_savings_soles": 2725.11,
+        "capture_ratio": 0.128107,
+        "n_trigger_hits": 578,
+        "n_price_increases_on_wait": 63,
+        "n_stockouts_on_wait": 3
+      },
+      {
+        "threshold": 0.8,
+        "wait_rate": 0.030712,
+        "n_wait": 1515,
+        "precision_on_wait": 0.310891,
+        "net_savings_pct": 0.001815,
+        "net_savings_soles": 2155.92,
+        "capture_ratio": 0.10685,
+        "n_trigger_hits": 471,
+        "n_price_increases_on_wait": 39,
+        "n_stockouts_on_wait": 2
+      },
+      {
+        "threshold": 0.85,
+        "wait_rate": 0.019096,
+        "n_wait": 942,
+        "precision_on_wait": 0.370488,
+        "net_savings_pct": 0.001349,
+        "net_savings_soles": 1611.52,
+        "capture_ratio": 0.079451,
+        "n_trigger_hits": 349,
+        "n_price_increases_on_wait": 23,
+        "n_stockouts_on_wait": 1
+      },
+      {
+        "threshold": 0.9,
+        "wait_rate": 0.007886,
+        "n_wait": 389,
+        "precision_on_wait": 0.473008,
+        "net_savings_pct": 0.000729,
+        "net_savings_soles": 804.69,
+        "capture_ratio": 0.042915,
+        "n_trigger_hits": 184,
+        "n_price_increases_on_wait": 8,
+        "n_stockouts_on_wait": 0
+      },
+      {
+        "threshold": 0.95,
+        "wait_rate": 0.000547,
+        "n_wait": 27,
+        "precision_on_wait": 0.62963,
+        "net_savings_pct": 6.5e-05,
+        "net_savings_soles": 59.7,
+        "capture_ratio": 0.003807,
+        "n_trigger_hits": 17,
+        "n_price_increases_on_wait": 0,
+        "n_stockouts_on_wait": 0
+      }
+    ],
+    "xgboost": [
+      {
+        "threshold": 0.05,
+        "wait_rate": 0.886763,
+        "n_wait": 43744,
+        "precision_on_wait": 0.070227,
+        "net_savings_pct": -0.001409,
+        "net_savings_soles": -7777.0,
+        "capture_ratio": -0.082972,
+        "n_trigger_hits": 3072,
+        "n_price_increases_on_wait": 4616,
+        "n_stockouts_on_wait": 70
+      },
+      {
+        "threshold": 0.1,
+        "wait_rate": 0.795946,
+        "n_wait": 39264,
+        "precision_on_wait": 0.072687,
+        "net_savings_pct": 0.001929,
+        "net_savings_soles": -2031.37,
+        "capture_ratio": 0.113594,
+        "n_trigger_hits": 2854,
+        "n_price_increases_on_wait": 3599,
+        "n_stockouts_on_wait": 59
+      },
+      {
+        "threshold": 0.15,
+        "wait_rate": 0.720373,
+        "n_wait": 35536,
+        "precision_on_wait": 0.075529,
+        "net_savings_pct": 0.004269,
+        "net_savings_soles": 1754.73,
+        "capture_ratio": 0.251361,
+        "n_trigger_hits": 2684,
+        "n_price_increases_on_wait": 2797,
+        "n_stockouts_on_wait": 50
+      },
+      {
+        "threshold": 0.2,
+        "wait_rate": 0.65526,
+        "n_wait": 32324,
+        "precision_on_wait": 0.076971,
+        "net_savings_pct": 0.005743,
+        "net_savings_soles": 3963.26,
+        "capture_ratio": 0.33816,
+        "n_trigger_hits": 2488,
+        "n_price_increases_on_wait": 2129,
+        "n_stockouts_on_wait": 48
+      },
+      {
+        "threshold": 0.25,
+        "wait_rate": 0.590655,
+        "n_wait": 29137,
+        "precision_on_wait": 0.079178,
+        "net_savings_pct": 0.006098,
+        "net_savings_soles": 4563.06,
+        "capture_ratio": 0.359029,
+        "n_trigger_hits": 2307,
+        "n_price_increases_on_wait": 1651,
+        "n_stockouts_on_wait": 47
+      },
+      {
+        "threshold": 0.3,
+        "wait_rate": 0.520961,
+        "n_wait": 25699,
+        "precision_on_wait": 0.081209,
+        "net_savings_pct": 0.006018,
+        "net_savings_soles": 5236.21,
+        "capture_ratio": 0.354314,
+        "n_trigger_hits": 2087,
+        "n_price_increases_on_wait": 1225,
+        "n_stockouts_on_wait": 44
+      },
+      {
+        "threshold": 0.35,
+        "wait_rate": 0.445327,
+        "n_wait": 21968,
+        "precision_on_wait": 0.084395,
+        "net_savings_pct": 0.005586,
+        "net_savings_soles": 4935.07,
+        "capture_ratio": 0.328904,
+        "n_trigger_hits": 1854,
+        "n_price_increases_on_wait": 937,
+        "n_stockouts_on_wait": 36
+      },
+      {
+        "threshold": 0.4,
+        "wait_rate": 0.346442,
+        "n_wait": 17090,
+        "precision_on_wait": 0.093973,
+        "net_savings_pct": 0.004976,
+        "net_savings_soles": 4478.71,
+        "capture_ratio": 0.292993,
+        "n_trigger_hits": 1606,
+        "n_price_increases_on_wait": 741,
+        "n_stockouts_on_wait": 31
+      },
+      {
+        "threshold": 0.45,
+        "wait_rate": 0.261301,
+        "n_wait": 12890,
+        "precision_on_wait": 0.107603,
+        "net_savings_pct": 0.004481,
+        "net_savings_soles": 4386.19,
+        "capture_ratio": 0.263809,
+        "n_trigger_hits": 1387,
+        "n_price_increases_on_wait": 572,
+        "n_stockouts_on_wait": 26
+      },
+      {
+        "threshold": 0.5,
+        "wait_rate": 0.206163,
+        "n_wait": 10170,
+        "precision_on_wait": 0.118879,
+        "net_savings_pct": 0.004,
+        "net_savings_soles": 4078.57,
+        "capture_ratio": 0.235512,
+        "n_trigger_hits": 1209,
+        "n_price_increases_on_wait": 435,
+        "n_stockouts_on_wait": 16
+      },
+      {
+        "threshold": 0.55,
+        "wait_rate": 0.160186,
+        "n_wait": 7902,
+        "precision_on_wait": 0.132245,
+        "net_savings_pct": 0.003491,
+        "net_savings_soles": 3740.74,
+        "capture_ratio": 0.205544,
+        "n_trigger_hits": 1045,
+        "n_price_increases_on_wait": 351,
+        "n_stockouts_on_wait": 15
+      },
+      {
+        "threshold": 0.6,
+        "wait_rate": 0.119076,
+        "n_wait": 5874,
+        "precision_on_wait": 0.157644,
+        "net_savings_pct": 0.003151,
+        "net_savings_soles": 3908.99,
+        "capture_ratio": 0.18555,
+        "n_trigger_hits": 926,
+        "n_price_increases_on_wait": 264,
+        "n_stockouts_on_wait": 11
+      },
+      {
+        "threshold": 0.65,
+        "wait_rate": 0.082769,
+        "n_wait": 4083,
+        "precision_on_wait": 0.17879,
+        "net_savings_pct": 0.002515,
+        "net_savings_soles": 3553.66,
+        "capture_ratio": 0.148054,
+        "n_trigger_hits": 730,
+        "n_price_increases_on_wait": 195,
+        "n_stockouts_on_wait": 5
+      },
+      {
+        "threshold": 0.7,
+        "wait_rate": 0.056294,
+        "n_wait": 2777,
+        "precision_on_wait": 0.224703,
+        "net_savings_pct": 0.002138,
+        "net_savings_soles": 2825.66,
+        "capture_ratio": 0.12587,
+        "n_trigger_hits": 624,
+        "n_price_increases_on_wait": 147,
+        "n_stockouts_on_wait": 4
+      },
+      {
+        "threshold": 0.75,
+        "wait_rate": 0.037016,
+        "n_wait": 1826,
+        "precision_on_wait": 0.271084,
+        "net_savings_pct": 0.001695,
+        "net_savings_soles": 1702.56,
+        "capture_ratio": 0.099773,
+        "n_trigger_hits": 495,
+        "n_price_increases_on_wait": 110,
+        "n_stockouts_on_wait": 2
+      },
+      {
+        "threshold": 0.8,
+        "wait_rate": 0.024731,
+        "n_wait": 1220,
+        "precision_on_wait": 0.351639,
+        "net_savings_pct": 0.001508,
+        "net_savings_soles": 1428.11,
+        "capture_ratio": 0.088782,
+        "n_trigger_hits": 429,
+        "n_price_increases_on_wait": 61,
+        "n_stockouts_on_wait": 1
+      },
+      {
+        "threshold": 0.85,
+        "wait_rate": 0.015832,
+        "n_wait": 781,
+        "precision_on_wait": 0.404609,
+        "net_savings_pct": 0.001183,
+        "net_savings_soles": 1145.57,
+        "capture_ratio": 0.069639,
+        "n_trigger_hits": 316,
+        "n_price_increases_on_wait": 31,
+        "n_stockouts_on_wait": 1
+      },
+      {
+        "threshold": 0.9,
+        "wait_rate": 0.007399,
+        "n_wait": 365,
+        "precision_on_wait": 0.49863,
+        "net_savings_pct": 0.000672,
+        "net_savings_soles": 665.08,
+        "capture_ratio": 0.039574,
+        "n_trigger_hits": 182,
+        "n_price_increases_on_wait": 11,
+        "n_stockouts_on_wait": 0
+      },
+      {
+        "threshold": 0.95,
+        "wait_rate": 0.001277,
+        "n_wait": 63,
+        "precision_on_wait": 0.555556,
+        "net_savings_pct": 0.00014,
+        "net_savings_soles": 133.28,
+        "capture_ratio": 0.008225,
+        "n_trigger_hits": 35,
+        "n_price_increases_on_wait": 3,
+        "n_stockouts_on_wait": 0
+      }
+    ],
+    "conv1d_causal": [
+      {
+        "threshold": 0.05,
+        "wait_rate": 0.999818,
+        "n_wait": 49321,
+        "precision_on_wait": 0.065814,
+        "net_savings_pct": -0.007581,
+        "net_savings_soles": -19020.62,
+        "capture_ratio": -0.446319,
+        "n_trigger_hits": 3246,
+        "n_price_increases_on_wait": 5981,
+        "n_stockouts_on_wait": 76
+      },
+      {
+        "threshold": 0.1,
+        "wait_rate": 0.999554,
+        "n_wait": 49308,
+        "precision_on_wait": 0.065831,
+        "net_savings_pct": -0.007573,
+        "net_savings_soles": -19017.22,
+        "capture_ratio": -0.445881,
+        "n_trigger_hits": 3246,
+        "n_price_increases_on_wait": 5978,
+        "n_stockouts_on_wait": 76
+      },
+      {
+        "threshold": 0.15,
+        "wait_rate": 0.998946,
+        "n_wait": 49278,
+        "precision_on_wait": 0.065871,
+        "net_savings_pct": -0.007395,
+        "net_savings_soles": -18752.92,
+        "capture_ratio": -0.435412,
+        "n_trigger_hits": 3246,
+        "n_price_increases_on_wait": 5967,
+        "n_stockouts_on_wait": 76
+      },
+      {
+        "threshold": 0.2,
+        "wait_rate": 0.998277,
+        "n_wait": 49245,
+        "precision_on_wait": 0.065915,
+        "net_savings_pct": -0.007214,
+        "net_savings_soles": -18729.12,
+        "capture_ratio": -0.424719,
+        "n_trigger_hits": 3246,
+        "n_price_increases_on_wait": 5960,
+        "n_stockouts_on_wait": 76
+      },
+      {
+        "threshold": 0.25,
+        "wait_rate": 0.997689,
+        "n_wait": 49216,
+        "precision_on_wait": 0.065954,
+        "net_savings_pct": -0.00714,
+        "net_savings_soles": -18620.39,
+        "capture_ratio": -0.420363,
+        "n_trigger_hits": 3246,
+        "n_price_increases_on_wait": 5951,
+        "n_stockouts_on_wait": 76
+      },
+      {
+        "threshold": 0.3,
+        "wait_rate": 0.996675,
+        "n_wait": 49166,
+        "precision_on_wait": 0.066021,
+        "net_savings_pct": -0.007018,
+        "net_savings_soles": -18483.43,
+        "capture_ratio": -0.413204,
+        "n_trigger_hits": 3246,
+        "n_price_increases_on_wait": 5933,
+        "n_stockouts_on_wait": 76
+      },
+      {
+        "threshold": 0.35,
+        "wait_rate": 0.994567,
+        "n_wait": 49062,
+        "precision_on_wait": 0.066141,
+        "net_savings_pct": -0.006811,
+        "net_savings_soles": -18163.14,
+        "capture_ratio": -0.401032,
+        "n_trigger_hits": 3245,
+        "n_price_increases_on_wait": 5895,
+        "n_stockouts_on_wait": 76
+      },
+      {
+        "threshold": 0.4,
+        "wait_rate": 0.99252,
+        "n_wait": 48961,
+        "precision_on_wait": 0.066216,
+        "net_savings_pct": -0.006454,
+        "net_savings_soles": -17932.42,
+        "capture_ratio": -0.37998,
+        "n_trigger_hits": 3242,
+        "n_price_increases_on_wait": 5847,
+        "n_stockouts_on_wait": 75
+      },
+      {
+        "threshold": 0.45,
+        "wait_rate": 0.989256,
+        "n_wait": 48800,
+        "precision_on_wait": 0.066414,
+        "net_savings_pct": -0.005749,
+        "net_savings_soles": -17340.94,
+        "capture_ratio": -0.338474,
+        "n_trigger_hits": 3241,
+        "n_price_increases_on_wait": 5738,
+        "n_stockouts_on_wait": 75
+      },
+      {
+        "threshold": 0.5,
+        "wait_rate": 0.984492,
+        "n_wait": 48565,
+        "precision_on_wait": 0.066653,
+        "net_savings_pct": -0.005051,
+        "net_savings_soles": -16711.46,
+        "capture_ratio": -0.29736,
+        "n_trigger_hits": 3237,
+        "n_price_increases_on_wait": 5609,
+        "n_stockouts_on_wait": 75
+      },
+      {
+        "threshold": 0.55,
+        "wait_rate": 0.976525,
+        "n_wait": 48172,
+        "precision_on_wait": 0.06701,
+        "net_savings_pct": -0.003886,
+        "net_savings_soles": -15436.66,
+        "capture_ratio": -0.228788,
+        "n_trigger_hits": 3228,
+        "n_price_increases_on_wait": 5387,
+        "n_stockouts_on_wait": 74
+      },
+      {
+        "threshold": 0.6,
+        "wait_rate": 0.965396,
+        "n_wait": 47623,
+        "precision_on_wait": 0.067257,
+        "net_savings_pct": -0.002793,
+        "net_savings_soles": -13626.78,
+        "capture_ratio": -0.164419,
+        "n_trigger_hits": 3203,
+        "n_price_increases_on_wait": 5111,
+        "n_stockouts_on_wait": 74
+      },
+      {
+        "threshold": 0.65,
+        "wait_rate": 0.948551,
+        "n_wait": 46792,
+        "precision_on_wait": 0.067383,
+        "net_savings_pct": -0.001625,
+        "net_savings_soles": -11952.7,
+        "capture_ratio": -0.095689,
+        "n_trigger_hits": 3153,
+        "n_price_increases_on_wait": 4725,
+        "n_stockouts_on_wait": 73
+      },
+      {
+        "threshold": 0.7,
+        "wait_rate": 0.919724,
+        "n_wait": 45370,
+        "precision_on_wait": 0.066365,
+        "net_savings_pct": -0.000396,
+        "net_savings_soles": -10183.86,
+        "capture_ratio": -0.023298,
+        "n_trigger_hits": 3011,
+        "n_price_increases_on_wait": 4141,
+        "n_stockouts_on_wait": 72
+      },
+      {
+        "threshold": 0.75,
+        "wait_rate": 0.884776,
+        "n_wait": 43646,
+        "precision_on_wait": 0.066398,
+        "net_savings_pct": 0.001625,
+        "net_savings_soles": -7064.45,
+        "capture_ratio": 0.095702,
+        "n_trigger_hits": 2898,
+        "n_price_increases_on_wait": 3473,
+        "n_stockouts_on_wait": 71
+      },
+      {
+        "threshold": 0.8,
+        "wait_rate": 0.835131,
+        "n_wait": 41197,
+        "precision_on_wait": 0.066631,
+        "net_savings_pct": 0.003433,
+        "net_savings_soles": -3989.09,
+        "capture_ratio": 0.202113,
+        "n_trigger_hits": 2745,
+        "n_price_increases_on_wait": 2845,
+        "n_stockouts_on_wait": 66
+      },
+      {
+        "threshold": 0.85,
+        "wait_rate": 0.746564,
+        "n_wait": 36828,
+        "precision_on_wait": 0.068426,
+        "net_savings_pct": 0.004456,
+        "net_savings_soles": -1746.02,
+        "capture_ratio": 0.262371,
+        "n_trigger_hits": 2520,
+        "n_price_increases_on_wait": 2270,
+        "n_stockouts_on_wait": 59
+      },
+      {
+        "threshold": 0.9,
+        "wait_rate": 0.481756,
+        "n_wait": 23765,
+        "precision_on_wait": 0.078266,
+        "net_savings_pct": 0.004906,
+        "net_savings_soles": 1175.47,
+        "capture_ratio": 0.288839,
+        "n_trigger_hits": 1860,
+        "n_price_increases_on_wait": 1386,
+        "n_stockouts_on_wait": 36
+      },
+      {
+        "threshold": 0.95,
+        "wait_rate": 0.06341,
+        "n_wait": 3128,
+        "precision_on_wait": 0.163043,
+        "net_savings_pct": 0.001558,
+        "net_savings_soles": 1988.59,
+        "capture_ratio": 0.091745,
+        "n_trigger_hits": 510,
+        "n_price_increases_on_wait": 245,
+        "n_stockouts_on_wait": 3
+      }
+    ]
+  },
+  "lift_curve": {
+    "heuristic_baseline": [
+      {
+        "top_pct": 1,
+        "k_rows": 493,
+        "precision": 0.365112,
+        "recall": 0.055453,
+        "lift": 5.5487
+      },
+      {
+        "top_pct": 2,
+        "k_rows": 987,
+        "precision": 0.314083,
+        "recall": 0.095502,
+        "lift": 4.7732
+      },
+      {
+        "top_pct": 5,
+        "k_rows": 2466,
+        "precision": 0.163828,
+        "recall": 0.124461,
+        "lift": 2.4897
+      },
+      {
+        "top_pct": 10,
+        "k_rows": 4933,
+        "precision": 0.128319,
+        "recall": 0.195009,
+        "lift": 1.9501
+      },
+      {
+        "top_pct": 20,
+        "k_rows": 9866,
+        "precision": 0.111291,
+        "recall": 0.338262,
+        "lift": 1.6913
+      },
+      {
+        "top_pct": 30,
+        "k_rows": 14799,
+        "precision": 0.08683,
+        "recall": 0.395872,
+        "lift": 1.3196
+      },
+      {
+        "top_pct": 50,
+        "k_rows": 24665,
+        "precision": 0.070586,
+        "recall": 0.536352,
+        "lift": 1.0727
+      },
+      {
+        "top_pct": 100,
+        "k_rows": 49330,
+        "precision": 0.065802,
+        "recall": 1.0,
+        "lift": 1.0
+      }
+    ],
+    "catboost": [
+      {
+        "top_pct": 1,
+        "k_rows": 493,
+        "precision": 0.450304,
+        "recall": 0.068392,
+        "lift": 6.8433
+      },
+      {
+        "top_pct": 2,
+        "k_rows": 987,
+        "precision": 0.364742,
+        "recall": 0.110906,
+        "lift": 5.543
+      },
+      {
+        "top_pct": 5,
+        "k_rows": 2466,
+        "precision": 0.249797,
+        "recall": 0.189772,
+        "lift": 3.7962
+      },
+      {
+        "top_pct": 10,
+        "k_rows": 4933,
+        "precision": 0.174944,
+        "recall": 0.265866,
+        "lift": 2.6587
+      },
+      {
+        "top_pct": 20,
+        "k_rows": 9866,
+        "precision": 0.123657,
+        "recall": 0.375847,
+        "lift": 1.8792
+      },
+      {
+        "top_pct": 30,
+        "k_rows": 14799,
+        "precision": 0.099399,
+        "recall": 0.453173,
+        "lift": 1.5106
+      },
+      {
+        "top_pct": 50,
+        "k_rows": 24665,
+        "precision": 0.086154,
+        "recall": 0.654652,
+        "lift": 1.3093
+      },
+      {
+        "top_pct": 100,
+        "k_rows": 49330,
+        "precision": 0.065802,
+        "recall": 1.0,
+        "lift": 1.0
+      }
+    ],
+    "xgboost": [
+      {
+        "top_pct": 1,
+        "k_rows": 493,
+        "precision": 0.460446,
+        "recall": 0.069932,
+        "lift": 6.9975
+      },
+      {
+        "top_pct": 2,
+        "k_rows": 987,
+        "precision": 0.379939,
+        "recall": 0.115527,
+        "lift": 5.774
+      },
+      {
+        "top_pct": 5,
+        "k_rows": 2466,
+        "precision": 0.242092,
+        "recall": 0.183919,
+        "lift": 3.6791
+      },
+      {
+        "top_pct": 10,
+        "k_rows": 4933,
+        "precision": 0.171295,
+        "recall": 0.26032,
+        "lift": 2.6032
+      },
+      {
+        "top_pct": 20,
+        "k_rows": 9866,
+        "precision": 0.120515,
+        "recall": 0.366297,
+        "lift": 1.8315
+      },
+      {
+        "top_pct": 30,
+        "k_rows": 14799,
+        "precision": 0.099399,
+        "recall": 0.453173,
+        "lift": 1.5106
+      },
+      {
+        "top_pct": 50,
+        "k_rows": 24665,
+        "precision": 0.08137,
+        "recall": 0.618299,
+        "lift": 1.2366
+      },
+      {
+        "top_pct": 100,
+        "k_rows": 49330,
+        "precision": 0.065802,
+        "recall": 1.0,
+        "lift": 1.0
+      }
+    ],
+    "conv1d_causal": [
+      {
+        "top_pct": 1,
+        "k_rows": 493,
+        "precision": 0.245436,
+        "recall": 0.037277,
+        "lift": 3.7299
+      },
+      {
+        "top_pct": 2,
+        "k_rows": 987,
+        "precision": 0.219858,
+        "recall": 0.066852,
+        "lift": 3.3412
+      },
+      {
+        "top_pct": 5,
+        "k_rows": 2466,
+        "precision": 0.178427,
+        "recall": 0.135551,
+        "lift": 2.7116
+      },
+      {
+        "top_pct": 10,
+        "k_rows": 4933,
+        "precision": 0.133185,
+        "recall": 0.202403,
+        "lift": 2.024
+      },
+      {
+        "top_pct": 20,
+        "k_rows": 9866,
+        "precision": 0.109771,
+        "recall": 0.333641,
+        "lift": 1.6682
+      },
+      {
+        "top_pct": 30,
+        "k_rows": 14799,
+        "precision": 0.091222,
+        "recall": 0.415896,
+        "lift": 1.3863
+      },
+      {
+        "top_pct": 50,
+        "k_rows": 24665,
+        "precision": 0.077032,
+        "recall": 0.585336,
+        "lift": 1.1707
+      },
+      {
+        "top_pct": 100,
+        "k_rows": 49330,
+        "precision": 0.065802,
+        "recall": 1.0,
+        "lift": 1.0
+      }
+    ]
+  },
+  "calibration_bins": {
+    "heuristic_baseline": [
+      {
+        "bin_center": 0.05,
+        "mean_pred": 0.070218,
+        "obs_rate": 0.0,
+        "count": 58
+      },
+      {
+        "bin_center": 0.15,
+        "mean_pred": 0.105221,
+        "obs_rate": 0.061804,
+        "count": 45288
+      },
+      {
+        "bin_center": 0.25,
+        "mean_pred": 0.217535,
+        "obs_rate": 0.088138,
+        "count": 3642
+      },
+      {
+        "bin_center": 0.35,
+        "mean_pred": 0.337257,
+        "obs_rate": 0.364261,
+        "count": 291
+      },
+      {
+        "bin_center": 0.45,
+        "mean_pred": 0.432609,
+        "obs_rate": 0.392157,
+        "count": 51
+      }
+    ],
+    "catboost": [
+      {
+        "bin_center": 0.05,
+        "mean_pred": 0.047329,
+        "obs_rate": 0.044781,
+        "count": 9446
+      },
+      {
+        "bin_center": 0.15,
+        "mean_pred": 0.15003,
+        "obs_rate": 0.042004,
+        "count": 7666
+      },
+      {
+        "bin_center": 0.25,
+        "mean_pred": 0.250247,
+        "obs_rate": 0.051177,
+        "count": 8070
+      },
+      {
+        "bin_center": 0.35,
+        "mean_pred": 0.350582,
+        "obs_rate": 0.067862,
+        "count": 6690
+      },
+      {
+        "bin_center": 0.45,
+        "mean_pred": 0.447908,
+        "obs_rate": 0.05403,
+        "count": 5645
+      },
+      {
+        "bin_center": 0.55,
+        "mean_pred": 0.549333,
+        "obs_rate": 0.060624,
+        "count": 4998
+      },
+      {
+        "bin_center": 0.65,
+        "mean_pred": 0.648584,
+        "obs_rate": 0.090832,
+        "count": 3523
+      },
+      {
+        "bin_center": 0.75,
+        "mean_pred": 0.743493,
+        "obs_rate": 0.132245,
+        "count": 1777
+      },
+      {
+        "bin_center": 0.85,
+        "mean_pred": 0.848878,
+        "obs_rate": 0.254885,
+        "count": 1126
+      },
+      {
+        "bin_center": 0.95,
+        "mean_pred": 0.924253,
+        "obs_rate": 0.473008,
+        "count": 389
+      }
+    ],
+    "xgboost": [
+      {
+        "bin_center": 0.05,
+        "mean_pred": 0.046321,
+        "obs_rate": 0.038943,
+        "count": 10066
+      },
+      {
+        "bin_center": 0.15,
+        "mean_pred": 0.147418,
+        "obs_rate": 0.052738,
+        "count": 6940
+      },
+      {
+        "bin_center": 0.25,
+        "mean_pred": 0.250078,
+        "obs_rate": 0.060528,
+        "count": 6625
+      },
+      {
+        "bin_center": 0.35,
+        "mean_pred": 0.35339,
+        "obs_rate": 0.055872,
+        "count": 8609
+      },
+      {
+        "bin_center": 0.45,
+        "mean_pred": 0.443985,
+        "obs_rate": 0.05737,
+        "count": 6920
+      },
+      {
+        "bin_center": 0.55,
+        "mean_pred": 0.548123,
+        "obs_rate": 0.065875,
+        "count": 4296
+      },
+      {
+        "bin_center": 0.65,
+        "mean_pred": 0.644597,
+        "obs_rate": 0.097514,
+        "count": 3097
+      },
+      {
+        "bin_center": 0.75,
+        "mean_pred": 0.743851,
+        "obs_rate": 0.125241,
+        "count": 1557
+      },
+      {
+        "bin_center": 0.85,
+        "mean_pred": 0.848407,
+        "obs_rate": 0.288889,
+        "count": 855
+      },
+      {
+        "bin_center": 0.95,
+        "mean_pred": 0.930801,
+        "obs_rate": 0.49863,
+        "count": 365
+      }
+    ],
+    "conv1d_causal": [
+      {
+        "bin_center": 0.05,
+        "mean_pred": 0.048956,
+        "obs_rate": 0.0,
+        "count": 22
+      },
+      {
+        "bin_center": 0.15,
+        "mean_pred": 0.146997,
+        "obs_rate": 0.0,
+        "count": 63
+      },
+      {
+        "bin_center": 0.25,
+        "mean_pred": 0.258127,
+        "obs_rate": 0.0,
+        "count": 79
+      },
+      {
+        "bin_center": 0.35,
+        "mean_pred": 0.350993,
+        "obs_rate": 0.019512,
+        "count": 205
+      },
+      {
+        "bin_center": 0.45,
+        "mean_pred": 0.456184,
+        "obs_rate": 0.012626,
+        "count": 396
+      },
+      {
+        "bin_center": 0.55,
+        "mean_pred": 0.555355,
+        "obs_rate": 0.036093,
+        "count": 942
+      },
+      {
+        "bin_center": 0.65,
+        "mean_pred": 0.65757,
+        "obs_rate": 0.08522,
+        "count": 2253
+      },
+      {
+        "bin_center": 0.75,
+        "mean_pred": 0.756292,
+        "obs_rate": 0.063743,
+        "count": 4173
+      },
+      {
+        "bin_center": 0.85,
+        "mean_pred": 0.866879,
+        "obs_rate": 0.050769,
+        "count": 17432
+      },
+      {
+        "bin_center": 0.95,
+        "mean_pred": 0.928855,
+        "obs_rate": 0.078266,
+        "count": 23765
+      }
+    ]
+  },
+  "quantile_scatter_sample": [
+    {
+      "retailer": "metro",
+      "departamento": "desayuno",
+      "target_price": 7.9,
+      "raw_drop_pct": 0.0,
+      "p10": 0.0,
+      "p50": 0.0,
+      "p90": 0.0934,
+      "covered": true
+    },
+    {
+      "retailer": "metro",
+      "departamento": "desayuno",
+      "target_price": 3.9,
+      "raw_drop_pct": 0.0,
+      "p10": 0.0,
+      "p50": 0.0,
+      "p90": 0.1111,
+      "covered": true
+    },
+    {
+      "retailer": "metro",
+      "departamento": "limpieza",
+      "target_price": 9.9,
+      "raw_drop_pct": 0.0,
+      "p10": 0.0,
+      "p50": 0.0,
+      "p90": 0.08166,
+      "covered": true
+    },
+    {
+      "retailer": "metro",
+      "departamento": "aguas y bebidas",
+      "target_price": 5.2,
+      "raw_drop_pct": 0.0,
+      "p10": 0.0,
+      "p50": 0.0,
+      "p90": 0.01005,
+      "covered": true
+    },
+    {
+      "retailer": "metro",
+      "departamento": "l\u00e1cteos",
+      "target_price": 9.15,
+      "raw_drop_pct": 0.0,
+      "p10": 0.0,
+      "p50": 0.0,
+      "p90": 0.08727,
+      "covered": true
+    },
+    {
+      "retailer": "metro",
+      "departamento": "abarrotes",
+      "target_price": 6.9,
+      "raw_drop_pct": 0.0,
+      "p10": 0.0,
+      "p50": 0.0,
+      "p90": 0.00028,
+      "covered": true
+    },
+    {
+      "retailer": "metro",
+      "departamento": "limpieza",
+      "target_price": 26.5,
+      "raw_drop_pct": 0.0,
+      "p10": 0.0,
+      "p50": 0.0,
+      "p90": 0.13137,
+      "covered": true
+    },
+    {
+      "retailer": "metro",
+      "departamento": "comidas y rostizados",
+      "target_price": 10.48,
+      "raw_drop_pct": 0.0,
+      "p10": 0.0,
+      "p50": 0.0,
+      "p90": 0.0,
+      "covered": true
+    },
+    {
+      "retailer": "metro",
+      "departamento": "frutas y verduras",
+      "target_price": 7.6,
+      "raw_drop_pct": 0.15789,
+      "p10": 0.0,
+      "p50": 0.01607,
+      "p90": 0.38635,
+      "covered": true
+    },
+    {
+      "retailer": "metro",
+      "departamento": "desayuno",
+      "target_price": 4.9,
+      "raw_drop_pct": 0.0,
+      "p10": 0.0,
+      "p50": 0.0,
+      "p90": 0.03864,
+      "covered": true
+    },
+    {
+      "retailer": "metro",
+      "departamento": "abarrotes",
+      "target_price": 10.2,
+      "raw_drop_pct": 0.0,
+      "p10": 0.0,
+      "p50": 0.0,
+      "p90": 0.0073,
+      "covered": true
+    },
+    {
+      "retailer": "metro",
+      "departamento": "desayuno",
+      "target_price": 24.2,
+      "raw_drop_pct": 0.0,
+      "p10": 0.0,
+      "p50": 0.0,
+      "p90": 0.03693,
+      "covered": true
+    },
+    {
+      "retailer": "metro",
+      "departamento": "congelados",
+      "target_price": 11.1,
+      "raw_drop_pct": 0.0,
+      "p10": 0.0,
+      "p50": 0.0,
+      "p90": 0.06687,
+      "covered": true
+    },
+    {
+      "retailer": "metro",
+      "departamento": "higiene, salud y belleza",
+      "target_price": 23.5,
+      "raw_drop_pct": 0.04255,
+      "p10": -0.00013,
+      "p50": 0.0,
+      "p90": 0.16514,
+      "covered": true
+    },
+    {
+      "retailer": "metro",
+      "departamento": "limpieza",
+      "target_price": 21.5,
+      "raw_drop_pct": 0.0,
+      "p10": 0.0,
+      "p50": 0.0,
+      "p90": 0.07202,
+      "covered": true
+    },
+    {
+      "retailer": "metro",
+      "departamento": "frutas y verduras",
+      "target_price": 12.99,
+      "raw_drop_pct": 0.20785,
+      "p10": 0.0,
+      "p50": 0.04911,
+      "p90": 0.19381,
+      "covered": false
+    },
+    {
+      "retailer": "metro",
+      "departamento": "desayuno",
+      "target_price": 4.9,
+      "raw_drop_pct": 0.0,
+      "p10": 0.0,
+      "p50": 0.0,
+      "p90": 0.10633,
+      "covered": true
+    },
+    {
+      "retailer": "metro",
+      "departamento": "aguas y bebidas",
+      "target_price": 7.5,
+      "raw_drop_pct": 0.0,
+      "p10": 0.0,
+      "p50": 0.01644,
+      "p90": 0.15471,
+      "covered": true
+    },
+    {
+      "retailer": "metro",
+      "departamento": "abarrotes",
+      "target_price": 4.7,
+      "raw_drop_pct": 0.0,
+      "p10": 0.0,
+      "p50": 0.0,
+      "p90": 0.00724,
+      "covered": true
+    },
+    {
+      "retailer": "metro",
+      "departamento": "limpieza",
+      "target_price": 12.5,
+      "raw_drop_pct": 0.088,
+      "p10": 0.0,
+      "p50": 0.0,
+      "p90": 0.14906,
+      "covered": true
+    },
+    {
+      "retailer": "metro",
+      "departamento": "carnes, aves y pescados",
+      "target_price": 27.5,
+      "raw_drop_pct": 0.0,
+      "p10": 0.0,
+      "p50": 0.0,
+      "p90": 0.13255,
+      "covered": true
+    },
+    {
+      "retailer": "metro",
+      "departamento": "aguas y bebidas",
+      "target_price": 10.9,
+      "raw_drop_pct": 0.0,
+      "p10": 0.0,
+      "p50": 0.08514,
+      "p90": 0.13619,
+      "covered": true
+    },
+    {
+      "retailer": "metro",
+      "departamento": "l\u00e1cteos",
+      "target_price": 87.92,
+      "raw_drop_pct": 0.0,
+      "p10": 0.0,
+      "p50": 0.0,
+      "p90": 0.13366,
+      "covered": true
+    },
+    {
+      "retailer": "metro",
+      "departamento": "carnes, aves y pescados",
+      "target_price": 40.2,
+      "raw_drop_pct": 0.0,
+      "p10": 0.0,
+      "p50": 0.0,
+      "p90": 0.09029,
+      "covered": true
+    },
+    {
+      "retailer": "metro",
+      "departamento": "panader\u00eda y pasteler\u00eda",
+      "target_price": 9.9,
+      "raw_drop_pct": 0.0,
+      "p10": 0.0,
+      "p50": 0.0,
+      "p90": 0.06213,
+      "covered": true
+    },
+    {
+      "retailer": "metro",
+      "departamento": "embutidos y fiambres",
+      "target_price": 16.0,
+      "raw_drop_pct": 0.0,
+      "p10": 0.0,
+      "p50": 0.0,
+      "p90": 0.14913,
+      "covered": true
+    },
+    {
+      "retailer": "metro",
+      "departamento": "desayuno",
+      "target_price": 32.9,
+      "raw_drop_pct": 0.00608,
+      "p10": 0.0,
+      "p50": 0.0,
+      "p90": 0.20127,
+      "covered": true
+    },
+    {
+      "retailer": "metro",
+      "departamento": "higiene, salud y belleza",
+      "target_price": 14.5,
+      "raw_drop_pct": 0.17931,
+      "p10": 0.0,
+      "p50": 0.0,
+      "p90": 0.105,
+      "covered": false
+    },
+    {
+      "retailer": "metro",
+      "departamento": "congelados",
+      "target_price": 13.5,
+      "raw_drop_pct": 0.0,
+      "p10": 0.0,
+      "p50": 0.0,
+      "p90": 0.08361,
+      "covered": true
+    },
+    {
+      "retailer": "metro",
+      "departamento": "aguas y bebidas",
+      "target_price": 9.9,
+      "raw_drop_pct": 0.0,
+      "p10": -0.00207,
+      "p50": 0.0,
+      "p90": 0.0,
+      "covered": true
+    },
+    {
+      "retailer": "metro",
+      "departamento": "abarrotes",
+      "target_price": 4.9,
+      "raw_drop_pct": 0.0,
+      "p10": 0.0,
+      "p50": 0.0,
+      "p90": 0.00022,
+      "covered": true
+    },
+    {
+      "retailer": "metro",
+      "departamento": "desayuno",
+      "target_price": 34.9,
+      "raw_drop_pct": 0.0,
+      "p10": 0.0,
+      "p50": 0.0143,
+      "p90": 0.15405,
+      "covered": true
+    },
+    {
+      "retailer": "metro",
+      "departamento": "higiene, salud y belleza",
+      "target_price": 36.9,
+      "raw_drop_pct": 0.0,
+      "p10": 0.0,
+      "p50": 0.0,
+      "p90": 0.16289,
+      "covered": true
+    },
+    {
+      "retailer": "metro",
+      "departamento": "l\u00e1cteos",
+      "target_price": 15.9,
+      "raw_drop_pct": 0.0,
+      "p10": 0.0,
+      "p50": 0.09729,
+      "p90": 0.23042,
+      "covered": true
+    },
+    {
+      "retailer": "metro",
+      "departamento": "cervezas, vinos y licores",
+      "target_price": 9.9,
+      "raw_drop_pct": 0.0,
+      "p10": 0.0,
+      "p50": 0.0,
+      "p90": 0.09949,
+      "covered": true
+    },
+    {
+      "retailer": "metro",
+      "departamento": "abarrotes",
+      "target_price": 6.1,
+      "raw_drop_pct": 0.0,
+      "p10": 0.0,
+      "p50": 0.0,
+      "p90": 0.00028,
+      "covered": true
+    },
+    {
+      "retailer": "metro",
+      "departamento": "limpieza",
+      "target_price": 63.9,
+      "raw_drop_pct": 0.0,
+      "p10": 0.0,
+      "p50": 0.0,
+      "p90": 0.08067,
+      "covered": true
+    },
+    {
+      "retailer": "metro",
+      "departamento": "carnes, aves y pescados",
+      "target_price": 11.9,
+      "raw_drop_pct": 0.0,
+      "p10": 0.0,
+      "p50": 0.0,
+      "p90": 0.11845,
+      "covered": true
+    },
+    {
+      "retailer": "metro",
+      "departamento": "desayuno",
+      "target_price": 9.9,
+      "raw_drop_pct": 0.0,
+      "p10": 0.0,
+      "p50": 0.0,
+      "p90": 0.04822,
+      "covered": true
+    },
+    {
+      "retailer": "metro",
+      "departamento": "cervezas, vinos y licores",
+      "target_price": 6.5,
+      "raw_drop_pct": 0.0,
+      "p10": 0.0,
+      "p50": 0.0,
+      "p90": 0.0,
+      "covered": true
+    },
+    {
+      "retailer": "metro",
+      "departamento": "limpieza",
+      "target_price": 9.9,
+      "raw_drop_pct": 0.0,
+      "p10": 0.0,
+      "p50": 0.0,
+      "p90": 0.08166,
+      "covered": true
+    },
+    {
+      "retailer": "metro",
+      "departamento": "desayuno",
+      "target_price": 39.9,
+      "raw_drop_pct": 0.0,
+      "p10": 0.0,
+      "p50": 0.0,
+      "p90": 0.09129,
+      "covered": true
+    },
+    {
+      "retailer": "metro",
+      "departamento": "cervezas, vinos y licores",
+      "target_price": 79.9,
+      "raw_drop_pct": 0.0,
+      "p10": 0.0,
+      "p50": 0.0,
+      "p90": 0.0,
+      "covered": true
+    },
+    {
+      "retailer": "metro",
+      "departamento": "limpieza",
+      "target_price": 19.2,
+      "raw_drop_pct": 0.0,
+      "p10": 0.0,
+      "p50": 0.0,
+      "p90": 0.07483,
+      "covered": true
+    },
+    {
+      "retailer": "metro",
+      "departamento": "frutas y verduras",
+      "target_price": 11.99,
+      "raw_drop_pct": 0.0,
+      "p10": 0.0,
+      "p50": 0.0,
+      "p90": 0.05531,
+      "covered": true
+    },
+    {
+      "retailer": "metro",
+      "departamento": "abarrotes",
+      "target_price": 3.2,
+      "raw_drop_pct": 0.0,
+      "p10": 0.0,
+      "p50": 0.0,
+      "p90": 0.03705,
+      "covered": true
+    },
+    {
+      "retailer": "metro",
+      "departamento": "congelados",
+      "target_price": 16.5,
+      "raw_drop_pct": 0.0,
+      "p10": 0.0,
+      "p50": 0.0,
+      "p90": 0.00643,
+      "covered": true
+    },
+    {
+      "retailer": "metro",
+      "departamento": "cervezas, vinos y licores",
+      "target_price": 39.9,
+      "raw_drop_pct": 0.07519,
+      "p10": 0.0,
+      "p50": 0.0,
+      "p90": 0.09147,
+      "covered": true
+    },
+    {
+      "retailer": "metro",
+      "departamento": "congelados",
+      "target_price": 23.5,
+      "raw_drop_pct": 0.0,
+      "p10": 0.0,
+      "p50": 0.0,
+      "p90": 0.00643,
+      "covered": true
+    },
+    {
+      "retailer": "metro",
+      "departamento": "higiene, salud y belleza",
+      "target_price": 14.9,
+      "raw_drop_pct": 0.0,
+      "p10": 0.0,
+      "p50": 0.0,
+      "p90": 0.14843,
+      "covered": true
+    },
+    {
+      "retailer": "metro",
+      "departamento": "carnes, aves y pescados",
+      "target_price": 41.9,
+      "raw_drop_pct": 0.08831,
+      "p10": 0.0,
+      "p50": 0.0,
+      "p90": 0.05251,
+      "covered": false
+    },
+    {
+      "retailer": "metro",
+      "departamento": "l\u00e1cteos",
+      "target_price": 11.92,
+      "raw_drop_pct": 0.0,
+      "p10": 0.0,
+      "p50": 0.0,
+      "p90": 0.09068,
+      "covered": true
+    },
+    {
+      "retailer": "metro",
+      "departamento": "limpieza",
+      "target_price": 26.5,
+      "raw_drop_pct": 0.0,
+      "p10": 0.0,
+      "p50": 0.0,
+      "p90": 0.07202,
+      "covered": true
+    },
+    {
+      "retailer": "metro",
+      "departamento": "abarrotes",
+      "target_price": 12.2,
+      "raw_drop_pct": 0.0,
+      "p10": 0.0,
+      "p50": 0.0,
+      "p90": 0.00028,
+      "covered": true
+    },
+    {
+      "retailer": "metro",
+      "departamento": "abarrotes",
+      "target_price": 11.9,
+      "raw_drop_pct": 0.0,
+      "p10": 0.0,
+      "p50": 0.0,
+      "p90": 0.02288,
+      "covered": true
+    },
+    {
+      "retailer": "metro",
+      "departamento": "mascotas",
+      "target_price": 6.99,
+      "raw_drop_pct": 0.0,
+      "p10": 0.0,
+      "p50": 0.0,
+      "p90": 0.0,
+      "covered": true
+    },
+    {
+      "retailer": "metro",
+      "departamento": "abarrotes",
+      "target_price": 14.9,
+      "raw_drop_pct": 0.0,
+      "p10": 0.0,
+      "p50": 0.0,
+      "p90": 0.00028,
+      "covered": true
+    },
+    {
+      "retailer": "metro",
+      "departamento": "higiene, salud y belleza",
+      "target_price": 8.3,
+      "raw_drop_pct": 0.01205,
+      "p10": 0.0,
+      "p50": 0.0,
+      "p90": 0.13655,
+      "covered": true
+    },
+    {
+      "retailer": "metro",
+      "departamento": "mascotas",
+      "target_price": 11.5,
+      "raw_drop_pct": 0.0,
+      "p10": 0.0,
+      "p50": 0.0,
+      "p90": 0.0,
+      "covered": true
+    },
+    {
+      "retailer": "metro",
+      "departamento": "cervezas, vinos y licores",
+      "target_price": 11.9,
+      "raw_drop_pct": 0.0,
+      "p10": 0.0,
+      "p50": 0.0,
+      "p90": 0.0,
+      "covered": true
+    },
+    {
+      "retailer": "metro",
+      "departamento": "higiene, salud y belleza",
+      "target_price": 23.8,
+      "raw_drop_pct": 0.0,
+      "p10": 0.0,
+      "p50": 0.0,
+      "p90": 0.14682,
+      "covered": true
+    },
+    {
+      "retailer": "metro",
+      "departamento": "embutidos y fiambres",
+      "target_price": 4.9,
+      "raw_drop_pct": 0.0,
+      "p10": 0.0,
+      "p50": 0.0,
+      "p90": 0.12729,
+      "covered": true
+    },
+    {
+      "retailer": "metro",
+      "departamento": "abarrotes",
+      "target_price": 3.2,
+      "raw_drop_pct": 0.0,
+      "p10": 0.0,
+      "p50": 0.0,
+      "p90": 0.00018,
+      "covered": true
+    },
+    {
+      "retailer": "metro",
+      "departamento": "abarrotes",
+      "target_price": 4.9,
+      "raw_drop_pct": 0.0,
+      "p10": 0.0,
+      "p50": 0.0,
+      "p90": 0.00022,
+      "covered": true
+    },
+    {
+      "retailer": "metro",
+      "departamento": "panader\u00eda y pasteler\u00eda",
+      "target_price": 7.9,
+      "raw_drop_pct": 0.0,
+      "p10": 0.0,
+      "p50": 0.0,
+      "p90": 0.03289,
+      "covered": true
+    },
+    {
+      "retailer": "metro",
+      "departamento": "higiene, salud y belleza",
+      "target_price": 24.5,
+      "raw_drop_pct": 0.0,
+      "p10": 0.0,
+      "p50": 0.0,
+      "p90": 0.17002,
+      "covered": true
+    },
+    {
+      "retailer": "metro",
+      "departamento": "desayuno",
+      "target_price": 6.9,
+      "raw_drop_pct": 0.0,
+      "p10": 0.0,
+      "p50": 0.0,
+      "p90": 0.0934,
+      "covered": true
+    },
+    {
+      "retailer": "metro",
+      "departamento": "abarrotes",
+      "target_price": 6.5,
+      "raw_drop_pct": 0.0,
+      "p10": 0.0,
+      "p50": 0.0,
+      "p90": 0.00028,
+      "covered": true
+    },
+    {
+      "retailer": "metro",
+      "departamento": "cervezas, vinos y licores",
+      "target_price": 26.9,
+      "raw_drop_pct": 0.0,
+      "p10": 0.0,
+      "p50": 0.0,
+      "p90": 0.0,
+      "covered": true
+    },
+    {
+      "retailer": "metro",
+      "departamento": "higiene, salud y belleza",
+      "target_price": 27.7,
+      "raw_drop_pct": 0.0,
+      "p10": 0.0,
+      "p50": 0.0,
+      "p90": 0.17589,
+      "covered": true
+    },
+    {
+      "retailer": "metro",
+      "departamento": "higiene, salud y belleza",
+      "target_price": 44.9,
+      "raw_drop_pct": 0.0,
+      "p10": 0.0,
+      "p50": 0.0,
+      "p90": 0.17195,
+      "covered": true
+    },
+    {
+      "retailer": "metro",
+      "departamento": "embutidos y fiambres",
+      "target_price": 5.17,
+      "raw_drop_pct": 0.0,
+      "p10": 0.0,
+      "p50": 0.0,
+      "p90": 0.12603,
+      "covered": true
+    },
+    {
+      "retailer": "metro",
+      "departamento": "cervezas, vinos y licores",
+      "target_price": 44.9,
+      "raw_drop_pct": 0.0,
+      "p10": 0.0,
+      "p50": 0.0,
+      "p90": 0.0,
+      "covered": true
+    },
+    {
+      "retailer": "metro",
+      "departamento": "aguas y bebidas",
+      "target_price": 6.5,
+      "raw_drop_pct": 0.0,
+      "p10": 0.0,
+      "p50": 0.0,
+      "p90": 0.0,
+      "covered": true
+    },
+    {
+      "retailer": "metro",
+      "departamento": "higiene, salud y belleza",
+      "target_price": 34.9,
+      "raw_drop_pct": 0.0,
+      "p10": 0.0,
+      "p50": 0.0,
+      "p90": 0.1917,
+      "covered": true
+    },
+    {
+      "retailer": "metro",
+      "departamento": "congelados",
+      "target_price": 99.9,
+      "raw_drop_pct": 0.0,
+      "p10": 0.0,
+      "p50": 0.0,
+      "p90": 0.00643,
+      "covered": true
+    },
+    {
+      "retailer": "metro",
+      "departamento": "abarrotes",
+      "target_price": 19.9,
+      "raw_drop_pct": 0.0,
+      "p10": 0.0,
+      "p50": 0.0,
+      "p90": 0.0073,
+      "covered": true
+    },
+    {
+      "retailer": "metro",
+      "departamento": "aguas y bebidas",
+      "target_price": 1.3,
+      "raw_drop_pct": 0.0,
+      "p10": 0.0,
+      "p50": 0.0,
+      "p90": 0.08862,
+      "covered": true
+    },
+    {
+      "retailer": "metro",
+      "departamento": "higiene, salud y belleza",
+      "target_price": 35.9,
+      "raw_drop_pct": 0.0,
+      "p10": 0.0,
+      "p50": 0.0,
+      "p90": 0.2901,
+      "covered": true
+    },
+    {
+      "retailer": "metro",
+      "departamento": "panader\u00eda y pasteler\u00eda",
+      "target_price": 22.99,
+      "raw_drop_pct": 0.0,
+      "p10": 0.0,
+      "p50": 0.0,
+      "p90": 0.11882,
+      "covered": true
+    },
+    {
+      "retailer": "metro",
+      "departamento": "aguas y bebidas",
+      "target_price": 2.5,
+      "raw_drop_pct": 0.0,
+      "p10": 0.0,
+      "p50": 0.0,
+      "p90": 0.0238,
+      "covered": true
+    },
+    {
+      "retailer": "metro",
+      "departamento": "mascotas",
+      "target_price": 8.5,
+      "raw_drop_pct": 0.0,
+      "p10": 0.0,
+      "p50": 0.0,
+      "p90": 0.0,
+      "covered": true
+    },
+    {
+      "retailer": "metro",
+      "departamento": "desayuno",
+      "target_price": 21.9,
+      "raw_drop_pct": 0.0,
+      "p10": 0.0,
+      "p50": 0.00327,
+      "p90": 0.11772,
+      "covered": true
+    },
+    {
+      "retailer": "metro",
+      "departamento": "higiene, salud y belleza",
+      "target_price": 12.4,
+      "raw_drop_pct": 0.12903,
+      "p10": 0.0,
+      "p50": 0.11375,
+      "p90": 0.24427,
+      "covered": true
+    },
+    {
+      "retailer": "metro",
+      "departamento": "abarrotes",
+      "target_price": 14.4,
+      "raw_drop_pct": 0.0,
+      "p10": 0.0,
+      "p50": 0.0,
+      "p90": 0.00028,
+      "covered": true
+    },
+    {
+      "retailer": "metro",
+      "departamento": "congelados",
+      "target_price": 27.9,
+      "raw_drop_pct": 0.0,
+      "p10": 0.0,
+      "p50": 0.0,
+      "p90": 0.00643,
+      "covered": true
+    },
+    {
+      "retailer": "metro",
+      "departamento": "abarrotes",
+      "target_price": 3.1,
+      "raw_drop_pct": 0.0,
+      "p10": 0.0,
+      "p50": 0.0,
+      "p90": 0.01892,
+      "covered": true
+    },
+    {
+      "retailer": "metro",
+      "departamento": "abarrotes",
+      "target_price": 4.9,
+      "raw_drop_pct": 0.0,
+      "p10": 0.0,
+      "p50": 0.0,
+      "p90": 0.02746,
+      "covered": true
+    },
+    {
+      "retailer": "metro",
+      "departamento": "mascotas",
+      "target_price": 5.0,
+      "raw_drop_pct": 0.0,
+      "p10": 0.0,
+      "p50": 0.0,
+      "p90": 0.0,
+      "covered": true
+    },
+    {
+      "retailer": "metro",
+      "departamento": "cervezas, vinos y licores",
+      "target_price": 13.5,
+      "raw_drop_pct": 0.0,
+      "p10": 0.0,
+      "p50": 0.0,
+      "p90": 0.0,
+      "covered": true
+    },
+    {
+      "retailer": "metro",
+      "departamento": "abarrotes",
+      "target_price": 11.9,
+      "raw_drop_pct": 0.0,
+      "p10": 0.0,
+      "p50": 0.0,
+      "p90": 0.00028,
+      "covered": true
+    },
+    {
+      "retailer": "metro",
+      "departamento": "desayuno",
+      "target_price": 29.5,
+      "raw_drop_pct": 0.0,
+      "p10": 0.0,
+      "p50": 0.0,
+      "p90": 0.04831,
+      "covered": true
+    },
+    {
+      "retailer": "metro",
+      "departamento": "higiene, salud y belleza",
+      "target_price": 27.9,
+      "raw_drop_pct": 0.0,
+      "p10": 0.0,
+      "p50": 0.0,
+      "p90": 0.22401,
+      "covered": true
+    },
+    {
+      "retailer": "metro",
+      "departamento": "mascotas",
+      "target_price": 16.0,
+      "raw_drop_pct": 0.0,
+      "p10": 0.0,
+      "p50": 0.0,
+      "p90": 0.0,
+      "covered": true
+    },
+    {
+      "retailer": "metro",
+      "departamento": "abarrotes",
+      "target_price": 22.2,
+      "raw_drop_pct": 0.0,
+      "p10": 0.0,
+      "p50": 0.0,
+      "p90": 0.00028,
+      "covered": true
+    },
+    {
+      "retailer": "metro",
+      "departamento": "cervezas, vinos y licores",
+      "target_price": 19.9,
+      "raw_drop_pct": 0.0,
+      "p10": 0.0,
+      "p50": 0.0,
+      "p90": 0.0,
+      "covered": true
+    },
+    {
+      "retailer": "metro",
+      "departamento": "higiene, salud y belleza",
+      "target_price": 34.9,
+      "raw_drop_pct": 0.0,
+      "p10": 0.0,
+      "p50": 0.0,
+      "p90": 0.17186,
+      "covered": true
+    },
+    {
+      "retailer": "metro",
+      "departamento": "carnes, aves y pescados",
+      "target_price": 20.5,
+      "raw_drop_pct": 0.0,
+      "p10": 0.0,
+      "p50": 0.0,
+      "p90": 0.13255,
+      "covered": true
+    },
+    {
+      "retailer": "metro",
+      "departamento": "abarrotes",
+      "target_price": 16.9,
+      "raw_drop_pct": 0.0,
+      "p10": 0.0,
+      "p50": 0.0,
+      "p90": 0.0073,
+      "covered": true
+    },
+    {
+      "retailer": "metro",
+      "departamento": "higiene, salud y belleza",
+      "target_price": 83.9,
+      "raw_drop_pct": 0.0,
+      "p10": 0.0,
+      "p50": 0.0,
+      "p90": 0.16443,
+      "covered": true
+    },
+    {
+      "retailer": "metro",
+      "departamento": "abarrotes",
+      "target_price": 11.5,
+      "raw_drop_pct": 0.0,
+      "p10": 0.0,
+      "p50": 0.0,
+      "p90": 0.00028,
+      "covered": true
+    },
+    {
+      "retailer": "metro",
+      "departamento": "mascotas",
+      "target_price": 46.4,
+      "raw_drop_pct": 0.0,
+      "p10": 0.0,
+      "p50": 0.0,
+      "p90": 0.02599,
+      "covered": true
+    },
+    {
+      "retailer": "metro",
+      "departamento": "desayuno",
+      "target_price": 7.9,
+      "raw_drop_pct": 0.0,
+      "p10": 0.0,
+      "p50": 0.0,
+      "p90": 0.08321,
+      "covered": true
+    },
+    {
+      "retailer": "metro",
+      "departamento": "aguas y bebidas",
+      "target_price": 13.9,
+      "raw_drop_pct": 0.0,
+      "p10": 0.0,
+      "p50": 0.0,
+      "p90": 0.0,
+      "covered": true
+    },
+    {
+      "retailer": "metro",
+      "departamento": "cervezas, vinos y licores",
+      "target_price": 119.7,
+      "raw_drop_pct": 0.0,
+      "p10": 0.0,
+      "p50": 0.0,
+      "p90": 0.0,
+      "covered": true
+    },
+    {
+      "retailer": "metro",
+      "departamento": "cervezas, vinos y licores",
+      "target_price": 299.8,
+      "raw_drop_pct": 0.0,
+      "p10": 0.0,
+      "p50": 0.0,
+      "p90": 0.0,
+      "covered": true
+    },
+    {
+      "retailer": "metro",
+      "departamento": "mascotas",
+      "target_price": 8.9,
+      "raw_drop_pct": 0.0,
+      "p10": 0.0,
+      "p50": 0.0,
+      "p90": 0.0,
+      "covered": true
+    },
+    {
+      "retailer": "metro",
+      "departamento": "embutidos y fiambres",
+      "target_price": 32.5,
+      "raw_drop_pct": 0.0,
+      "p10": 0.0,
+      "p50": 0.0,
+      "p90": 0.17703,
+      "covered": true
+    },
+    {
+      "retailer": "metro",
+      "departamento": "aguas y bebidas",
+      "target_price": 13.5,
+      "raw_drop_pct": 0.0,
+      "p10": 0.0,
+      "p50": 0.0,
+      "p90": 4e-05,
+      "covered": true
+    },
+    {
+      "retailer": "metro",
+      "departamento": "embutidos y fiambres",
+      "target_price": 3.92,
+      "raw_drop_pct": 0.0,
+      "p10": 0.0,
+      "p50": 0.0,
+      "p90": 0.19042,
+      "covered": true
+    },
+    {
+      "retailer": "metro",
+      "departamento": "carnes, aves y pescados",
+      "target_price": 14.5,
+      "raw_drop_pct": 0.13793,
+      "p10": 0.0,
+      "p50": 0.0,
+      "p90": 0.11808,
+      "covered": false
+    },
+    {
+      "retailer": "metro",
+      "departamento": "limpieza",
+      "target_price": 42.9,
+      "raw_drop_pct": 0.0,
+      "p10": 0.0,
+      "p50": 0.0,
+      "p90": 0.07202,
+      "covered": true
+    },
+    {
+      "retailer": "metro",
+      "departamento": "abarrotes",
+      "target_price": 26.9,
+      "raw_drop_pct": 0.0,
+      "p10": 0.0,
+      "p50": 0.0,
+      "p90": 0.00028,
+      "covered": true
+    },
+    {
+      "retailer": "metro",
+      "departamento": "higiene, salud y belleza",
+      "target_price": 19.9,
+      "raw_drop_pct": 0.0,
+      "p10": 0.0,
+      "p50": 0.0,
+      "p90": 0.14443,
+      "covered": true
+    },
+    {
+      "retailer": "metro",
+      "departamento": "abarrotes",
+      "target_price": 8.5,
+      "raw_drop_pct": 0.0,
+      "p10": 0.0,
+      "p50": 0.0,
+      "p90": 0.00028,
+      "covered": true
+    },
+    {
+      "retailer": "metro",
+      "departamento": "carnes, aves y pescados",
+      "target_price": 14.7,
+      "raw_drop_pct": 0.0,
+      "p10": 0.0,
+      "p50": 0.0,
+      "p90": 0.1029,
+      "covered": true
+    },
+    {
+      "retailer": "metro",
+      "departamento": "mascotas",
+      "target_price": 31.9,
+      "raw_drop_pct": 0.0,
+      "p10": 0.0,
+      "p50": 0.0,
+      "p90": 0.0,
+      "covered": true
+    },
+    {
+      "retailer": "metro",
+      "departamento": "mascotas",
+      "target_price": 21.5,
+      "raw_drop_pct": 0.0,
+      "p10": 0.0,
+      "p50": 0.0,
+      "p90": 0.0,
+      "covered": true
+    },
+    {
+      "retailer": "metro",
+      "departamento": "higiene, salud y belleza",
+      "target_price": 18.9,
+      "raw_drop_pct": 0.0,
+      "p10": 0.0,
+      "p50": 0.0,
+      "p90": 0.30401,
+      "covered": true
+    },
+    {
+      "retailer": "metro",
+      "departamento": "abarrotes",
+      "target_price": 6.0,
+      "raw_drop_pct": 0.0,
+      "p10": 0.0,
+      "p50": 0.0,
+      "p90": 0.00028,
+      "covered": true
+    },
+    {
+      "retailer": "metro",
+      "departamento": "aguas y bebidas",
+      "target_price": 7.9,
+      "raw_drop_pct": 0.0,
+      "p10": 0.0,
+      "p50": 0.0,
+      "p90": 0.00536,
+      "covered": true
+    },
+    {
+      "retailer": "metro",
+      "departamento": "cervezas, vinos y licores",
+      "target_price": 209.7,
+      "raw_drop_pct": 0.0,
+      "p10": 0.0,
+      "p50": 0.0,
+      "p90": 0.0,
+      "covered": true
+    },
+    {
+      "retailer": "metro",
+      "departamento": "carnes, aves y pescados",
+      "target_price": 34.9,
+      "raw_drop_pct": 0.0,
+      "p10": 0.0,
+      "p50": 0.0,
+      "p90": 0.09328,
+      "covered": true
+    },
+    {
+      "retailer": "metro",
+      "departamento": "higiene, salud y belleza",
+      "target_price": 14.6,
+      "raw_drop_pct": 0.0,
+      "p10": 0.0,
+      "p50": 0.0,
+      "p90": 0.12727,
+      "covered": true
+    },
+    {
+      "retailer": "metro",
+      "departamento": "limpieza",
+      "target_price": 14.9,
+      "raw_drop_pct": 0.0,
+      "p10": 0.0,
+      "p50": 0.0,
+      "p90": 0.11235,
+      "covered": true
+    },
+    {
+      "retailer": "metro",
+      "departamento": "desayuno",
+      "target_price": 99.0,
+      "raw_drop_pct": 0.0,
+      "p10": 0.0,
+      "p50": 0.0,
+      "p90": 0.1313,
+      "covered": true
+    },
+    {
+      "retailer": "metro",
+      "departamento": "desayuno",
+      "target_price": 12.5,
+      "raw_drop_pct": 0.0,
+      "p10": 0.0,
+      "p50": 0.0,
+      "p90": 0.11054,
+      "covered": true
+    },
+    {
+      "retailer": "metro",
+      "departamento": "desayuno",
+      "target_price": 28.9,
+      "raw_drop_pct": 0.0,
+      "p10": 0.0,
+      "p50": 0.0,
+      "p90": 0.08752,
+      "covered": true
+    },
+    {
+      "retailer": "metro",
+      "departamento": "embutidos y fiambres",
+      "target_price": 17.5,
+      "raw_drop_pct": 0.0,
+      "p10": 0.0,
+      "p50": 0.0,
+      "p90": 0.16007,
+      "covered": true
+    },
+    {
+      "retailer": "metro",
+      "departamento": "limpieza",
+      "target_price": 11.1,
+      "raw_drop_pct": 0.0,
+      "p10": 0.0,
+      "p50": 0.0,
+      "p90": 0.1213,
+      "covered": true
+    },
+    {
+      "retailer": "metro",
+      "departamento": "cervezas, vinos y licores",
+      "target_price": 285.0,
+      "raw_drop_pct": 0.0,
+      "p10": 0.0,
+      "p50": 0.0,
+      "p90": 0.0,
+      "covered": true
+    },
+    {
+      "retailer": "metro",
+      "departamento": "desayuno",
+      "target_price": 14.5,
+      "raw_drop_pct": 0.0,
+      "p10": 0.0,
+      "p50": 0.0,
+      "p90": 0.07682,
+      "covered": true
+    },
+    {
+      "retailer": "metro",
+      "departamento": "abarrotes",
+      "target_price": 8.5,
+      "raw_drop_pct": 0.0,
+      "p10": 0.0,
+      "p50": 0.0,
+      "p90": 0.00028,
+      "covered": true
+    },
+    {
+      "retailer": "metro",
+      "departamento": "higiene, salud y belleza",
+      "target_price": 16.9,
+      "raw_drop_pct": 0.0,
+      "p10": 0.0,
+      "p50": 0.0,
+      "p90": 0.16085,
+      "covered": true
+    },
+    {
+      "retailer": "metro",
+      "departamento": "higiene, salud y belleza",
+      "target_price": 12.9,
+      "raw_drop_pct": 0.0,
+      "p10": 0.0,
+      "p50": 0.0,
+      "p90": 0.12907,
+      "covered": true
+    },
+    {
+      "retailer": "metro",
+      "departamento": "congelados",
+      "target_price": 15.8,
+      "raw_drop_pct": 0.0,
+      "p10": 0.0,
+      "p50": 0.0,
+      "p90": 0.00643,
+      "covered": true
+    },
+    {
+      "retailer": "metro",
+      "departamento": "congelados",
+      "target_price": 11.9,
+      "raw_drop_pct": 0.0,
+      "p10": 0.0,
+      "p50": 0.0,
+      "p90": 0.06687,
+      "covered": true
+    },
+    {
+      "retailer": "metro",
+      "departamento": "mascotas",
+      "target_price": 13.9,
+      "raw_drop_pct": 0.0,
+      "p10": 0.0,
+      "p50": 0.0,
+      "p90": 0.0,
+      "covered": true
+    },
+    {
+      "retailer": "metro",
+      "departamento": "higiene, salud y belleza",
+      "target_price": 20.9,
+      "raw_drop_pct": 0.0,
+      "p10": 0.0,
+      "p50": 0.0,
+      "p90": 0.16289,
+      "covered": true
+    },
+    {
+      "retailer": "metro",
+      "departamento": "abarrotes",
+      "target_price": 7.9,
+      "raw_drop_pct": 0.0,
+      "p10": 0.0,
+      "p50": 0.0,
+      "p90": 0.00028,
+      "covered": true
+    },
+    {
+      "retailer": "metro",
+      "departamento": "abarrotes",
+      "target_price": 11.9,
+      "raw_drop_pct": 0.0,
+      "p10": 0.0,
+      "p50": 0.0,
+      "p90": 0.00028,
+      "covered": true
+    },
+    {
+      "retailer": "metro",
+      "departamento": "abarrotes",
+      "target_price": 34.9,
+      "raw_drop_pct": 0.0,
+      "p10": 0.0,
+      "p50": 0.0,
+      "p90": 0.08068,
+      "covered": true
+    },
+    {
+      "retailer": "metro",
+      "departamento": "abarrotes",
+      "target_price": 9.9,
+      "raw_drop_pct": 0.0,
+      "p10": 0.0,
+      "p50": 0.0,
+      "p90": 0.0071,
+      "covered": true
+    },
+    {
+      "retailer": "metro",
+      "departamento": "cervezas, vinos y licores",
+      "target_price": 94.9,
+      "raw_drop_pct": 0.0,
+      "p10": 0.0,
+      "p50": 0.0,
+      "p90": 0.02216,
+      "covered": true
+    },
+    {
+      "retailer": "metro",
+      "departamento": "limpieza",
+      "target_price": 92.9,
+      "raw_drop_pct": 0.0,
+      "p10": 0.0,
+      "p50": 0.0,
+      "p90": 0.08067,
+      "covered": true
+    },
+    {
+      "retailer": "metro",
+      "departamento": "abarrotes",
+      "target_price": 24.9,
+      "raw_drop_pct": 0.0,
+      "p10": 0.0,
+      "p50": 0.0,
+      "p90": 0.03345,
+      "covered": true
+    },
+    {
+      "retailer": "metro",
+      "departamento": "abarrotes",
+      "target_price": 4.5,
+      "raw_drop_pct": 0.15556,
+      "p10": 0.0,
+      "p50": 0.0228,
+      "p90": 0.04255,
+      "covered": false
+    },
+    {
+      "retailer": "metro",
+      "departamento": "higiene, salud y belleza",
+      "target_price": 16.9,
+      "raw_drop_pct": 0.0,
+      "p10": 0.0,
+      "p50": 0.0,
+      "p90": 0.15006,
+      "covered": true
+    },
+    {
+      "retailer": "metro",
+      "departamento": "panader\u00eda y pasteler\u00eda",
+      "target_price": 5.9,
+      "raw_drop_pct": 0.0,
+      "p10": 0.0,
+      "p50": 0.0,
+      "p90": 0.07571,
+      "covered": true
+    },
+    {
+      "retailer": "metro",
+      "departamento": "cervezas, vinos y licores",
+      "target_price": 47.9,
+      "raw_drop_pct": 0.0,
+      "p10": 0.0,
+      "p50": 0.0,
+      "p90": 0.06768,
+      "covered": true
+    },
+    {
+      "retailer": "metro",
+      "departamento": "abarrotes",
+      "target_price": 48.9,
+      "raw_drop_pct": 0.0,
+      "p10": 0.0,
+      "p50": 0.0,
+      "p90": 0.10762,
+      "covered": true
+    },
+    {
+      "retailer": "metro",
+      "departamento": "desayuno",
+      "target_price": 45.0,
+      "raw_drop_pct": 0.0,
+      "p10": 0.0,
+      "p50": 0.0,
+      "p90": 0.12855,
+      "covered": true
+    },
+    {
+      "retailer": "metro",
+      "departamento": "cervezas, vinos y licores",
+      "target_price": 38.9,
+      "raw_drop_pct": 0.0,
+      "p10": 0.0,
+      "p50": 0.0,
+      "p90": 0.02051,
+      "covered": true
+    },
+    {
+      "retailer": "metro",
+      "departamento": "cervezas, vinos y licores",
+      "target_price": 24.9,
+      "raw_drop_pct": 0.0,
+      "p10": 0.0,
+      "p50": 0.0,
+      "p90": 0.0,
+      "covered": true
+    },
+    {
+      "retailer": "metro",
+      "departamento": "cervezas, vinos y licores",
+      "target_price": 22.9,
+      "raw_drop_pct": 0.0,
+      "p10": 0.0,
+      "p50": 0.0,
+      "p90": 0.0,
+      "covered": true
+    },
+    {
+      "retailer": "metro",
+      "departamento": "abarrotes",
+      "target_price": 45.9,
+      "raw_drop_pct": 0.0,
+      "p10": 0.0,
+      "p50": 0.0,
+      "p90": 0.0073,
+      "covered": true
+    },
+    {
+      "retailer": "metro",
+      "departamento": "cervezas, vinos y licores",
+      "target_price": 14.9,
+      "raw_drop_pct": 0.04698,
+      "p10": 0.0,
+      "p50": 0.01424,
+      "p90": 0.05235,
+      "covered": true
+    },
+    {
+      "retailer": "metro",
+      "departamento": "l\u00e1cteos",
+      "target_price": 7.9,
+      "raw_drop_pct": 0.0,
+      "p10": 0.0,
+      "p50": 0.0,
+      "p90": 0.08403,
+      "covered": true
+    },
+    {
+      "retailer": "metro",
+      "departamento": "higiene, salud y belleza",
+      "target_price": 24.5,
+      "raw_drop_pct": 0.0,
+      "p10": 0.0,
+      "p50": 0.0,
+      "p90": 0.16289,
+      "covered": true
+    },
+    {
+      "retailer": "metro",
+      "departamento": "aguas y bebidas",
+      "target_price": 3.5,
+      "raw_drop_pct": 0.0,
+      "p10": 0.0,
+      "p50": 0.0,
+      "p90": 4e-05,
+      "covered": true
+    },
+    {
+      "retailer": "metro",
+      "departamento": "higiene, salud y belleza",
+      "target_price": 30.9,
+      "raw_drop_pct": 0.0,
+      "p10": 0.0,
+      "p50": 0.0,
+      "p90": 0.14134,
+      "covered": true
+    },
+    {
+      "retailer": "metro",
+      "departamento": "cervezas, vinos y licores",
+      "target_price": 109.9,
+      "raw_drop_pct": 0.0,
+      "p10": 0.0,
+      "p50": 0.0,
+      "p90": 0.09356,
+      "covered": true
+    },
+    {
+      "retailer": "metro",
+      "departamento": "higiene, salud y belleza",
+      "target_price": 14.5,
+      "raw_drop_pct": 0.0,
+      "p10": 0.0,
+      "p50": 0.0,
+      "p90": 0.16565,
+      "covered": true
+    },
+    {
+      "retailer": "metro",
+      "departamento": "higiene, salud y belleza",
+      "target_price": 34.5,
+      "raw_drop_pct": 0.0,
+      "p10": 0.0,
+      "p50": 0.0,
+      "p90": 0.14002,
+      "covered": true
+    },
+    {
+      "retailer": "metro",
+      "departamento": "limpieza",
+      "target_price": 7.2,
+      "raw_drop_pct": -0.16667,
+      "p10": 0.0,
+      "p50": 0.0,
+      "p90": 0.13671,
+      "covered": false
+    },
+    {
+      "retailer": "metro",
+      "departamento": "abarrotes",
+      "target_price": 6.2,
+      "raw_drop_pct": 0.0,
+      "p10": 0.0,
+      "p50": 0.05968,
+      "p90": 0.07039,
+      "covered": true
+    },
+    {
+      "retailer": "metro",
+      "departamento": "limpieza",
+      "target_price": 58.7,
+      "raw_drop_pct": 0.0,
+      "p10": 0.0,
+      "p50": 0.00466,
+      "p90": 0.1432,
+      "covered": true
+    },
+    {
+      "retailer": "metro",
+      "departamento": "higiene, salud y belleza",
+      "target_price": 12.9,
+      "raw_drop_pct": 0.0,
+      "p10": 0.0,
+      "p50": 0.0,
+      "p90": 0.16514,
+      "covered": true
+    },
+    {
+      "retailer": "metro",
+      "departamento": "abarrotes",
+      "target_price": 38.9,
+      "raw_drop_pct": 0.07712,
+      "p10": 0.0,
+      "p50": 0.0,
+      "p90": 0.0073,
+      "covered": false
+    },
+    {
+      "retailer": "metro",
+      "departamento": "limpieza",
+      "target_price": 9.3,
+      "raw_drop_pct": 0.0,
+      "p10": 0.0,
+      "p50": 0.0,
+      "p90": 0.15187,
+      "covered": true
+    },
+    {
+      "retailer": "metro",
+      "departamento": "cervezas, vinos y licores",
+      "target_price": 6.5,
+      "raw_drop_pct": 0.0,
+      "p10": 0.0,
+      "p50": 0.0,
+      "p90": 0.0,
+      "covered": true
+    },
+    {
+      "retailer": "plazavea",
+      "departamento": "cuidado personal y salud",
+      "target_price": 56.4,
+      "raw_drop_pct": 0.0,
+      "p10": 0.0,
+      "p50": 0.0,
+      "p90": 0.12425,
+      "covered": true
+    },
+    {
+      "retailer": "plazavea",
+      "departamento": "cuidado personal y salud",
+      "target_price": 14.9,
+      "raw_drop_pct": 0.0,
+      "p10": 0.0,
+      "p50": 0.0,
+      "p90": 0.11589,
+      "covered": true
+    },
+    {
+      "retailer": "plazavea",
+      "departamento": "desayunos",
+      "target_price": 17.7,
+      "raw_drop_pct": 0.49209,
+      "p10": 0.0,
+      "p50": 0.0,
+      "p90": 0.07836,
+      "covered": false
+    },
+    {
+      "retailer": "plazavea",
+      "departamento": "cuidado personal y salud",
+      "target_price": 22.5,
+      "raw_drop_pct": 0.11556,
+      "p10": 0.0,
+      "p50": 0.07375,
+      "p90": 0.23158,
+      "covered": true
+    },
+    {
+      "retailer": "plazavea",
+      "departamento": "l\u00e1cteos y huevos",
+      "target_price": 9.3,
+      "raw_drop_pct": 0.0,
+      "p10": 0.0,
+      "p50": 0.0,
+      "p90": 0.07926,
+      "covered": true
+    },
+    {
+      "retailer": "plazavea",
+      "departamento": "limpieza",
+      "target_price": 18.1,
+      "raw_drop_pct": 0.0,
+      "p10": 0.0,
+      "p50": 0.0,
+      "p90": 0.0903,
+      "covered": true
+    },
+    {
+      "retailer": "plazavea",
+      "departamento": "congelados",
+      "target_price": 18.7,
+      "raw_drop_pct": -0.00535,
+      "p10": 0.0,
+      "p50": 0.0,
+      "p90": 0.06687,
+      "covered": false
+    },
+    {
+      "retailer": "plazavea",
+      "departamento": "panader\u00eda y pasteler\u00eda",
+      "target_price": 49.9,
+      "raw_drop_pct": 0.0,
+      "p10": 0.0,
+      "p50": 0.0,
+      "p90": 0.08981,
+      "covered": true
+    },
+    {
+      "retailer": "plazavea",
+      "departamento": "abarrotes",
+      "target_price": 14.9,
+      "raw_drop_pct": 0.0,
+      "p10": 0.0,
+      "p50": 0.0,
+      "p90": 0.0073,
+      "covered": true
+    },
+    {
+      "retailer": "plazavea",
+      "departamento": "bebidas",
+      "target_price": 2.9,
+      "raw_drop_pct": 0.0,
+      "p10": 0.0,
+      "p50": 0.0,
+      "p90": 0.07977,
+      "covered": true
+    },
+    {
+      "retailer": "plazavea",
+      "departamento": "abarrotes",
+      "target_price": 19.9,
+      "raw_drop_pct": 0.0,
+      "p10": 0.0,
+      "p50": 0.0,
+      "p90": 0.00028,
+      "covered": true
+    },
+    {
+      "retailer": "plazavea",
+      "departamento": "quesos y fiambres",
+      "target_price": 11.6,
+      "raw_drop_pct": 0.17241,
+      "p10": 0.0,
+      "p50": 0.0,
+      "p90": 0.14163,
+      "covered": false
+    },
+    {
+      "retailer": "plazavea",
+      "departamento": "cuidado personal y salud",
+      "target_price": 36.8,
+      "raw_drop_pct": 0.00815,
+      "p10": 0.0,
+      "p50": 0.0,
+      "p90": 0.07386,
+      "covered": true
+    },
+    {
+      "retailer": "plazavea",
+      "departamento": "panader\u00eda y pasteler\u00eda",
+      "target_price": 11.69,
+      "raw_drop_pct": 0.01711,
+      "p10": 0.0,
+      "p50": 0.0,
+      "p90": 0.1046,
+      "covered": true
+    },
+    {
+      "retailer": "plazavea",
+      "departamento": "carnes, aves y pescados",
+      "target_price": 37.9,
+      "raw_drop_pct": 0.0686,
+      "p10": 0.0,
+      "p50": 0.01665,
+      "p90": 0.10212,
+      "covered": true
+    },
+    {
+      "retailer": "plazavea",
+      "departamento": "vinos, licores y cervezas",
+      "target_price": 39.9,
+      "raw_drop_pct": 0.0,
+      "p10": 0.0,
+      "p50": 0.0,
+      "p90": 0.12651,
+      "covered": true
+    },
+    {
+      "retailer": "plazavea",
+      "departamento": "l\u00e1cteos y huevos",
+      "target_price": 18.5,
+      "raw_drop_pct": 0.0,
+      "p10": 0.0,
+      "p50": 0.0,
+      "p90": 0.10159,
+      "covered": true
+    },
+    {
+      "retailer": "plazavea",
+      "departamento": "cuidado personal y salud",
+      "target_price": 16.9,
+      "raw_drop_pct": 0.0,
+      "p10": 0.0,
+      "p50": 0.0,
+      "p90": 0.1073,
+      "covered": true
+    },
+    {
+      "retailer": "plazavea",
+      "departamento": "cuidado personal y salud",
+      "target_price": 44.7,
+      "raw_drop_pct": 0.0,
+      "p10": 0.0,
+      "p50": 0.0,
+      "p90": 0.11589,
+      "covered": true
+    },
+    {
+      "retailer": "plazavea",
+      "departamento": "vinos, licores y cervezas",
+      "target_price": 24.9,
+      "raw_drop_pct": 0.0,
+      "p10": 0.0,
+      "p50": 0.0,
+      "p90": 0.09345,
+      "covered": true
+    },
+    {
+      "retailer": "plazavea",
+      "departamento": "congelados",
+      "target_price": 16.5,
+      "raw_drop_pct": 0.03636,
+      "p10": 0.0,
+      "p50": 0.0,
+      "p90": 0.06687,
+      "covered": true
+    },
+    {
+      "retailer": "plazavea",
+      "departamento": "vinos, licores y cervezas",
+      "target_price": 5.4,
+      "raw_drop_pct": 0.0,
+      "p10": 0.0,
+      "p50": 0.0,
+      "p90": 0.09642,
+      "covered": true
+    },
+    {
+      "retailer": "plazavea",
+      "departamento": "l\u00e1cteos y huevos",
+      "target_price": 17.9,
+      "raw_drop_pct": 0.07821,
+      "p10": 0.0,
+      "p50": 0.01536,
+      "p90": 0.2009,
+      "covered": true
+    },
+    {
+      "retailer": "plazavea",
+      "departamento": "abarrotes",
+      "target_price": 3.3,
+      "raw_drop_pct": 0.0,
+      "p10": 0.0,
+      "p50": 0.0,
+      "p90": 0.00018,
+      "covered": true
+    },
+    {
+      "retailer": "plazavea",
+      "departamento": "abarrotes",
+      "target_price": 32.0,
+      "raw_drop_pct": 0.0125,
+      "p10": 0.0,
+      "p50": 0.0,
+      "p90": 0.00028,
+      "covered": false
+    },
+    {
+      "retailer": "plazavea",
+      "departamento": "packs",
+      "target_price": 77.8,
+      "raw_drop_pct": 0.0,
+      "p10": 0.0,
+      "p50": 0.0,
+      "p90": 0.06706,
+      "covered": true
+    },
+    {
+      "retailer": "plazavea",
+      "departamento": "limpieza",
+      "target_price": 8.99,
+      "raw_drop_pct": 0.0,
+      "p10": 0.0,
+      "p50": 0.0,
+      "p90": 0.08166,
+      "covered": true
+    },
+    {
+      "retailer": "plazavea",
+      "departamento": "abarrotes",
+      "target_price": 3.1,
+      "raw_drop_pct": 0.0,
+      "p10": 0.0,
+      "p50": 0.0,
+      "p90": 0.03329,
+      "covered": true
+    },
+    {
+      "retailer": "plazavea",
+      "departamento": "vinos, licores y cervezas",
+      "target_price": 58.9,
+      "raw_drop_pct": 0.05093,
+      "p10": 0.0,
+      "p50": 0.0,
+      "p90": 0.11484,
+      "covered": true
+    },
+    {
+      "retailer": "plazavea",
+      "departamento": "vinos, licores y cervezas",
+      "target_price": 49.9,
+      "raw_drop_pct": 0.0,
+      "p10": 0.0,
+      "p50": 0.0,
+      "p90": 0.10929,
+      "covered": true
+    },
+    {
+      "retailer": "plazavea",
+      "departamento": "panader\u00eda y pasteler\u00eda",
+      "target_price": 86.7,
+      "raw_drop_pct": 0.0,
+      "p10": 0.0,
+      "p50": 0.0,
+      "p90": 0.18542,
+      "covered": true
+    },
+    {
+      "retailer": "plazavea",
+      "departamento": "abarrotes",
+      "target_price": 22.9,
+      "raw_drop_pct": 0.0,
+      "p10": 0.0,
+      "p50": 0.0,
+      "p90": 0.00028,
+      "covered": true
+    },
+    {
+      "retailer": "plazavea",
+      "departamento": "vinos, licores y cervezas",
+      "target_price": 38.9,
+      "raw_drop_pct": 0.0,
+      "p10": 0.0,
+      "p50": 0.0,
+      "p90": 0.12997,
+      "covered": true
+    },
+    {
+      "retailer": "plazavea",
+      "departamento": "limpieza",
+      "target_price": 15.5,
+      "raw_drop_pct": 0.0,
+      "p10": 0.0,
+      "p50": 0.0,
+      "p90": 0.10665,
+      "covered": true
+    },
+    {
+      "retailer": "plazavea",
+      "departamento": "carnes, aves y pescados",
+      "target_price": 72.9,
+      "raw_drop_pct": 0.0,
+      "p10": 0.0,
+      "p50": 0.0,
+      "p90": 0.11824,
+      "covered": true
+    },
+    {
+      "retailer": "plazavea",
+      "departamento": "desayunos",
+      "target_price": 29.5,
+      "raw_drop_pct": 0.01695,
+      "p10": 0.0,
+      "p50": 0.0,
+      "p90": 0.14918,
+      "covered": true
+    },
+    {
+      "retailer": "plazavea",
+      "departamento": "frutas y verduras",
+      "target_price": 10.3,
+      "raw_drop_pct": 0.0,
+      "p10": 0.0,
+      "p50": 0.0,
+      "p90": 0.05781,
+      "covered": true
+    },
+    {
+      "retailer": "plazavea",
+      "departamento": "abarrotes",
+      "target_price": 2.9,
+      "raw_drop_pct": 0.03448,
+      "p10": 0.0,
+      "p50": 0.0,
+      "p90": 0.00621,
+      "covered": false
+    },
+    {
+      "retailer": "plazavea",
+      "departamento": "cuidado personal y salud",
+      "target_price": 24.5,
+      "raw_drop_pct": 0.18776,
+      "p10": 0.0,
+      "p50": 0.0,
+      "p90": 0.1825,
+      "covered": false
+    },
+    {
+      "retailer": "plazavea",
+      "departamento": "frutas y verduras",
+      "target_price": 8.0,
+      "raw_drop_pct": 0.0,
+      "p10": 0.0,
+      "p50": 0.0,
+      "p90": 0.07948,
+      "covered": true
+    },
+    {
+      "retailer": "plazavea",
+      "departamento": "abarrotes",
+      "target_price": 1.1,
+      "raw_drop_pct": 0.0,
+      "p10": 0.0,
+      "p50": 0.0,
+      "p90": 0.00018,
+      "covered": true
+    },
+    {
+      "retailer": "plazavea",
+      "departamento": "cuidado personal y salud",
+      "target_price": 21.9,
+      "raw_drop_pct": 0.00913,
+      "p10": 0.0,
+      "p50": 0.0,
+      "p90": 0.07386,
+      "covered": true
+    },
+    {
+      "retailer": "plazavea",
+      "departamento": "cuidado personal y salud",
+      "target_price": 29.2,
+      "raw_drop_pct": 0.0,
+      "p10": 0.0,
+      "p50": 0.0,
+      "p90": 0.06713,
+      "covered": true
+    },
+    {
+      "retailer": "plazavea",
+      "departamento": "congelados",
+      "target_price": 9.9,
+      "raw_drop_pct": 0.05051,
+      "p10": 0.0,
+      "p50": 0.0,
+      "p90": 0.06687,
+      "covered": true
+    },
+    {
+      "retailer": "plazavea",
+      "departamento": "abarrotes",
+      "target_price": 10.9,
+      "raw_drop_pct": 0.0,
+      "p10": 0.0,
+      "p50": 0.0,
+      "p90": 0.0073,
+      "covered": true
+    },
+    {
+      "retailer": "plazavea",
+      "departamento": "packs",
+      "target_price": 63.9,
+      "raw_drop_pct": 0.0,
+      "p10": 0.0,
+      "p50": 0.0,
+      "p90": 0.08067,
+      "covered": true
+    },
+    {
+      "retailer": "plazavea",
+      "departamento": "packs",
+      "target_price": 8.0,
+      "raw_drop_pct": 0.0,
+      "p10": 0.0,
+      "p50": 0.0,
+      "p90": 0.1213,
+      "covered": true
+    },
+    {
+      "retailer": "plazavea",
+      "departamento": "panader\u00eda y pasteler\u00eda",
+      "target_price": 12.9,
+      "raw_drop_pct": 0.0,
+      "p10": 0.0,
+      "p50": 0.0,
+      "p90": 0.07505,
+      "covered": true
+    },
+    {
+      "retailer": "plazavea",
+      "departamento": "limpieza",
+      "target_price": 12.1,
+      "raw_drop_pct": 0.0,
+      "p10": 0.0,
+      "p50": 0.0,
+      "p90": 0.08166,
+      "covered": true
+    },
+    {
+      "retailer": "plazavea",
+      "departamento": "vinos, licores y cervezas",
+      "target_price": 31.2,
+      "raw_drop_pct": 0.00962,
+      "p10": 0.0,
+      "p50": 0.0,
+      "p90": 0.10095,
+      "covered": true
+    },
+    {
+      "retailer": "plazavea",
+      "departamento": "vinos, licores y cervezas",
+      "target_price": 49.9,
+      "raw_drop_pct": 0.0,
+      "p10": 0.0,
+      "p50": 0.0,
+      "p90": 0.10929,
+      "covered": true
+    },
+    {
+      "retailer": "plazavea",
+      "departamento": "limpieza",
+      "target_price": 34.9,
+      "raw_drop_pct": 0.0,
+      "p10": 0.0,
+      "p50": 0.0,
+      "p90": 0.07202,
+      "covered": true
+    },
+    {
+      "retailer": "plazavea",
+      "departamento": "mascotas",
+      "target_price": 7.5,
+      "raw_drop_pct": 0.0,
+      "p10": 0.0,
+      "p50": 0.0,
+      "p90": 0.0,
+      "covered": true
+    },
+    {
+      "retailer": "plazavea",
+      "departamento": "vinos, licores y cervezas",
+      "target_price": 119.9,
+      "raw_drop_pct": 0.0,
+      "p10": 0.0,
+      "p50": 0.0,
+      "p90": 0.08458,
+      "covered": true
+    },
+    {
+      "retailer": "plazavea",
+      "departamento": "cuidado personal y salud",
+      "target_price": 15.9,
+      "raw_drop_pct": 0.0,
+      "p10": 0.0,
+      "p50": 0.0,
+      "p90": 0.10242,
+      "covered": true
+    },
+    {
+      "retailer": "plazavea",
+      "departamento": "l\u00e1cteos y huevos",
+      "target_price": 15.8,
+      "raw_drop_pct": 0.20253,
+      "p10": 0.0,
+      "p50": 0.05159,
+      "p90": 0.10719,
+      "covered": false
+    },
+    {
+      "retailer": "plazavea",
+      "departamento": "frutas y verduras",
+      "target_price": 4.99,
+      "raw_drop_pct": 0.0,
+      "p10": 0.0,
+      "p50": 0.0,
+      "p90": 0.0429,
+      "covered": true
+    },
+    {
+      "retailer": "plazavea",
+      "departamento": "frutas y verduras",
+      "target_price": 35.9,
+      "raw_drop_pct": 0.0,
+      "p10": 0.0,
+      "p50": 0.0253,
+      "p90": 0.182,
+      "covered": true
+    },
+    {
+      "retailer": "plazavea",
+      "departamento": "abarrotes",
+      "target_price": 12.5,
+      "raw_drop_pct": 0.0,
+      "p10": 0.0,
+      "p50": 0.0,
+      "p90": 0.00028,
+      "covered": true
+    },
+    {
+      "retailer": "plazavea",
+      "departamento": "limpieza",
+      "target_price": 40.9,
+      "raw_drop_pct": 0.0,
+      "p10": 0.0,
+      "p50": 0.0,
+      "p90": 0.12748,
+      "covered": true
+    },
+    {
+      "retailer": "plazavea",
+      "departamento": "vinos, licores y cervezas",
+      "target_price": 32.9,
+      "raw_drop_pct": 0.0,
+      "p10": 0.0,
+      "p50": 0.0,
+      "p90": 0.08579,
+      "covered": true
+    },
+    {
+      "retailer": "plazavea",
+      "departamento": "vinos, licores y cervezas",
+      "target_price": 69.9,
+      "raw_drop_pct": 0.0,
+      "p10": 0.0,
+      "p50": 0.0,
+      "p90": 0.185,
+      "covered": true
+    },
+    {
+      "retailer": "plazavea",
+      "departamento": "cuidado personal y salud",
+      "target_price": 17.7,
+      "raw_drop_pct": 0.0226,
+      "p10": 0.0,
+      "p50": 0.0,
+      "p90": 0.12425,
+      "covered": true
+    },
+    {
+      "retailer": "plazavea",
+      "departamento": "frutas y verduras",
+      "target_price": 5.0,
+      "raw_drop_pct": 0.0,
+      "p10": 0.0,
+      "p50": 0.0,
+      "p90": 0.0429,
+      "covered": true
+    },
+    {
+      "retailer": "plazavea",
+      "departamento": "cuidado personal y salud",
+      "target_price": 15.0,
+      "raw_drop_pct": 0.0,
+      "p10": 0.0,
+      "p50": 0.0,
+      "p90": 0.07198,
+      "covered": true
+    },
+    {
+      "retailer": "plazavea",
+      "departamento": "cuidado personal y salud",
+      "target_price": 18.0,
+      "raw_drop_pct": 0.0,
+      "p10": 0.0,
+      "p50": 0.0,
+      "p90": 0.12439,
+      "covered": true
+    },
+    {
+      "retailer": "plazavea",
+      "departamento": "abarrotes",
+      "target_price": 7.9,
+      "raw_drop_pct": 0.0,
+      "p10": 0.0,
+      "p50": 0.0,
+      "p90": 0.00028,
+      "covered": true
+    },
+    {
+      "retailer": "plazavea",
+      "departamento": "bebidas",
+      "target_price": 6.0,
+      "raw_drop_pct": 0.0,
+      "p10": 0.0,
+      "p50": 0.0,
+      "p90": 0.07987,
+      "covered": true
+    },
+    {
+      "retailer": "plazavea",
+      "departamento": "abarrotes",
+      "target_price": 12.9,
+      "raw_drop_pct": 0.16279,
+      "p10": 0.0,
+      "p50": 0.0,
+      "p90": 0.08,
+      "covered": false
+    },
+    {
+      "retailer": "plazavea",
+      "departamento": "panader\u00eda y pasteler\u00eda",
+      "target_price": 11.79,
+      "raw_drop_pct": 0.16031,
+      "p10": 0.0,
+      "p50": 0.0,
+      "p90": 0.09475,
+      "covered": false
+    },
+    {
+      "retailer": "plazavea",
+      "departamento": "abarrotes",
+      "target_price": 21.7,
+      "raw_drop_pct": 0.01843,
+      "p10": 0.0,
+      "p50": 0.0,
+      "p90": 0.0045,
+      "covered": false
+    },
+    {
+      "retailer": "plazavea",
+      "departamento": "limpieza",
+      "target_price": 16.7,
+      "raw_drop_pct": 0.11377,
+      "p10": 0.0,
+      "p50": 0.0,
+      "p90": 0.16164,
+      "covered": true
+    },
+    {
+      "retailer": "plazavea",
+      "departamento": "desayunos",
+      "target_price": 21.1,
+      "raw_drop_pct": 0.00948,
+      "p10": 0.0,
+      "p50": 0.0,
+      "p90": 0.13047,
+      "covered": true
+    },
+    {
+      "retailer": "plazavea",
+      "departamento": "panader\u00eda y pasteler\u00eda",
+      "target_price": 13.5,
+      "raw_drop_pct": 0.04444,
+      "p10": 0.0,
+      "p50": 0.0,
+      "p90": 0.16799,
+      "covered": true
+    },
+    {
+      "retailer": "plazavea",
+      "departamento": "abarrotes",
+      "target_price": 4.2,
+      "raw_drop_pct": 0.0,
+      "p10": 0.0,
+      "p50": 0.0,
+      "p90": 0.00022,
+      "covered": true
+    },
+    {
+      "retailer": "plazavea",
+      "departamento": "limpieza",
+      "target_price": 7.3,
+      "raw_drop_pct": 0.0137,
+      "p10": 0.0,
+      "p50": 0.0,
+      "p90": 0.10665,
+      "covered": true
+    },
+    {
+      "retailer": "plazavea",
+      "departamento": "limpieza",
+      "target_price": 6.5,
+      "raw_drop_pct": 0.0,
+      "p10": 0.0,
+      "p50": 0.0,
+      "p90": 0.10934,
+      "covered": true
+    },
+    {
+      "retailer": "plazavea",
+      "departamento": "abarrotes",
+      "target_price": 25.79,
+      "raw_drop_pct": 0.0,
+      "p10": 0.0,
+      "p50": 0.0,
+      "p90": 0.00028,
+      "covered": true
+    },
+    {
+      "retailer": "plazavea",
+      "departamento": "abarrotes",
+      "target_price": 28.9,
+      "raw_drop_pct": 0.0,
+      "p10": 0.0,
+      "p50": 0.0,
+      "p90": 0.00028,
+      "covered": true
+    },
+    {
+      "retailer": "plazavea",
+      "departamento": "limpieza",
+      "target_price": 8.9,
+      "raw_drop_pct": 0.0,
+      "p10": 0.0,
+      "p50": 0.0,
+      "p90": 0.08166,
+      "covered": true
+    },
+    {
+      "retailer": "plazavea",
+      "departamento": "limpieza",
+      "target_price": 31.5,
+      "raw_drop_pct": 0.0,
+      "p10": 0.0,
+      "p50": 0.0,
+      "p90": 0.11095,
+      "covered": true
+    },
+    {
+      "retailer": "plazavea",
+      "departamento": "mascotas",
+      "target_price": 25.9,
+      "raw_drop_pct": 0.0,
+      "p10": 0.0,
+      "p50": 0.0,
+      "p90": 0.0,
+      "covered": true
+    },
+    {
+      "retailer": "plazavea",
+      "departamento": "cuidado personal y salud",
+      "target_price": 18.3,
+      "raw_drop_pct": 0.04918,
+      "p10": 0.0,
+      "p50": 0.0,
+      "p90": 0.10601,
+      "covered": true
+    },
+    {
+      "retailer": "plazavea",
+      "departamento": "cuidado personal y salud",
+      "target_price": 25.9,
+      "raw_drop_pct": 0.0,
+      "p10": 0.0,
+      "p50": 0.0,
+      "p90": 0.10601,
+      "covered": true
+    },
+    {
+      "retailer": "plazavea",
+      "departamento": "abarrotes",
+      "target_price": 10.5,
+      "raw_drop_pct": 0.0,
+      "p10": 0.0,
+      "p50": 0.0,
+      "p90": 0.00028,
+      "covered": true
+    },
+    {
+      "retailer": "plazavea",
+      "departamento": "mascotas",
+      "target_price": 22.9,
+      "raw_drop_pct": 0.0,
+      "p10": 0.0,
+      "p50": 0.0,
+      "p90": 0.09492,
+      "covered": true
+    },
+    {
+      "retailer": "plazavea",
+      "departamento": "abarrotes",
+      "target_price": 32.9,
+      "raw_drop_pct": 0.18237,
+      "p10": 0.0,
+      "p50": 0.0,
+      "p90": 0.042,
+      "covered": false
+    },
+    {
+      "retailer": "plazavea",
+      "departamento": "cuidado personal y salud",
+      "target_price": 24.7,
+      "raw_drop_pct": 0.0,
+      "p10": 0.0,
+      "p50": 0.0,
+      "p90": 0.13499,
+      "covered": true
+    },
+    {
+      "retailer": "plazavea",
+      "departamento": "cuidado personal y salud",
+      "target_price": 35.9,
+      "raw_drop_pct": 0.0,
+      "p10": 0.0,
+      "p50": 0.0,
+      "p90": 0.11589,
+      "covered": true
+    },
+    {
+      "retailer": "plazavea",
+      "departamento": "packs",
+      "target_price": 61.9,
+      "raw_drop_pct": 0.0,
+      "p10": 0.0,
+      "p50": 0.0,
+      "p90": 0.08067,
+      "covered": true
+    },
+    {
+      "retailer": "plazavea",
+      "departamento": "vinos, licores y cervezas",
+      "target_price": 34.9,
+      "raw_drop_pct": 0.0,
+      "p10": 0.0,
+      "p50": 0.0,
+      "p90": 0.10929,
+      "covered": true
+    },
+    {
+      "retailer": "plazavea",
+      "departamento": "abarrotes",
+      "target_price": 27.9,
+      "raw_drop_pct": 0.0,
+      "p10": 0.0,
+      "p50": 0.0,
+      "p90": 0.00028,
+      "covered": true
+    },
+    {
+      "retailer": "plazavea",
+      "departamento": "congelados",
+      "target_price": 54.9,
+      "raw_drop_pct": 0.0,
+      "p10": 0.0,
+      "p50": 0.0,
+      "p90": 0.00643,
+      "covered": true
+    },
+    {
+      "retailer": "plazavea",
+      "departamento": "cuidado personal y salud",
+      "target_price": 11.1,
+      "raw_drop_pct": 0.0,
+      "p10": 0.0,
+      "p50": 0.0,
+      "p90": 0.11115,
+      "covered": true
+    },
+    {
+      "retailer": "plazavea",
+      "departamento": "cuidado personal y salud",
+      "target_price": 18.5,
+      "raw_drop_pct": 0.14054,
+      "p10": 0.0,
+      "p50": 0.0,
+      "p90": 0.11589,
+      "covered": false
+    },
+    {
+      "retailer": "plazavea",
+      "departamento": "abarrotes",
+      "target_price": 14.9,
+      "raw_drop_pct": 0.0,
+      "p10": 0.0,
+      "p50": 0.0,
+      "p90": 0.00028,
+      "covered": true
+    },
+    {
+      "retailer": "plazavea",
+      "departamento": "cuidado personal y salud",
+      "target_price": 12.9,
+      "raw_drop_pct": 0.10853,
+      "p10": 0.0,
+      "p50": 0.0,
+      "p90": 0.16659,
+      "covered": true
+    },
+    {
+      "retailer": "plazavea",
+      "departamento": "quesos y fiambres",
+      "target_price": 15.9,
+      "raw_drop_pct": 0.25786,
+      "p10": 0.0,
+      "p50": 0.02124,
+      "p90": 0.12513,
+      "covered": false
+    },
+    {
+      "retailer": "plazavea",
+      "departamento": "cuidado personal y salud",
+      "target_price": 5.9,
+      "raw_drop_pct": 0.0,
+      "p10": 0.0,
+      "p50": 0.0,
+      "p90": 0.08838,
+      "covered": true
+    },
+    {
+      "retailer": "plazavea",
+      "departamento": "cuidado personal y salud",
+      "target_price": 39.9,
+      "raw_drop_pct": 0.0,
+      "p10": 0.0,
+      "p50": 0.0,
+      "p90": 0.11589,
+      "covered": true
+    },
+    {
+      "retailer": "plazavea",
+      "departamento": "desayunos",
+      "target_price": 64.9,
+      "raw_drop_pct": 0.0,
+      "p10": 0.0,
+      "p50": 0.0,
+      "p90": 0.07154,
+      "covered": true
+    },
+    {
+      "retailer": "plazavea",
+      "departamento": "abarrotes",
+      "target_price": 21.9,
+      "raw_drop_pct": 0.0,
+      "p10": 0.0,
+      "p50": 0.0,
+      "p90": 0.00028,
+      "covered": true
+    },
+    {
+      "retailer": "plazavea",
+      "departamento": "panader\u00eda y pasteler\u00eda",
+      "target_price": 24.0,
+      "raw_drop_pct": 0.0,
+      "p10": 0.0,
+      "p50": 0.0,
+      "p90": 0.21031,
+      "covered": true
+    },
+    {
+      "retailer": "plazavea",
+      "departamento": "limpieza",
+      "target_price": 13.9,
+      "raw_drop_pct": 0.0,
+      "p10": 0.0,
+      "p50": 0.0,
+      "p90": 0.21905,
+      "covered": true
+    },
+    {
+      "retailer": "plazavea",
+      "departamento": "limpieza",
+      "target_price": 10.9,
+      "raw_drop_pct": 0.0,
+      "p10": 0.0,
+      "p50": 0.0,
+      "p90": 0.07584,
+      "covered": true
+    },
+    {
+      "retailer": "plazavea",
+      "departamento": "abarrotes",
+      "target_price": 6.2,
+      "raw_drop_pct": 0.0,
+      "p10": 0.0,
+      "p50": 0.0,
+      "p90": 0.00028,
+      "covered": true
+    },
+    {
+      "retailer": "plazavea",
+      "departamento": "vinos, licores y cervezas",
+      "target_price": 41.8,
+      "raw_drop_pct": 0.11722,
+      "p10": 0.0,
+      "p50": 0.0,
+      "p90": 0.12275,
+      "covered": true
+    },
+    {
+      "retailer": "plazavea",
+      "departamento": "vinos, licores y cervezas",
+      "target_price": 43.9,
+      "raw_drop_pct": 0.0,
+      "p10": 0.0,
+      "p50": 0.0,
+      "p90": 0.16949,
+      "covered": true
+    },
+    {
+      "retailer": "plazavea",
+      "departamento": "bebidas",
+      "target_price": 5.0,
+      "raw_drop_pct": 0.04,
+      "p10": 0.0,
+      "p50": 0.0,
+      "p90": 0.07987,
+      "covered": true
+    },
+    {
+      "retailer": "plazavea",
+      "departamento": "abarrotes",
+      "target_price": 5.3,
+      "raw_drop_pct": 0.0,
+      "p10": 0.0,
+      "p50": 0.0,
+      "p90": 0.00028,
+      "covered": true
+    },
+    {
+      "retailer": "plazavea",
+      "departamento": "congelados",
+      "target_price": 36.9,
+      "raw_drop_pct": 0.01084,
+      "p10": 0.0,
+      "p50": 0.0,
+      "p90": 0.06572,
+      "covered": true
+    },
+    {
+      "retailer": "plazavea",
+      "departamento": "vinos, licores y cervezas",
+      "target_price": 69.9,
+      "raw_drop_pct": 0.01431,
+      "p10": 0.0,
+      "p50": 0.0,
+      "p90": 0.10486,
+      "covered": true
+    },
+    {
+      "retailer": "plazavea",
+      "departamento": "vinos, licores y cervezas",
+      "target_price": 27.9,
+      "raw_drop_pct": 0.0,
+      "p10": 0.0,
+      "p50": 0.0,
+      "p90": 0.10929,
+      "covered": true
+    },
+    {
+      "retailer": "plazavea",
+      "departamento": "abarrotes",
+      "target_price": 16.8,
+      "raw_drop_pct": 0.02381,
+      "p10": 0.0,
+      "p50": 0.0,
+      "p90": 0.0045,
+      "covered": false
+    },
+    {
+      "retailer": "plazavea",
+      "departamento": "bebidas",
+      "target_price": 12.9,
+      "raw_drop_pct": 0.03876,
+      "p10": 0.0,
+      "p50": 0.0,
+      "p90": 0.10498,
+      "covered": true
+    },
+    {
+      "retailer": "plazavea",
+      "departamento": "quesos y fiambres",
+      "target_price": 7.9,
+      "raw_drop_pct": 0.0,
+      "p10": 0.0,
+      "p50": 0.0,
+      "p90": 0.14564,
+      "covered": true
+    },
+    {
+      "retailer": "plazavea",
+      "departamento": "desayunos",
+      "target_price": 13.9,
+      "raw_drop_pct": 0.0,
+      "p10": 0.0,
+      "p50": 0.0,
+      "p90": 0.12119,
+      "covered": true
+    },
+    {
+      "retailer": "plazavea",
+      "departamento": "abarrotes",
+      "target_price": 1.7,
+      "raw_drop_pct": 0.11765,
+      "p10": 0.0,
+      "p50": 0.0,
+      "p90": 0.00018,
+      "covered": false
+    },
+    {
+      "retailer": "plazavea",
+      "departamento": "desayunos",
+      "target_price": 19.7,
+      "raw_drop_pct": 0.0203,
+      "p10": 0.0,
+      "p50": 0.0,
+      "p90": 0.14321,
+      "covered": true
+    },
+    {
+      "retailer": "plazavea",
+      "departamento": "quesos y fiambres",
+      "target_price": 13.5,
+      "raw_drop_pct": 0.3037,
+      "p10": 0.0,
+      "p50": 0.12113,
+      "p90": 0.20532,
+      "covered": false
+    },
+    {
+      "retailer": "plazavea",
+      "departamento": "panader\u00eda y pasteler\u00eda",
+      "target_price": 4.0,
+      "raw_drop_pct": 0.0,
+      "p10": 0.0,
+      "p50": 0.0,
+      "p90": 0.03266,
+      "covered": true
+    },
+    {
+      "retailer": "plazavea",
+      "departamento": "abarrotes",
+      "target_price": 5.4,
+      "raw_drop_pct": 0.03704,
+      "p10": 0.0,
+      "p50": 0.0,
+      "p90": 0.02482,
+      "covered": false
+    },
+    {
+      "retailer": "plazavea",
+      "departamento": "panader\u00eda y pasteler\u00eda",
+      "target_price": 14.29,
+      "raw_drop_pct": 0.0,
+      "p10": 0.0,
+      "p50": 0.0,
+      "p90": 0.07505,
+      "covered": true
+    },
+    {
+      "retailer": "plazavea",
+      "departamento": "mascotas",
+      "target_price": 79.9,
+      "raw_drop_pct": 0.0,
+      "p10": 0.0,
+      "p50": 0.0,
+      "p90": 0.14034,
+      "covered": true
+    },
+    {
+      "retailer": "plazavea",
+      "departamento": "vinos, licores y cervezas",
+      "target_price": 36.9,
+      "raw_drop_pct": 0.0,
+      "p10": 0.0,
+      "p50": 0.0,
+      "p90": 0.12651,
+      "covered": true
+    },
+    {
+      "retailer": "plazavea",
+      "departamento": "cuidado personal y salud",
+      "target_price": 15.0,
+      "raw_drop_pct": 0.0,
+      "p10": 0.0,
+      "p50": 0.0,
+      "p90": 0.07386,
+      "covered": true
+    },
+    {
+      "retailer": "plazavea",
+      "departamento": "cuidado personal y salud",
+      "target_price": 35.9,
+      "raw_drop_pct": 0.0,
+      "p10": 0.0,
+      "p50": 0.0,
+      "p90": 0.11589,
+      "covered": true
+    },
+    {
+      "retailer": "plazavea",
+      "departamento": "cuidado personal y salud",
+      "target_price": 24.9,
+      "raw_drop_pct": 0.16064,
+      "p10": 0.0,
+      "p50": 0.0,
+      "p90": 0.11123,
+      "covered": false
+    },
+    {
+      "retailer": "plazavea",
+      "departamento": "abarrotes",
+      "target_price": 4.5,
+      "raw_drop_pct": 0.0,
+      "p10": 0.0,
+      "p50": 0.0,
+      "p90": 0.00022,
+      "covered": true
+    },
+    {
+      "retailer": "plazavea",
+      "departamento": "desayunos",
+      "target_price": 7.3,
+      "raw_drop_pct": 0.0137,
+      "p10": 0.0,
+      "p50": 0.0,
+      "p90": 0.12056,
+      "covered": true
+    },
+    {
+      "retailer": "plazavea",
+      "departamento": "vinos, licores y cervezas",
+      "target_price": 8.9,
+      "raw_drop_pct": 0.0,
+      "p10": 0.0,
+      "p50": 0.0,
+      "p90": 0.08201,
+      "covered": true
+    },
+    {
+      "retailer": "plazavea",
+      "departamento": "vinos, licores y cervezas",
+      "target_price": 17.9,
+      "raw_drop_pct": 0.0,
+      "p10": 0.0,
+      "p50": 0.0,
+      "p90": 0.09483,
+      "covered": true
+    },
+    {
+      "retailer": "plazavea",
+      "departamento": "vinos, licores y cervezas",
+      "target_price": 999.9,
+      "raw_drop_pct": 0.0,
+      "p10": 0.0,
+      "p50": 0.0,
+      "p90": 0.13829,
+      "covered": true
+    },
+    {
+      "retailer": "plazavea",
+      "departamento": "vinos, licores y cervezas",
+      "target_price": 44.9,
+      "raw_drop_pct": 0.0,
+      "p10": 0.0,
+      "p50": 0.0,
+      "p90": 0.08741,
+      "covered": true
+    },
+    {
+      "retailer": "plazavea",
+      "departamento": "vinos, licores y cervezas",
+      "target_price": 16.9,
+      "raw_drop_pct": 0.0,
+      "p10": 0.0,
+      "p50": 0.0,
+      "p90": 0.09483,
+      "covered": true
+    },
+    {
+      "retailer": "plazavea",
+      "departamento": "cuidado personal y salud",
+      "target_price": 11.9,
+      "raw_drop_pct": 0.0,
+      "p10": 0.0,
+      "p50": 0.0,
+      "p90": 0.08963,
+      "covered": true
+    },
+    {
+      "retailer": "plazavea",
+      "departamento": "desayunos",
+      "target_price": 28.9,
+      "raw_drop_pct": 0.0,
+      "p10": 0.0,
+      "p50": 0.0,
+      "p90": 0.07154,
+      "covered": true
+    },
+    {
+      "retailer": "plazavea",
+      "departamento": "abarrotes",
+      "target_price": 29.9,
+      "raw_drop_pct": 0.0,
+      "p10": 0.0,
+      "p50": 0.0,
+      "p90": 0.03941,
+      "covered": true
+    },
+    {
+      "retailer": "plazavea",
+      "departamento": "bebidas",
+      "target_price": 3.9,
+      "raw_drop_pct": 0.0,
+      "p10": 0.0,
+      "p50": 0.0,
+      "p90": 0.07976,
+      "covered": true
+    },
+    {
+      "retailer": "plazavea",
+      "departamento": "pollo rostizado y comidas preparadas",
+      "target_price": 22.9,
+      "raw_drop_pct": 0.0,
+      "p10": 0.0,
+      "p50": 0.0,
+      "p90": 0.07202,
+      "covered": true
+    },
+    {
+      "retailer": "plazavea",
+      "departamento": "quesos y fiambres",
+      "target_price": 26.9,
+      "raw_drop_pct": 0.0,
+      "p10": 0.0,
+      "p50": 0.0,
+      "p90": 0.1664,
+      "covered": true
+    },
+    {
+      "retailer": "plazavea",
+      "departamento": "quesos y fiambres",
+      "target_price": 13.5,
+      "raw_drop_pct": 0.0,
+      "p10": 0.0,
+      "p50": 0.0,
+      "p90": 0.16916,
+      "covered": true
+    },
+    {
+      "retailer": "plazavea",
+      "departamento": "limpieza",
+      "target_price": 24.9,
+      "raw_drop_pct": 0.00803,
+      "p10": 0.0,
+      "p50": 0.0,
+      "p90": 0.11394,
+      "covered": true
+    },
+    {
+      "retailer": "plazavea",
+      "departamento": "quesos y fiambres",
+      "target_price": 15.5,
+      "raw_drop_pct": 0.03871,
+      "p10": 0.0,
+      "p50": 0.0,
+      "p90": 0.09564,
+      "covered": true
+    },
+    {
+      "retailer": "plazavea",
+      "departamento": "frutas y verduras",
+      "target_price": 14.5,
+      "raw_drop_pct": 0.0,
+      "p10": 0.0,
+      "p50": 0.0,
+      "p90": 0.04022,
+      "covered": true
+    },
+    {
+      "retailer": "tottus",
+      "departamento": "alimentos y bebidas",
+      "target_price": 8.2,
+      "raw_drop_pct": 0.0,
+      "p10": 0.0,
+      "p50": 0.0,
+      "p90": 0.00034,
+      "covered": true
+    },
+    {
+      "retailer": "tottus",
+      "departamento": "alimentos y bebidas",
+      "target_price": 5.9,
+      "raw_drop_pct": 0.0,
+      "p10": 0.0,
+      "p50": 0.0,
+      "p90": 0.00034,
+      "covered": true
+    },
+    {
+      "retailer": "tottus",
+      "departamento": "alimentos y bebidas",
+      "target_price": 11.5,
+      "raw_drop_pct": 0.0,
+      "p10": 0.0,
+      "p50": 0.0,
+      "p90": 0.00344,
+      "covered": true
+    },
+    {
+      "retailer": "tottus",
+      "departamento": "belleza, higiene y salud",
+      "target_price": 15.9,
+      "raw_drop_pct": 0.0,
+      "p10": 0.0,
+      "p50": 0.0,
+      "p90": 0.04476,
+      "covered": true
+    },
+    {
+      "retailer": "tottus",
+      "departamento": "alimentos y bebidas",
+      "target_price": 18.7,
+      "raw_drop_pct": 0.02139,
+      "p10": 0.0,
+      "p50": 0.0,
+      "p90": 0.02411,
+      "covered": true
+    },
+    {
+      "retailer": "tottus",
+      "departamento": "alimentos y bebidas",
+      "target_price": 8.2,
+      "raw_drop_pct": 0.0,
+      "p10": 0.0,
+      "p50": 0.0,
+      "p90": 0.00034,
+      "covered": true
+    },
+    {
+      "retailer": "tottus",
+      "departamento": "alimentos y bebidas",
+      "target_price": 3.8,
+      "raw_drop_pct": 0.0,
+      "p10": 0.0,
+      "p50": 0.0,
+      "p90": 0.1122,
+      "covered": true
+    },
+    {
+      "retailer": "tottus",
+      "departamento": "alimentos y bebidas",
+      "target_price": 36.6,
+      "raw_drop_pct": 0.19399,
+      "p10": 0.0,
+      "p50": 0.0,
+      "p90": 0.00435,
+      "covered": false
+    },
+    {
+      "retailer": "tottus",
+      "departamento": "belleza, higiene y salud",
+      "target_price": 23.9,
+      "raw_drop_pct": 0.0,
+      "p10": -0.00169,
+      "p50": 0.0,
+      "p90": 0.0735,
+      "covered": true
+    },
+    {
+      "retailer": "tottus",
+      "departamento": "alimentos y bebidas",
+      "target_price": 3.49,
+      "raw_drop_pct": 0.0,
+      "p10": 0.0,
+      "p50": 0.0,
+      "p90": 0.00023,
+      "covered": true
+    },
+    {
+      "retailer": "tottus",
+      "departamento": "alimentos y bebidas",
+      "target_price": 7.3,
+      "raw_drop_pct": 0.49315,
+      "p10": 0.0,
+      "p50": 0.0,
+      "p90": 0.00034,
+      "covered": false
+    },
+    {
+      "retailer": "tottus",
+      "departamento": "alimentos y bebidas",
+      "target_price": 89.9,
+      "raw_drop_pct": 0.0,
+      "p10": 0.0,
+      "p50": 0.0,
+      "p90": 0.05621,
+      "covered": true
+    },
+    {
+      "retailer": "tottus",
+      "departamento": "alimentos y bebidas",
+      "target_price": 7.9,
+      "raw_drop_pct": 0.0,
+      "p10": 0.0,
+      "p50": 0.0,
+      "p90": 0.01798,
+      "covered": true
+    },
+    {
+      "retailer": "tottus",
+      "departamento": "belleza, higiene y salud",
+      "target_price": 15.9,
+      "raw_drop_pct": 0.0,
+      "p10": 0.0,
+      "p50": 0.0,
+      "p90": 0.00717,
+      "covered": true
+    },
+    {
+      "retailer": "tottus",
+      "departamento": "alimentos y bebidas",
+      "target_price": 17.3,
+      "raw_drop_pct": 0.5,
+      "p10": 0.0,
+      "p50": 0.0,
+      "p90": 0.02034,
+      "covered": false
+    },
+    {
+      "retailer": "tottus",
+      "departamento": "alimentos y bebidas",
+      "target_price": 14.6,
+      "raw_drop_pct": 0.02123,
+      "p10": 0.0,
+      "p50": 0.0,
+      "p90": 0.00998,
+      "covered": false
+    },
+    {
+      "retailer": "tottus",
+      "departamento": "belleza, higiene y salud",
+      "target_price": 32.5,
+      "raw_drop_pct": 0.0,
+      "p10": -0.00346,
+      "p50": 0.0,
+      "p90": 0.06839,
+      "covered": true
+    },
+    {
+      "retailer": "tottus",
+      "departamento": "belleza, higiene y salud",
+      "target_price": 27.9,
+      "raw_drop_pct": 0.0,
+      "p10": 0.0,
+      "p50": 0.0,
+      "p90": 0.02191,
+      "covered": true
+    },
+    {
+      "retailer": "tottus",
+      "departamento": "\u00fatiles de aseo y limpieza",
+      "target_price": 11.9,
+      "raw_drop_pct": 0.0,
+      "p10": 0.0,
+      "p50": 0.0,
+      "p90": 0.00071,
+      "covered": true
+    },
+    {
+      "retailer": "tottus",
+      "departamento": "belleza, higiene y salud",
+      "target_price": 13.79,
+      "raw_drop_pct": -0.00798,
+      "p10": 0.0,
+      "p50": 0.0,
+      "p90": 0.06766,
+      "covered": false
+    },
+    {
+      "retailer": "tottus",
+      "departamento": "alimentos y bebidas",
+      "target_price": 8.2,
+      "raw_drop_pct": 0.0,
+      "p10": 0.0,
+      "p50": 0.0,
+      "p90": 0.00735,
+      "covered": true
+    },
+    {
+      "retailer": "tottus",
+      "departamento": "belleza, higiene y salud",
+      "target_price": 17.9,
+      "raw_drop_pct": 0.05587,
+      "p10": 0.0,
+      "p50": 0.0,
+      "p90": 0.01918,
+      "covered": false
+    },
+    {
+      "retailer": "tottus",
+      "departamento": "alimentos y bebidas",
+      "target_price": 13.9,
+      "raw_drop_pct": 0.0,
+      "p10": 0.0,
+      "p50": 0.0,
+      "p90": 0.02034,
+      "covered": true
+    },
+    {
+      "retailer": "tottus",
+      "departamento": "alimentos y bebidas",
+      "target_price": 3.69,
+      "raw_drop_pct": 0.13279,
+      "p10": 0.0,
+      "p50": 0.0,
+      "p90": 0.00023,
+      "covered": false
+    },
+    {
+      "retailer": "tottus",
+      "departamento": "alimentos y bebidas",
+      "target_price": 4.0,
+      "raw_drop_pct": 0.0,
+      "p10": 0.0,
+      "p50": 0.0,
+      "p90": 0.00015,
+      "covered": true
+    },
+    {
+      "retailer": "tottus",
+      "departamento": "alimentos y bebidas",
+      "target_price": 37.9,
+      "raw_drop_pct": 0.0,
+      "p10": 0.0,
+      "p50": 0.0,
+      "p90": 0.03902,
+      "covered": true
+    },
+    {
+      "retailer": "tottus",
+      "departamento": "belleza, higiene y salud",
+      "target_price": 19.7,
+      "raw_drop_pct": 0.0,
+      "p10": 0.0,
+      "p50": 0.0,
+      "p90": 0.04438,
+      "covered": true
+    },
+    {
+      "retailer": "tottus",
+      "departamento": "alimentos y bebidas",
+      "target_price": 11.0,
+      "raw_drop_pct": 0.0,
+      "p10": -0.00175,
+      "p50": 0.0,
+      "p90": 0.0,
+      "covered": true
+    },
+    {
+      "retailer": "tottus",
+      "departamento": "\u00fatiles de aseo y limpieza",
+      "target_price": 6.4,
+      "raw_drop_pct": 0.26562,
+      "p10": 0.0,
+      "p50": 0.0,
+      "p90": 0.01462,
+      "covered": false
+    },
+    {
+      "retailer": "tottus",
+      "departamento": "alimentos y bebidas",
+      "target_price": 7.9,
+      "raw_drop_pct": 0.01266,
+      "p10": 0.0,
+      "p50": 0.00953,
+      "p90": 0.21593,
+      "covered": true
+    },
+    {
+      "retailer": "tottus",
+      "departamento": "\u00fatiles de aseo y limpieza",
+      "target_price": 6.4,
+      "raw_drop_pct": 0.0,
+      "p10": 0.0,
+      "p50": 0.0,
+      "p90": 0.01462,
+      "covered": true
+    },
+    {
+      "retailer": "tottus",
+      "departamento": "alimentos y bebidas",
+      "target_price": 8.9,
+      "raw_drop_pct": 0.0,
+      "p10": 0.0,
+      "p50": 0.0,
+      "p90": 0.00034,
+      "covered": true
+    },
+    {
+      "retailer": "tottus",
+      "departamento": "alimentos y bebidas",
+      "target_price": 5.2,
+      "raw_drop_pct": 0.0,
+      "p10": 0.0,
+      "p50": 0.0,
+      "p90": 0.04254,
+      "covered": true
+    },
+    {
+      "retailer": "tottus",
+      "departamento": "belleza, higiene y salud",
+      "target_price": 19.7,
+      "raw_drop_pct": -0.01015,
+      "p10": 0.0,
+      "p50": 0.0,
+      "p90": 0.00896,
+      "covered": false
+    },
+    {
+      "retailer": "tottus",
+      "departamento": "belleza, higiene y salud",
+      "target_price": 30.2,
+      "raw_drop_pct": 0.14172,
+      "p10": 0.0,
+      "p50": 0.0,
+      "p90": 0.02922,
+      "covered": false
+    },
+    {
+      "retailer": "tottus",
+      "departamento": "alimentos y bebidas",
+      "target_price": 23.8,
+      "raw_drop_pct": 0.0,
+      "p10": 0.0,
+      "p50": 0.0,
+      "p90": 0.00353,
+      "covered": true
+    },
+    {
+      "retailer": "tottus",
+      "departamento": "alimentos y bebidas",
+      "target_price": 7.9,
+      "raw_drop_pct": 0.0,
+      "p10": 0.0,
+      "p50": 0.0,
+      "p90": 0.00034,
+      "covered": true
+    },
+    {
+      "retailer": "tottus",
+      "departamento": "belleza, higiene y salud",
+      "target_price": 12.5,
+      "raw_drop_pct": 0.024,
+      "p10": 0.0,
+      "p50": 0.0,
+      "p90": 0.12139,
+      "covered": true
+    },
+    {
+      "retailer": "tottus",
+      "departamento": "\u00fatiles de aseo y limpieza",
+      "target_price": 6.5,
+      "raw_drop_pct": 0.06154,
+      "p10": 0.0,
+      "p50": 0.0,
+      "p90": 0.01462,
+      "covered": false
+    },
+    {
+      "retailer": "tottus",
+      "departamento": "alimentos y bebidas",
+      "target_price": 6.0,
+      "raw_drop_pct": 0.26667,
+      "p10": 0.0,
+      "p50": 0.0,
+      "p90": 0.00034,
+      "covered": false
+    },
+    {
+      "retailer": "tottus",
+      "departamento": "alimentos y bebidas",
+      "target_price": 8.9,
+      "raw_drop_pct": 0.0,
+      "p10": 0.0,
+      "p50": 0.0,
+      "p90": 0.00034,
+      "covered": true
+    },
+    {
+      "retailer": "tottus",
+      "departamento": "belleza, higiene y salud",
+      "target_price": 19.7,
+      "raw_drop_pct": 0.0203,
+      "p10": 0.0,
+      "p50": 0.0,
+      "p90": 0.02464,
+      "covered": true
+    },
+    {
+      "retailer": "tottus",
+      "departamento": "alimentos y bebidas",
+      "target_price": 2.2,
+      "raw_drop_pct": 0.04545,
+      "p10": 0.0,
+      "p50": 0.0,
+      "p90": 0.00024,
+      "covered": false
+    },
+    {
+      "retailer": "tottus",
+      "departamento": "alimentos y bebidas",
+      "target_price": 2.0,
+      "raw_drop_pct": 0.0,
+      "p10": 0.0,
+      "p50": 0.0,
+      "p90": 0.00024,
+      "covered": true
+    },
+    {
+      "retailer": "tottus",
+      "departamento": "mascotas",
+      "target_price": 5.9,
+      "raw_drop_pct": 0.0,
+      "p10": 0.0,
+      "p50": 0.0,
+      "p90": 0.0,
+      "covered": true
+    },
+    {
+      "retailer": "tottus",
+      "departamento": "belleza, higiene y salud",
+      "target_price": 26.9,
+      "raw_drop_pct": 0.0,
+      "p10": 0.0,
+      "p50": 0.0,
+      "p90": 0.00047,
+      "covered": true
+    },
+    {
+      "retailer": "tottus",
+      "departamento": "alimentos y bebidas",
+      "target_price": 1.99,
+      "raw_drop_pct": 0.0,
+      "p10": 0.0,
+      "p50": 0.0,
+      "p90": 0.00024,
+      "covered": true
+    },
+    {
+      "retailer": "tottus",
+      "departamento": "alimentos y bebidas",
+      "target_price": 27.9,
+      "raw_drop_pct": 0.03584,
+      "p10": 0.0,
+      "p50": 0.0,
+      "p90": 0.02411,
+      "covered": false
+    },
+    {
+      "retailer": "tottus",
+      "departamento": "\u00fatiles de aseo y limpieza",
+      "target_price": 29.9,
+      "raw_drop_pct": 0.0,
+      "p10": 0.0,
+      "p50": 0.0027,
+      "p90": 0.12524,
+      "covered": true
+    },
+    {
+      "retailer": "tottus",
+      "departamento": "mascotas",
+      "target_price": 5.9,
+      "raw_drop_pct": 0.0,
+      "p10": 0.0,
+      "p50": 0.0,
+      "p90": 0.0,
+      "covered": true
+    },
+    {
+      "retailer": "tottus",
+      "departamento": "\u00fatiles de aseo y limpieza",
+      "target_price": 10.79,
+      "raw_drop_pct": 0.01854,
+      "p10": 0.0,
+      "p50": 0.0,
+      "p90": 0.02679,
+      "covered": true
+    },
+    {
+      "retailer": "tottus",
+      "departamento": "alimentos y bebidas",
+      "target_price": 9.5,
+      "raw_drop_pct": 0.0,
+      "p10": 0.0,
+      "p50": 0.0,
+      "p90": 0.01795,
+      "covered": true
+    },
+    {
+      "retailer": "tottus",
+      "departamento": "\u00fatiles de aseo y limpieza",
+      "target_price": 17.4,
+      "raw_drop_pct": 0.02299,
+      "p10": 0.0,
+      "p50": 0.0,
+      "p90": 0.04988,
+      "covered": true
+    },
+    {
+      "retailer": "tottus",
+      "departamento": "\u00fatiles de aseo y limpieza",
+      "target_price": 8.8,
+      "raw_drop_pct": 0.0,
+      "p10": 0.0,
+      "p50": 0.0,
+      "p90": 0.01918,
+      "covered": true
+    },
+    {
+      "retailer": "tottus",
+      "departamento": "alimentos y bebidas",
+      "target_price": 6.2,
+      "raw_drop_pct": 0.14516,
+      "p10": 0.0,
+      "p50": 0.0,
+      "p90": 0.00034,
+      "covered": false
+    },
+    {
+      "retailer": "tottus",
+      "departamento": "belleza, higiene y salud",
+      "target_price": 18.0,
+      "raw_drop_pct": 0.0,
+      "p10": 0.0,
+      "p50": 0.0,
+      "p90": 0.01085,
+      "covered": true
+    },
+    {
+      "retailer": "tottus",
+      "departamento": "alimentos y bebidas",
+      "target_price": 4.9,
+      "raw_drop_pct": 0.0,
+      "p10": 0.0,
+      "p50": 0.0,
+      "p90": 0.00028,
+      "covered": true
+    },
+    {
+      "retailer": "tottus",
+      "departamento": "\u00fatiles de aseo y limpieza",
+      "target_price": 20.9,
+      "raw_drop_pct": 0.0,
+      "p10": 0.0,
+      "p50": 0.0,
+      "p90": 0.03782,
+      "covered": true
+    },
+    {
+      "retailer": "tottus",
+      "departamento": "belleza, higiene y salud",
+      "target_price": 15.9,
+      "raw_drop_pct": 0.0,
+      "p10": 0.0,
+      "p50": 0.0,
+      "p90": 0.04476,
+      "covered": true
+    },
+    {
+      "retailer": "tottus",
+      "departamento": "alimentos y bebidas",
+      "target_price": 7.5,
+      "raw_drop_pct": 0.0,
+      "p10": 0.0,
+      "p50": 0.0,
+      "p90": 0.00034,
+      "covered": true
+    },
+    {
+      "retailer": "tottus",
+      "departamento": "alimentos y bebidas",
+      "target_price": 6.3,
+      "raw_drop_pct": 0.0,
+      "p10": 0.0,
+      "p50": 0.0,
+      "p90": 0.0038,
+      "covered": true
+    },
+    {
+      "retailer": "tottus",
+      "departamento": "belleza, higiene y salud",
+      "target_price": 41.9,
+      "raw_drop_pct": 0.0,
+      "p10": 0.0,
+      "p50": 0.0,
+      "p90": 0.02191,
+      "covered": true
+    },
+    {
+      "retailer": "tottus",
+      "departamento": "alimentos y bebidas",
+      "target_price": 7.0,
+      "raw_drop_pct": 0.0,
+      "p10": 0.0,
+      "p50": 0.0,
+      "p90": 0.00026,
+      "covered": true
+    },
+    {
+      "retailer": "tottus",
+      "departamento": "alimentos y bebidas",
+      "target_price": 3.8,
+      "raw_drop_pct": 0.0,
+      "p10": 0.0,
+      "p50": 0.0,
+      "p90": 0.02214,
+      "covered": true
+    },
+    {
+      "retailer": "tottus",
+      "departamento": "belleza, higiene y salud",
+      "target_price": 32.3,
+      "raw_drop_pct": 0.01238,
+      "p10": 0.0,
+      "p50": 0.0,
+      "p90": 0.1151,
+      "covered": true
+    },
+    {
+      "retailer": "tottus",
+      "departamento": "belleza, higiene y salud",
+      "target_price": 25.9,
+      "raw_drop_pct": 0.0,
+      "p10": 0.0,
+      "p50": 0.0,
+      "p90": 0.04618,
+      "covered": true
+    },
+    {
+      "retailer": "tottus",
+      "departamento": "alimentos y bebidas",
+      "target_price": 12.6,
+      "raw_drop_pct": 0.0,
+      "p10": 0.0,
+      "p50": 0.0,
+      "p90": 0.02034,
+      "covered": true
+    },
+    {
+      "retailer": "tottus",
+      "departamento": "alimentos y bebidas",
+      "target_price": 4.0,
+      "raw_drop_pct": 0.0,
+      "p10": 0.0,
+      "p50": 0.0,
+      "p90": 0.00023,
+      "covered": true
+    },
+    {
+      "retailer": "tottus",
+      "departamento": "alimentos y bebidas",
+      "target_price": 94.9,
+      "raw_drop_pct": 0.02107,
+      "p10": 0.0,
+      "p50": 0.0059,
+      "p90": 0.06112,
+      "covered": true
+    },
+    {
+      "retailer": "wong",
+      "departamento": "abarrotes",
+      "target_price": 2.2,
+      "raw_drop_pct": 0.0,
+      "p10": 0.0,
+      "p50": 0.0,
+      "p90": 0.00018,
+      "covered": true
+    },
+    {
+      "retailer": "wong",
+      "departamento": "higiene, salud y belleza",
+      "target_price": 13.9,
+      "raw_drop_pct": 0.0,
+      "p10": 0.0,
+      "p50": 0.0,
+      "p90": 0.16534,
+      "covered": true
+    },
+    {
+      "retailer": "wong",
+      "departamento": "frutas y verduras",
+      "target_price": 9.89,
+      "raw_drop_pct": 0.0,
+      "p10": 0.0,
+      "p50": 0.0,
+      "p90": 0.05613,
+      "covered": true
+    },
+    {
+      "retailer": "wong",
+      "departamento": "higiene, salud y belleza",
+      "target_price": 17.9,
+      "raw_drop_pct": 0.27933,
+      "p10": 0.0,
+      "p50": 0.0,
+      "p90": 0.14386,
+      "covered": false
+    },
+    {
+      "retailer": "wong",
+      "departamento": "abarrotes",
+      "target_price": 11.0,
+      "raw_drop_pct": -0.17273,
+      "p10": 0.0,
+      "p50": 0.0,
+      "p90": 0.0073,
+      "covered": false
+    },
+    {
+      "retailer": "wong",
+      "departamento": "abarrotes",
+      "target_price": 74.9,
+      "raw_drop_pct": 0.0,
+      "p10": 0.0,
+      "p50": 0.0,
+      "p90": 0.00028,
+      "covered": true
+    },
+    {
+      "retailer": "wong",
+      "departamento": "frutas y verduras",
+      "target_price": 12.6,
+      "raw_drop_pct": 0.0,
+      "p10": 0.0,
+      "p50": 0.0,
+      "p90": 0.0501,
+      "covered": true
+    },
+    {
+      "retailer": "wong",
+      "departamento": "abarrotes",
+      "target_price": 16.9,
+      "raw_drop_pct": 0.0,
+      "p10": 0.0,
+      "p50": 0.0,
+      "p90": 0.00028,
+      "covered": true
+    },
+    {
+      "retailer": "wong",
+      "departamento": "carnes, aves y pescados",
+      "target_price": 19.95,
+      "raw_drop_pct": 0.0,
+      "p10": 0.0,
+      "p50": 0.0,
+      "p90": 0.10245,
+      "covered": true
+    },
+    {
+      "retailer": "wong",
+      "departamento": "aguas y bebidas",
+      "target_price": 9.9,
+      "raw_drop_pct": 0.0,
+      "p10": 0.0,
+      "p50": 0.0,
+      "p90": 0.0,
+      "covered": true
+    },
+    {
+      "retailer": "wong",
+      "departamento": "embutidos y fiambres",
+      "target_price": 4.5,
+      "raw_drop_pct": 0.0,
+      "p10": 0.0,
+      "p50": 0.0,
+      "p90": 0.22244,
+      "covered": true
+    },
+    {
+      "retailer": "wong",
+      "departamento": "desayuno",
+      "target_price": 22.9,
+      "raw_drop_pct": 0.0,
+      "p10": 0.0,
+      "p50": 0.00314,
+      "p90": 0.18347,
+      "covered": true
+    },
+    {
+      "retailer": "wong",
+      "departamento": "desayuno",
+      "target_price": 24.9,
+      "raw_drop_pct": 0.04016,
+      "p10": 0.0,
+      "p50": 0.05675,
+      "p90": 0.22414,
+      "covered": true
+    },
+    {
+      "retailer": "wong",
+      "departamento": "limpieza",
+      "target_price": 8.9,
+      "raw_drop_pct": 0.0,
+      "p10": 0.0,
+      "p50": 0.0,
+      "p90": 0.08166,
+      "covered": true
+    },
+    {
+      "retailer": "wong",
+      "departamento": "abarrotes",
+      "target_price": 14.5,
+      "raw_drop_pct": 0.0,
+      "p10": 0.0,
+      "p50": 0.0,
+      "p90": 0.00028,
+      "covered": true
+    },
+    {
+      "retailer": "wong",
+      "departamento": "higiene, salud y belleza",
+      "target_price": 13.5,
+      "raw_drop_pct": 0.34074,
+      "p10": 0.0,
+      "p50": 0.0,
+      "p90": 0.17224,
+      "covered": false
+    },
+    {
+      "retailer": "wong",
+      "departamento": "abarrotes",
+      "target_price": 15.9,
+      "raw_drop_pct": 0.12579,
+      "p10": 0.0,
+      "p50": 0.0,
+      "p90": 0.0073,
+      "covered": false
+    },
+    {
+      "retailer": "wong",
+      "departamento": "abarrotes",
+      "target_price": 8.3,
+      "raw_drop_pct": 0.0,
+      "p10": 0.0,
+      "p50": 0.0,
+      "p90": 0.01033,
+      "covered": true
+    },
+    {
+      "retailer": "wong",
+      "departamento": "cervezas, vinos y licores",
+      "target_price": 99.9,
+      "raw_drop_pct": 0.0,
+      "p10": 0.0,
+      "p50": 0.01733,
+      "p90": 0.10069,
+      "covered": true
+    },
+    {
+      "retailer": "wong",
+      "departamento": "limpieza",
+      "target_price": 19.5,
+      "raw_drop_pct": 0.0,
+      "p10": 0.0,
+      "p50": 0.0,
+      "p90": 0.07202,
+      "covered": true
+    },
+    {
+      "retailer": "wong",
+      "departamento": "abarrotes",
+      "target_price": 20.5,
+      "raw_drop_pct": 0.0,
+      "p10": 0.0,
+      "p50": 0.0,
+      "p90": 0.0073,
+      "covered": true
+    },
+    {
+      "retailer": "wong",
+      "departamento": "mascotas",
+      "target_price": 21.9,
+      "raw_drop_pct": 0.0,
+      "p10": 0.0,
+      "p50": 0.0,
+      "p90": 4e-05,
+      "covered": true
+    },
+    {
+      "retailer": "wong",
+      "departamento": "abarrotes",
+      "target_price": 10.9,
+      "raw_drop_pct": 0.0,
+      "p10": 0.0,
+      "p50": 0.0,
+      "p90": 0.00028,
+      "covered": true
+    },
+    {
+      "retailer": "wong",
+      "departamento": "higiene, salud y belleza",
+      "target_price": 35.9,
+      "raw_drop_pct": 0.0,
+      "p10": 0.0,
+      "p50": 0.0,
+      "p90": 0.17109,
+      "covered": true
+    },
+    {
+      "retailer": "wong",
+      "departamento": "carnes, aves y pescados",
+      "target_price": 21.5,
+      "raw_drop_pct": 0.0,
+      "p10": 0.0,
+      "p50": 0.0,
+      "p90": 0.12499,
+      "covered": true
+    },
+    {
+      "retailer": "wong",
+      "departamento": "cervezas, vinos y licores",
+      "target_price": 260.0,
+      "raw_drop_pct": 0.0,
+      "p10": 0.0,
+      "p50": 0.0,
+      "p90": 0.0,
+      "covered": true
+    },
+    {
+      "retailer": "wong",
+      "departamento": "abarrotes",
+      "target_price": 22.9,
+      "raw_drop_pct": 0.0,
+      "p10": 0.0,
+      "p50": 0.0,
+      "p90": 0.00028,
+      "covered": true
+    },
+    {
+      "retailer": "wong",
+      "departamento": "embutidos y fiambres",
+      "target_price": 19.53,
+      "raw_drop_pct": 0.0,
+      "p10": 0.0,
+      "p50": 0.0,
+      "p90": 0.07188,
+      "covered": true
+    },
+    {
+      "retailer": "wong",
+      "departamento": "higiene, salud y belleza",
+      "target_price": 22.9,
+      "raw_drop_pct": 0.0,
+      "p10": 0.0,
+      "p50": 0.0,
+      "p90": 0.16258,
+      "covered": true
+    },
+    {
+      "retailer": "wong",
+      "departamento": "limpieza",
+      "target_price": 12.7,
+      "raw_drop_pct": 0.0,
+      "p10": 0.0,
+      "p50": 0.0,
+      "p90": 0.12939,
+      "covered": true
+    },
+    {
+      "retailer": "wong",
+      "departamento": "frutas y verduras",
+      "target_price": 4.3,
+      "raw_drop_pct": 0.0,
+      "p10": 0.0,
+      "p50": 0.0,
+      "p90": 0.21077,
+      "covered": true
+    },
+    {
+      "retailer": "wong",
+      "departamento": "embutidos y fiambres",
+      "target_price": 13.5,
+      "raw_drop_pct": 0.0,
+      "p10": 0.0,
+      "p50": 0.0,
+      "p90": 0.17788,
+      "covered": true
+    },
+    {
+      "retailer": "wong",
+      "departamento": "cervezas, vinos y licores",
+      "target_price": 37.9,
+      "raw_drop_pct": 0.0,
+      "p10": 0.0,
+      "p50": 0.0,
+      "p90": 0.0,
+      "covered": true
+    },
+    {
+      "retailer": "wong",
+      "departamento": "congelados",
+      "target_price": 33.5,
+      "raw_drop_pct": 0.0,
+      "p10": 0.0,
+      "p50": 0.0,
+      "p90": 0.00643,
+      "covered": true
+    },
+    {
+      "retailer": "wong",
+      "departamento": "cervezas, vinos y licores",
+      "target_price": 24.9,
+      "raw_drop_pct": 0.0,
+      "p10": 0.0,
+      "p50": 0.0,
+      "p90": 0.03087,
+      "covered": true
+    },
+    {
+      "retailer": "wong",
+      "departamento": "higiene, salud y belleza",
+      "target_price": 64.9,
+      "raw_drop_pct": 0.27735,
+      "p10": 0.0,
+      "p50": 0.0,
+      "p90": 0.17497,
+      "covered": false
+    },
+    {
+      "retailer": "wong",
+      "departamento": "abarrotes",
+      "target_price": 3.6,
+      "raw_drop_pct": 0.05556,
+      "p10": 0.0,
+      "p50": 0.06864,
+      "p90": 0.11409,
+      "covered": true
+    },
+    {
+      "retailer": "wong",
+      "departamento": "mascotas",
+      "target_price": 9.9,
+      "raw_drop_pct": 0.0,
+      "p10": 0.0,
+      "p50": 0.0,
+      "p90": 0.0,
+      "covered": true
+    },
+    {
+      "retailer": "wong",
+      "departamento": "cervezas, vinos y licores",
+      "target_price": 33.9,
+      "raw_drop_pct": 0.0,
+      "p10": 0.0,
+      "p50": 0.0,
+      "p90": 0.0,
+      "covered": true
+    },
+    {
+      "retailer": "wong",
+      "departamento": "abarrotes",
+      "target_price": 8.5,
+      "raw_drop_pct": 0.0,
+      "p10": 0.0,
+      "p50": 0.0,
+      "p90": 0.00028,
+      "covered": true
+    },
+    {
+      "retailer": "wong",
+      "departamento": "abarrotes",
+      "target_price": 3.7,
+      "raw_drop_pct": 0.0,
+      "p10": 0.0,
+      "p50": 0.0,
+      "p90": 0.00017,
+      "covered": true
+    },
+    {
+      "retailer": "wong",
+      "departamento": "abarrotes",
+      "target_price": 18.5,
+      "raw_drop_pct": 0.0,
+      "p10": 0.0,
+      "p50": 0.0,
+      "p90": 0.00028,
+      "covered": true
+    },
+    {
+      "retailer": "wong",
+      "departamento": "desayuno",
+      "target_price": 28.9,
+      "raw_drop_pct": 0.0,
+      "p10": 0.0,
+      "p50": 0.0,
+      "p90": 0.07628,
+      "covered": true
+    },
+    {
+      "retailer": "wong",
+      "departamento": "congelados",
+      "target_price": 12.9,
+      "raw_drop_pct": 0.0,
+      "p10": 0.0,
+      "p50": 0.0,
+      "p90": 0.00643,
+      "covered": true
+    },
+    {
+      "retailer": "wong",
+      "departamento": "limpieza",
+      "target_price": 51.5,
+      "raw_drop_pct": 0.0,
+      "p10": 0.0,
+      "p50": 0.0,
+      "p90": 0.07202,
+      "covered": true
+    },
+    {
+      "retailer": "wong",
+      "departamento": "higiene, salud y belleza",
+      "target_price": 111.9,
+      "raw_drop_pct": 0.0,
+      "p10": 0.0,
+      "p50": 0.0,
+      "p90": 0.16101,
+      "covered": true
+    },
+    {
+      "retailer": "wong",
+      "departamento": "abarrotes",
+      "target_price": 6.7,
+      "raw_drop_pct": -0.1791,
+      "p10": 0.0,
+      "p50": 0.0,
+      "p90": 0.03232,
+      "covered": false
+    },
+    {
+      "retailer": "wong",
+      "departamento": "mascotas",
+      "target_price": 24.9,
+      "raw_drop_pct": 0.0,
+      "p10": 0.0,
+      "p50": 0.0,
+      "p90": 0.0,
+      "covered": true
+    },
+    {
+      "retailer": "wong",
+      "departamento": "congelados",
+      "target_price": 99.9,
+      "raw_drop_pct": 0.0,
+      "p10": 0.0,
+      "p50": 0.0,
+      "p90": 0.00643,
+      "covered": true
+    },
+    {
+      "retailer": "wong",
+      "departamento": "desayuno",
+      "target_price": 4.4,
+      "raw_drop_pct": 0.0,
+      "p10": 0.0,
+      "p50": 0.01905,
+      "p90": 0.1244,
+      "covered": true
+    },
+    {
+      "retailer": "wong",
+      "departamento": "abarrotes",
+      "target_price": 42.5,
+      "raw_drop_pct": 0.0,
+      "p10": 0.0,
+      "p50": 0.0,
+      "p90": 0.00028,
+      "covered": true
+    },
+    {
+      "retailer": "wong",
+      "departamento": "higiene, salud y belleza",
+      "target_price": 30.9,
+      "raw_drop_pct": 0.0,
+      "p10": 0.0,
+      "p50": 0.0,
+      "p90": 0.14102,
+      "covered": true
+    },
+    {
+      "retailer": "wong",
+      "departamento": "cervezas, vinos y licores",
+      "target_price": 62.9,
+      "raw_drop_pct": 0.0,
+      "p10": 0.0,
+      "p50": 0.0,
+      "p90": 0.0,
+      "covered": true
+    },
+    {
+      "retailer": "wong",
+      "departamento": "embutidos y fiambres",
+      "target_price": 10.5,
+      "raw_drop_pct": 0.0,
+      "p10": 0.0,
+      "p50": 0.0,
+      "p90": 0.29298,
+      "covered": true
+    },
+    {
+      "retailer": "wong",
+      "departamento": "carnes, aves y pescados",
+      "target_price": 10.5,
+      "raw_drop_pct": 0.0,
+      "p10": 0.0,
+      "p50": 0.0,
+      "p90": 0.10236,
+      "covered": true
+    },
+    {
+      "retailer": "wong",
+      "departamento": "abarrotes",
+      "target_price": 14.8,
+      "raw_drop_pct": 0.0,
+      "p10": 0.0,
+      "p50": 0.0,
+      "p90": 0.02753,
+      "covered": true
+    },
+    {
+      "retailer": "wong",
+      "departamento": "abarrotes",
+      "target_price": 16.2,
+      "raw_drop_pct": 0.0,
+      "p10": 0.0,
+      "p50": 0.0,
+      "p90": 0.00028,
+      "covered": true
+    },
+    {
+      "retailer": "wong",
+      "departamento": "comidas y rostizados",
+      "target_price": 15.9,
+      "raw_drop_pct": 0.0,
+      "p10": 0.0,
+      "p50": 0.0,
+      "p90": 0.06711,
+      "covered": true
+    },
+    {
+      "retailer": "wong",
+      "departamento": "embutidos y fiambres",
+      "target_price": 19.0,
+      "raw_drop_pct": 0.0,
+      "p10": 0.0,
+      "p50": 0.0,
+      "p90": 0.19221,
+      "covered": true
+    },
+    {
+      "retailer": "wong",
+      "departamento": "limpieza",
+      "target_price": 30.5,
+      "raw_drop_pct": 0.0,
+      "p10": 0.0,
+      "p50": 0.0,
+      "p90": 0.07202,
+      "covered": true
+    },
+    {
+      "retailer": "wong",
+      "departamento": "desayuno",
+      "target_price": 22.9,
+      "raw_drop_pct": 0.0,
+      "p10": 0.0,
+      "p50": 0.0,
+      "p90": 0.08742,
+      "covered": true
+    },
+    {
+      "retailer": "wong",
+      "departamento": "cervezas, vinos y licores",
+      "target_price": 75.3,
+      "raw_drop_pct": 0.0,
+      "p10": 0.0,
+      "p50": 0.02564,
+      "p90": 0.07909,
+      "covered": true
+    },
+    {
+      "retailer": "wong",
+      "departamento": "limpieza",
+      "target_price": 6.9,
+      "raw_drop_pct": 0.0,
+      "p10": 0.0,
+      "p50": 0.0,
+      "p90": 0.08166,
+      "covered": true
+    },
+    {
+      "retailer": "wong",
+      "departamento": "desayuno",
+      "target_price": 19.9,
+      "raw_drop_pct": 0.10553,
+      "p10": 0.0,
+      "p50": 0.0,
+      "p90": 0.17992,
+      "covered": true
+    },
+    {
+      "retailer": "wong",
+      "departamento": "l\u00e1cteos",
+      "target_price": 3.9,
+      "raw_drop_pct": 0.0,
+      "p10": 0.0,
+      "p50": 0.0,
+      "p90": 0.05037,
+      "covered": true
+    },
+    {
+      "retailer": "wong",
+      "departamento": "carnes, aves y pescados",
+      "target_price": 89.9,
+      "raw_drop_pct": 0.0,
+      "p10": 0.0,
+      "p50": 0.0,
+      "p90": 0.12158,
+      "covered": true
+    },
+    {
+      "retailer": "wong",
+      "departamento": "abarrotes",
+      "target_price": 12.9,
+      "raw_drop_pct": 0.0,
+      "p10": 0.0,
+      "p50": 0.0,
+      "p90": 0.00028,
+      "covered": true
+    },
+    {
+      "retailer": "wong",
+      "departamento": "carnes, aves y pescados",
+      "target_price": 123.2,
+      "raw_drop_pct": 0.10795,
+      "p10": 0.0,
+      "p50": 0.0,
+      "p90": 0.13881,
+      "covered": true
+    },
+    {
+      "retailer": "wong",
+      "departamento": "mascotas",
+      "target_price": 9.9,
+      "raw_drop_pct": 0.0,
+      "p10": 0.0,
+      "p50": 0.0,
+      "p90": 0.06711,
+      "covered": true
+    },
+    {
+      "retailer": "wong",
+      "departamento": "higiene, salud y belleza",
+      "target_price": 39.8,
+      "raw_drop_pct": 0.0,
+      "p10": 0.0,
+      "p50": 0.0,
+      "p90": 0.17164,
+      "covered": true
+    },
+    {
+      "retailer": "wong",
+      "departamento": "embutidos y fiambres",
+      "target_price": 15.9,
+      "raw_drop_pct": 0.0,
+      "p10": 0.0,
+      "p50": 0.0,
+      "p90": 0.16585,
+      "covered": true
+    },
+    {
+      "retailer": "wong",
+      "departamento": "desayuno",
+      "target_price": 30.9,
+      "raw_drop_pct": 0.0,
+      "p10": 0.0,
+      "p50": 0.0,
+      "p90": 0.07395,
+      "covered": true
+    },
+    {
+      "retailer": "wong",
+      "departamento": "congelados",
+      "target_price": 30.0,
+      "raw_drop_pct": 0.0,
+      "p10": 0.0,
+      "p50": 0.1014,
+      "p90": 0.13467,
+      "covered": true
+    },
+    {
+      "retailer": "wong",
+      "departamento": "congelados",
+      "target_price": 16.99,
+      "raw_drop_pct": 0.0,
+      "p10": 0.0,
+      "p50": 0.0,
+      "p90": 0.08611,
+      "covered": true
+    },
+    {
+      "retailer": "wong",
+      "departamento": "l\u00e1cteos",
+      "target_price": 15.9,
+      "raw_drop_pct": 0.0,
+      "p10": 0.0,
+      "p50": 0.0,
+      "p90": 0.07312,
+      "covered": true
+    },
+    {
+      "retailer": "wong",
+      "departamento": "abarrotes",
+      "target_price": 3.4,
+      "raw_drop_pct": 0.0,
+      "p10": 0.0,
+      "p50": 0.0,
+      "p90": 0.00017,
+      "covered": true
+    },
+    {
+      "retailer": "wong",
+      "departamento": "cervezas, vinos y licores",
+      "target_price": 89.9,
+      "raw_drop_pct": 0.0,
+      "p10": 0.0,
+      "p50": 0.0,
+      "p90": 0.0,
+      "covered": true
+    },
+    {
+      "retailer": "wong",
+      "departamento": "embutidos y fiambres",
+      "target_price": 16.9,
+      "raw_drop_pct": 0.0,
+      "p10": 0.0,
+      "p50": 0.0,
+      "p90": 0.16051,
+      "covered": true
+    },
+    {
+      "retailer": "wong",
+      "departamento": "desayuno",
+      "target_price": 20.9,
+      "raw_drop_pct": 0.0,
+      "p10": 0.0,
+      "p50": 0.0,
+      "p90": 0.07395,
+      "covered": true
+    },
+    {
+      "retailer": "wong",
+      "departamento": "l\u00e1cteos",
+      "target_price": 87.5,
+      "raw_drop_pct": 0.0,
+      "p10": 0.0,
+      "p50": 0.0,
+      "p90": 0.10285,
+      "covered": true
+    },
+    {
+      "retailer": "wong",
+      "departamento": "desayuno",
+      "target_price": 65.9,
+      "raw_drop_pct": 0.0,
+      "p10": 0.0,
+      "p50": 0.0,
+      "p90": 0.06057,
+      "covered": true
+    },
+    {
+      "retailer": "wong",
+      "departamento": "cervezas, vinos y licores",
+      "target_price": 66.9,
+      "raw_drop_pct": 0.0,
+      "p10": 0.0,
+      "p50": 0.0,
+      "p90": 0.0,
+      "covered": true
+    },
+    {
+      "retailer": "wong",
+      "departamento": "desayuno",
+      "target_price": 4.2,
+      "raw_drop_pct": 0.0,
+      "p10": 0.0,
+      "p50": 0.0,
+      "p90": 0.01224,
+      "covered": true
+    },
+    {
+      "retailer": "wong",
+      "departamento": "cervezas, vinos y licores",
+      "target_price": 118.99,
+      "raw_drop_pct": 0.0,
+      "p10": 0.0,
+      "p50": 0.0,
+      "p90": 0.0,
+      "covered": true
+    },
+    {
+      "retailer": "wong",
+      "departamento": "cervezas, vinos y licores",
+      "target_price": 309.9,
+      "raw_drop_pct": 0.0,
+      "p10": 0.0,
+      "p50": 0.0,
+      "p90": 0.0,
+      "covered": true
+    },
+    {
+      "retailer": "wong",
+      "departamento": "abarrotes",
+      "target_price": 8.5,
+      "raw_drop_pct": 0.0,
+      "p10": 0.0,
+      "p50": 0.0,
+      "p90": 0.00028,
+      "covered": true
+    },
+    {
+      "retailer": "wong",
+      "departamento": "desayuno",
+      "target_price": 24.9,
+      "raw_drop_pct": 0.0,
+      "p10": 0.0,
+      "p50": 0.0,
+      "p90": 0.07395,
+      "covered": true
+    },
+    {
+      "retailer": "wong",
+      "departamento": "higiene, salud y belleza",
+      "target_price": 55.43,
+      "raw_drop_pct": 0.0,
+      "p10": 0.0,
+      "p50": 0.0,
+      "p90": 0.03619,
+      "covered": true
+    },
+    {
+      "retailer": "wong",
+      "departamento": "higiene, salud y belleza",
+      "target_price": 52.9,
+      "raw_drop_pct": 0.0,
+      "p10": 0.0,
+      "p50": 0.0,
+      "p90": 0.17164,
+      "covered": true
+    },
+    {
+      "retailer": "wong",
+      "departamento": "cervezas, vinos y licores",
+      "target_price": 34.9,
+      "raw_drop_pct": 0.0,
+      "p10": 0.0,
+      "p50": 0.0,
+      "p90": 0.0,
+      "covered": true
+    },
+    {
+      "retailer": "wong",
+      "departamento": "higiene, salud y belleza",
+      "target_price": 59.0,
+      "raw_drop_pct": 0.0,
+      "p10": 0.0,
+      "p50": 0.0,
+      "p90": 0.17164,
+      "covered": true
+    },
+    {
+      "retailer": "wong",
+      "departamento": "limpieza",
+      "target_price": 9.9,
+      "raw_drop_pct": 0.0,
+      "p10": 0.0,
+      "p50": 0.0,
+      "p90": 0.08166,
+      "covered": true
+    },
+    {
+      "retailer": "wong",
+      "departamento": "limpieza",
+      "target_price": 3.9,
+      "raw_drop_pct": 0.0,
+      "p10": 0.0,
+      "p50": 0.0,
+      "p90": 0.08155,
+      "covered": true
+    },
+    {
+      "retailer": "wong",
+      "departamento": "mascotas",
+      "target_price": 99.2,
+      "raw_drop_pct": 0.0,
+      "p10": 0.0,
+      "p50": 0.0,
+      "p90": 0.02599,
+      "covered": true
+    },
+    {
+      "retailer": "wong",
+      "departamento": "desayuno",
+      "target_price": 33.9,
+      "raw_drop_pct": 0.0,
+      "p10": 0.0,
+      "p50": 0.0,
+      "p90": 0.03318,
+      "covered": true
+    },
+    {
+      "retailer": "wong",
+      "departamento": "higiene, salud y belleza",
+      "target_price": 20.9,
+      "raw_drop_pct": 0.09569,
+      "p10": 0.0,
+      "p50": 0.04906,
+      "p90": 0.11646,
+      "covered": true
+    },
+    {
+      "retailer": "wong",
+      "departamento": "limpieza",
+      "target_price": 13.9,
+      "raw_drop_pct": 0.0,
+      "p10": 0.0,
+      "p50": 0.0,
+      "p90": 0.08729,
+      "covered": true
+    },
+    {
+      "retailer": "wong",
+      "departamento": "limpieza",
+      "target_price": 25.4,
+      "raw_drop_pct": 0.0,
+      "p10": 0.0,
+      "p50": 0.0,
+      "p90": 0.07202,
+      "covered": true
+    },
+    {
+      "retailer": "wong",
+      "departamento": "desayuno",
+      "target_price": 12.8,
+      "raw_drop_pct": 0.0,
+      "p10": -0.00394,
+      "p50": 0.0,
+      "p90": 0.0,
+      "covered": true
+    },
+    {
+      "retailer": "wong",
+      "departamento": "abarrotes",
+      "target_price": 18.8,
+      "raw_drop_pct": 0.0,
+      "p10": 0.0,
+      "p50": 0.0,
+      "p90": 0.00028,
+      "covered": true
+    },
+    {
+      "retailer": "wong",
+      "departamento": "aguas y bebidas",
+      "target_price": 7.9,
+      "raw_drop_pct": 0.0,
+      "p10": 0.0,
+      "p50": 0.0,
+      "p90": 0.0,
+      "covered": true
+    },
+    {
+      "retailer": "wong",
+      "departamento": "abarrotes",
+      "target_price": 49.9,
+      "raw_drop_pct": 0.0,
+      "p10": 0.0,
+      "p50": 0.0,
+      "p90": 0.00028,
+      "covered": true
+    },
+    {
+      "retailer": "wong",
+      "departamento": "panader\u00eda y pasteler\u00eda",
+      "target_price": 6.5,
+      "raw_drop_pct": 0.0,
+      "p10": 0.0,
+      "p50": 0.0,
+      "p90": 0.03258,
+      "covered": true
+    },
+    {
+      "retailer": "wong",
+      "departamento": "panader\u00eda y pasteler\u00eda",
+      "target_price": 1.99,
+      "raw_drop_pct": 0.0,
+      "p10": 0.0,
+      "p50": 0.0,
+      "p90": 0.07635,
+      "covered": true
+    },
+    {
+      "retailer": "wong",
+      "departamento": "congelados",
+      "target_price": 11.9,
+      "raw_drop_pct": 0.0,
+      "p10": 0.0,
+      "p50": 0.0,
+      "p90": 0.00643,
+      "covered": true
+    },
+    {
+      "retailer": "wong",
+      "departamento": "aguas y bebidas",
+      "target_price": 5.9,
+      "raw_drop_pct": 0.0,
+      "p10": 0.0,
+      "p50": 0.0,
+      "p90": 0.02589,
+      "covered": true
+    },
+    {
+      "retailer": "wong",
+      "departamento": "comidas y rostizados",
+      "target_price": 9.9,
+      "raw_drop_pct": 0.0,
+      "p10": 0.0,
+      "p50": 0.0,
+      "p90": 0.0,
+      "covered": true
+    },
+    {
+      "retailer": "wong",
+      "departamento": "cervezas, vinos y licores",
+      "target_price": 26.9,
+      "raw_drop_pct": 0.0,
+      "p10": 0.0,
+      "p50": 0.0,
+      "p90": 0.0,
+      "covered": true
+    },
+    {
+      "retailer": "wong",
+      "departamento": "limpieza",
+      "target_price": 36.9,
+      "raw_drop_pct": 0.02439,
+      "p10": 0.0,
+      "p50": 0.0,
+      "p90": 0.17907,
+      "covered": true
+    },
+    {
+      "retailer": "wong",
+      "departamento": "higiene, salud y belleza",
+      "target_price": 225.0,
+      "raw_drop_pct": 0.0,
+      "p10": 0.0,
+      "p50": 0.0,
+      "p90": 0.19475,
+      "covered": true
+    },
+    {
+      "retailer": "wong",
+      "departamento": "mascotas",
+      "target_price": 6.9,
+      "raw_drop_pct": 0.0,
+      "p10": 0.0,
+      "p50": 0.0,
+      "p90": 0.0,
+      "covered": true
+    },
+    {
+      "retailer": "wong",
+      "departamento": "cervezas, vinos y licores",
+      "target_price": 88.9,
+      "raw_drop_pct": 0.0,
+      "p10": 0.0,
+      "p50": 0.0,
+      "p90": 0.0,
+      "covered": true
+    },
+    {
+      "retailer": "wong",
+      "departamento": "cervezas, vinos y licores",
+      "target_price": 28.9,
+      "raw_drop_pct": 0.0,
+      "p10": 0.0,
+      "p50": 0.0,
+      "p90": 0.0,
+      "covered": true
+    },
+    {
+      "retailer": "wong",
+      "departamento": "limpieza",
+      "target_price": 12.5,
+      "raw_drop_pct": 0.0,
+      "p10": 0.0,
+      "p50": 0.0,
+      "p90": 0.07849,
+      "covered": true
+    },
+    {
+      "retailer": "wong",
+      "departamento": "limpieza",
+      "target_price": 15.9,
+      "raw_drop_pct": 0.0,
+      "p10": 0.0,
+      "p50": 0.0,
+      "p90": 0.08166,
+      "covered": true
+    },
+    {
+      "retailer": "wong",
+      "departamento": "limpieza",
+      "target_price": 167.6,
+      "raw_drop_pct": 0.0,
+      "p10": 0.0,
+      "p50": 0.0,
+      "p90": 0.07202,
+      "covered": true
+    },
+    {
+      "retailer": "wong",
+      "departamento": "abarrotes",
+      "target_price": 32.9,
+      "raw_drop_pct": 0.0,
+      "p10": 0.0,
+      "p50": 0.0,
+      "p90": 0.00028,
+      "covered": true
+    },
+    {
+      "retailer": "wong",
+      "departamento": "higiene, salud y belleza",
+      "target_price": 12.9,
+      "raw_drop_pct": 0.0,
+      "p10": 0.0,
+      "p50": 0.04769,
+      "p90": 0.15968,
+      "covered": true
+    },
+    {
+      "retailer": "wong",
+      "departamento": "carnes, aves y pescados",
+      "target_price": 58.9,
+      "raw_drop_pct": 0.1,
+      "p10": 0.0,
+      "p50": 0.0,
+      "p90": 0.12068,
+      "covered": true
+    },
+    {
+      "retailer": "wong",
+      "departamento": "cervezas, vinos y licores",
+      "target_price": 89.9,
+      "raw_drop_pct": 0.0,
+      "p10": 0.0,
+      "p50": 0.0,
+      "p90": 0.0,
+      "covered": true
+    },
+    {
+      "retailer": "wong",
+      "departamento": "cervezas, vinos y licores",
+      "target_price": 116.7,
+      "raw_drop_pct": 0.0,
+      "p10": 0.0,
+      "p50": 0.0,
+      "p90": 0.0,
+      "covered": true
+    },
+    {
+      "retailer": "wong",
+      "departamento": "cervezas, vinos y licores",
+      "target_price": 1090.0,
+      "raw_drop_pct": 0.0,
+      "p10": 0.0,
+      "p50": 0.0,
+      "p90": 0.0,
+      "covered": true
+    },
+    {
+      "retailer": "wong",
+      "departamento": "abarrotes",
+      "target_price": 5.9,
+      "raw_drop_pct": 0.0,
+      "p10": 0.0,
+      "p50": 0.0,
+      "p90": 0.01902,
+      "covered": true
+    },
+    {
+      "retailer": "wong",
+      "departamento": "abarrotes",
+      "target_price": 55.5,
+      "raw_drop_pct": 0.0,
+      "p10": 0.0,
+      "p50": 0.0,
+      "p90": 0.00028,
+      "covered": true
+    },
+    {
+      "retailer": "wong",
+      "departamento": "abarrotes",
+      "target_price": 6.9,
+      "raw_drop_pct": 0.0,
+      "p10": 0.0,
+      "p50": 0.0,
+      "p90": 0.0073,
+      "covered": true
+    },
+    {
+      "retailer": "wong",
+      "departamento": "cervezas, vinos y licores",
+      "target_price": 99.9,
+      "raw_drop_pct": 0.0,
+      "p10": 0.0,
+      "p50": 0.0,
+      "p90": 0.0,
+      "covered": true
+    },
+    {
+      "retailer": "wong",
+      "departamento": "mascotas",
+      "target_price": 13.9,
+      "raw_drop_pct": 0.0,
+      "p10": 0.0,
+      "p50": 0.0,
+      "p90": 0.0,
+      "covered": true
+    },
+    {
+      "retailer": "wong",
+      "departamento": "higiene, salud y belleza",
+      "target_price": 139.9,
+      "raw_drop_pct": 0.28592,
+      "p10": 0.0,
+      "p50": 0.0,
+      "p90": 0.19056,
+      "covered": false
+    },
+    {
+      "retailer": "wong",
+      "departamento": "abarrotes",
+      "target_price": 3.9,
+      "raw_drop_pct": 0.35897,
+      "p10": 0.0,
+      "p50": 0.0026,
+      "p90": 0.09639,
+      "covered": false
+    },
+    {
+      "retailer": "wong",
+      "departamento": "abarrotes",
+      "target_price": 6.9,
+      "raw_drop_pct": 0.0,
+      "p10": 0.0,
+      "p50": 0.0,
+      "p90": 0.00028,
+      "covered": true
+    },
+    {
+      "retailer": "wong",
+      "departamento": "cervezas, vinos y licores",
+      "target_price": 337.9,
+      "raw_drop_pct": 0.0,
+      "p10": 0.0,
+      "p50": 0.0,
+      "p90": 0.0,
+      "covered": true
+    },
+    {
+      "retailer": "wong",
+      "departamento": "higiene, salud y belleza",
+      "target_price": 12.4,
+      "raw_drop_pct": 0.0,
+      "p10": 0.0,
+      "p50": 0.0,
+      "p90": 0.163,
+      "covered": true
+    },
+    {
+      "retailer": "wong",
+      "departamento": "limpieza",
+      "target_price": 12.5,
+      "raw_drop_pct": 0.0,
+      "p10": 0.0,
+      "p50": 0.0,
+      "p90": 0.08166,
+      "covered": true
+    },
+    {
+      "retailer": "wong",
+      "departamento": "panader\u00eda y pasteler\u00eda",
+      "target_price": 13.9,
+      "raw_drop_pct": 0.0,
+      "p10": 0.0,
+      "p50": 0.0,
+      "p90": 0.24827,
+      "covered": true
+    },
+    {
+      "retailer": "wong",
+      "departamento": "higiene, salud y belleza",
+      "target_price": 104.9,
+      "raw_drop_pct": 0.0,
+      "p10": 0.0,
+      "p50": 0.0,
+      "p90": 0.17784,
+      "covered": true
+    },
+    {
+      "retailer": "wong",
+      "departamento": "desayuno",
+      "target_price": 42.9,
+      "raw_drop_pct": 0.0,
+      "p10": 0.0,
+      "p50": 0.0,
+      "p90": 0.05081,
+      "covered": true
+    },
+    {
+      "retailer": "wong",
+      "departamento": "l\u00e1cteos",
+      "target_price": 26.9,
+      "raw_drop_pct": 0.0,
+      "p10": 0.0,
+      "p50": 0.0,
+      "p90": 0.10752,
+      "covered": true
+    },
+    {
+      "retailer": "wong",
+      "departamento": "mascotas",
+      "target_price": 22.9,
+      "raw_drop_pct": 0.0,
+      "p10": 0.0,
+      "p50": 0.0,
+      "p90": 0.0,
+      "covered": true
+    },
+    {
+      "retailer": "wong",
+      "departamento": "abarrotes",
+      "target_price": 5.5,
+      "raw_drop_pct": 0.0,
+      "p10": 0.0,
+      "p50": 0.0,
+      "p90": 0.00028,
+      "covered": true
+    },
+    {
+      "retailer": "wong",
+      "departamento": "carnes, aves y pescados",
+      "target_price": 64.5,
+      "raw_drop_pct": 0.04031,
+      "p10": 0.0,
+      "p50": 0.0,
+      "p90": 0.09233,
+      "covered": true
+    },
+    {
+      "retailer": "wong",
+      "departamento": "carnes, aves y pescados",
+      "target_price": 27.9,
+      "raw_drop_pct": 0.13262,
+      "p10": 0.0,
+      "p50": 0.02509,
+      "p90": 0.11488,
+      "covered": false
+    },
+    {
+      "retailer": "wong",
+      "departamento": "mascotas",
+      "target_price": 126.9,
+      "raw_drop_pct": 0.0,
+      "p10": 0.0,
+      "p50": 0.0,
+      "p90": 0.0,
+      "covered": true
+    },
+    {
+      "retailer": "wong",
+      "departamento": "mascotas",
+      "target_price": 3.5,
+      "raw_drop_pct": 0.0,
+      "p10": 0.0,
+      "p50": 0.0,
+      "p90": 0.0,
+      "covered": true
+    },
+    {
+      "retailer": "wong",
+      "departamento": "mascotas",
+      "target_price": 9.9,
+      "raw_drop_pct": 0.0,
+      "p10": 0.0,
+      "p50": 0.0,
+      "p90": 0.0,
+      "covered": true
+    },
+    {
+      "retailer": "wong",
+      "departamento": "cervezas, vinos y licores",
+      "target_price": 19.9,
+      "raw_drop_pct": 0.0,
+      "p10": 0.0,
+      "p50": 0.0,
+      "p90": 0.0006,
+      "covered": true
+    },
+    {
+      "retailer": "wong",
+      "departamento": "cervezas, vinos y licores",
+      "target_price": 99.9,
+      "raw_drop_pct": 0.0,
+      "p10": 0.0,
+      "p50": 0.0,
+      "p90": 0.0,
+      "covered": true
+    },
+    {
+      "retailer": "wong",
+      "departamento": "abarrotes",
+      "target_price": 22.5,
+      "raw_drop_pct": 0.0,
+      "p10": 0.0,
+      "p50": 0.0,
+      "p90": 0.02046,
+      "covered": true
+    },
+    {
+      "retailer": "wong",
+      "departamento": "abarrotes",
+      "target_price": 9.9,
+      "raw_drop_pct": 0.0,
+      "p10": 0.0,
+      "p50": 0.0,
+      "p90": 0.0071,
+      "covered": true
+    },
+    {
+      "retailer": "wong",
+      "departamento": "cervezas, vinos y licores",
+      "target_price": 49.9,
+      "raw_drop_pct": 0.0,
+      "p10": 0.0,
+      "p50": 0.0,
+      "p90": 0.0,
+      "covered": true
+    },
+    {
+      "retailer": "wong",
+      "departamento": "higiene, salud y belleza",
+      "target_price": 172.8,
+      "raw_drop_pct": 0.0,
+      "p10": 0.0,
+      "p50": 0.0,
+      "p90": 0.21173,
+      "covered": true
+    },
+    {
+      "retailer": "wong",
+      "departamento": "congelados",
+      "target_price": 31.9,
+      "raw_drop_pct": 0.0,
+      "p10": 0.0,
+      "p50": 0.0,
+      "p90": 0.06572,
+      "covered": true
+    },
+    {
+      "retailer": "wong",
+      "departamento": "desayuno",
+      "target_price": 28.9,
+      "raw_drop_pct": 0.0,
+      "p10": 0.0,
+      "p50": 0.0,
+      "p90": 0.06121,
+      "covered": true
+    },
+    {
+      "retailer": "wong",
+      "departamento": "cervezas, vinos y licores",
+      "target_price": 49.9,
+      "raw_drop_pct": 0.0,
+      "p10": 0.0,
+      "p50": 0.0,
+      "p90": 0.0,
+      "covered": true
+    },
+    {
+      "retailer": "wong",
+      "departamento": "abarrotes",
+      "target_price": 12.5,
+      "raw_drop_pct": 0.0,
+      "p10": 0.0,
+      "p50": 0.0,
+      "p90": 0.00028,
+      "covered": true
+    },
+    {
+      "retailer": "wong",
+      "departamento": "higiene, salud y belleza",
+      "target_price": 20.9,
+      "raw_drop_pct": 0.0,
+      "p10": 0.0,
+      "p50": 0.0,
+      "p90": 0.16258,
+      "covered": true
+    },
+    {
+      "retailer": "wong",
+      "departamento": "panader\u00eda y pasteler\u00eda",
+      "target_price": 11.2,
+      "raw_drop_pct": 0.0,
+      "p10": 0.0,
+      "p50": 0.0,
+      "p90": 0.04416,
+      "covered": true
+    },
+    {
+      "retailer": "wong",
+      "departamento": "higiene, salud y belleza",
+      "target_price": 35.9,
+      "raw_drop_pct": 0.03343,
+      "p10": 0.0,
+      "p50": 0.0,
+      "p90": 0.1392,
+      "covered": true
+    },
+    {
+      "retailer": "wong",
+      "departamento": "abarrotes",
+      "target_price": 10.9,
+      "raw_drop_pct": 0.0,
+      "p10": 0.0,
+      "p50": 0.0,
+      "p90": 0.00028,
+      "covered": true
+    },
+    {
+      "retailer": "wong",
+      "departamento": "higiene, salud y belleza",
+      "target_price": 26.9,
+      "raw_drop_pct": 0.0,
+      "p10": 0.0,
+      "p50": 0.0,
+      "p90": 0.18505,
+      "covered": true
+    },
+    {
+      "retailer": "wong",
+      "departamento": "l\u00e1cteos",
+      "target_price": 19.9,
+      "raw_drop_pct": 0.0,
+      "p10": 0.0,
+      "p50": 0.0,
+      "p90": 0.07312,
+      "covered": true
+    },
+    {
+      "retailer": "wong",
+      "departamento": "aguas y bebidas",
+      "target_price": 10.5,
+      "raw_drop_pct": 0.0,
+      "p10": 0.0,
+      "p50": 0.0,
+      "p90": 0.0,
+      "covered": true
+    },
+    {
+      "retailer": "wong",
+      "departamento": "carnes, aves y pescados",
+      "target_price": 26.5,
+      "raw_drop_pct": 0.0,
+      "p10": 0.0,
+      "p50": 0.0,
+      "p90": 0.1084,
+      "covered": true
+    },
+    {
+      "retailer": "wong",
+      "departamento": "limpieza",
+      "target_price": 33.9,
+      "raw_drop_pct": 0.0,
+      "p10": 0.0,
+      "p50": 0.0,
+      "p90": 0.07202,
+      "covered": true
+    },
+    {
+      "retailer": "wong",
+      "departamento": "cervezas, vinos y licores",
+      "target_price": 76.9,
+      "raw_drop_pct": 0.0,
+      "p10": 0.0,
+      "p50": 0.0,
+      "p90": 0.0,
+      "covered": true
+    },
+    {
+      "retailer": "wong",
+      "departamento": "cervezas, vinos y licores",
+      "target_price": 99.9,
+      "raw_drop_pct": 0.0,
+      "p10": 0.0,
+      "p50": 0.0,
+      "p90": 0.0,
+      "covered": true
+    },
+    {
+      "retailer": "wong",
+      "departamento": "mascotas",
+      "target_price": 36.5,
+      "raw_drop_pct": 0.0,
+      "p10": 0.0,
+      "p50": 0.0,
+      "p90": 0.0,
+      "covered": true
+    },
+    {
+      "retailer": "wong",
+      "departamento": "higiene, salud y belleza",
+      "target_price": 12.9,
+      "raw_drop_pct": 0.0,
+      "p10": 0.0,
+      "p50": 0.0,
+      "p90": 0.12876,
+      "covered": true
+    },
+    {
+      "retailer": "wong",
+      "departamento": "limpieza",
+      "target_price": 8.7,
+      "raw_drop_pct": 0.0,
+      "p10": 0.0,
+      "p50": 0.0,
+      "p90": 0.08166,
+      "covered": true
+    },
+    {
+      "retailer": "wong",
+      "departamento": "aguas y bebidas",
+      "target_price": 7.9,
+      "raw_drop_pct": 0.0,
+      "p10": 0.0,
+      "p50": 0.0,
+      "p90": 0.0,
+      "covered": true
+    },
+    {
+      "retailer": "wong",
+      "departamento": "abarrotes",
+      "target_price": 19.8,
+      "raw_drop_pct": 0.0,
+      "p10": 0.0,
+      "p50": 0.0,
+      "p90": 0.00028,
+      "covered": true
+    },
+    {
+      "retailer": "wong",
+      "departamento": "cervezas, vinos y licores",
+      "target_price": 275.4,
+      "raw_drop_pct": 0.0,
+      "p10": 0.0,
+      "p50": 0.0,
+      "p90": 0.0,
+      "covered": true
+    },
+    {
+      "retailer": "wong",
+      "departamento": "abarrotes",
+      "target_price": 9.9,
+      "raw_drop_pct": 0.0,
+      "p10": 0.0,
+      "p50": 0.0,
+      "p90": 0.0073,
+      "covered": true
+    },
+    {
+      "retailer": "wong",
+      "departamento": "cervezas, vinos y licores",
+      "target_price": 121.9,
+      "raw_drop_pct": 0.0,
+      "p10": 0.0,
+      "p50": 0.0,
+      "p90": 0.0,
+      "covered": true
+    },
+    {
+      "retailer": "wong",
+      "departamento": "higiene, salud y belleza",
+      "target_price": 54.9,
+      "raw_drop_pct": 0.0,
+      "p10": 0.0,
+      "p50": 0.0,
+      "p90": 0.14949,
+      "covered": true
+    },
+    {
+      "retailer": "wong",
+      "departamento": "limpieza",
+      "target_price": 38.5,
+      "raw_drop_pct": 0.0,
+      "p10": 0.0,
+      "p50": 0.0,
+      "p90": 0.10186,
+      "covered": true
+    },
+    {
+      "retailer": "wong",
+      "departamento": "higiene, salud y belleza",
+      "target_price": 32.9,
+      "raw_drop_pct": 0.0,
+      "p10": 0.0,
+      "p50": 0.0,
+      "p90": 0.17605,
+      "covered": true
+    },
+    {
+      "retailer": "wong",
+      "departamento": "higiene, salud y belleza",
+      "target_price": 69.9,
+      "raw_drop_pct": 0.0,
+      "p10": 0.0,
+      "p50": 0.0,
+      "p90": 0.17784,
+      "covered": true
+    },
+    {
+      "retailer": "wong",
+      "departamento": "limpieza",
+      "target_price": 34.9,
+      "raw_drop_pct": 0.19771,
+      "p10": 0.0,
+      "p50": 0.0,
+      "p90": 0.10303,
+      "covered": false
+    },
+    {
+      "retailer": "wong",
+      "departamento": "cervezas, vinos y licores",
+      "target_price": 12.0,
+      "raw_drop_pct": 0.0,
+      "p10": 0.0,
+      "p50": 0.0,
+      "p90": 0.15298,
+      "covered": true
+    },
+    {
+      "retailer": "wong",
+      "departamento": "cervezas, vinos y licores",
+      "target_price": 19.9,
+      "raw_drop_pct": 0.0,
+      "p10": 0.0,
+      "p50": 0.0,
+      "p90": 0.0,
+      "covered": true
+    },
+    {
+      "retailer": "wong",
+      "departamento": "abarrotes",
+      "target_price": 11.0,
+      "raw_drop_pct": 0.13636,
+      "p10": 0.0,
+      "p50": 0.0,
+      "p90": 0.00028,
+      "covered": false
+    },
+    {
+      "retailer": "wong",
+      "departamento": "cervezas, vinos y licores",
+      "target_price": 54.9,
+      "raw_drop_pct": 0.07286,
+      "p10": 0.0,
+      "p50": 0.0,
+      "p90": 0.0,
+      "covered": false
+    },
+    {
+      "retailer": "wong",
+      "departamento": "l\u00e1cteos",
+      "target_price": 24.5,
+      "raw_drop_pct": 0.0,
+      "p10": 0.0,
+      "p50": 0.0,
+      "p90": 0.07312,
+      "covered": true
+    },
+    {
+      "retailer": "wong",
+      "departamento": "desayuno",
+      "target_price": 8.5,
+      "raw_drop_pct": 0.0,
+      "p10": 0.0,
+      "p50": 0.0,
+      "p90": 0.00584,
+      "covered": true
+    },
+    {
+      "retailer": "wong",
+      "departamento": "panader\u00eda y pasteler\u00eda",
+      "target_price": 15.9,
+      "raw_drop_pct": 0.0,
+      "p10": 0.0,
+      "p50": 0.0,
+      "p90": 0.03765,
+      "covered": true
+    },
+    {
+      "retailer": "wong",
+      "departamento": "carnes, aves y pescados",
+      "target_price": 158.9,
+      "raw_drop_pct": 0.06293,
+      "p10": 0.0,
+      "p50": 0.0,
+      "p90": 0.10793,
+      "covered": true
+    },
+    {
+      "retailer": "wong",
+      "departamento": "aguas y bebidas",
+      "target_price": 17.7,
+      "raw_drop_pct": 0.0,
+      "p10": 0.0,
+      "p50": 0.0,
+      "p90": 0.0,
+      "covered": true
+    },
+    {
+      "retailer": "wong",
+      "departamento": "cervezas, vinos y licores",
+      "target_price": 51.9,
+      "raw_drop_pct": 0.0,
+      "p10": 0.0,
+      "p50": 0.0,
+      "p90": 0.0,
+      "covered": true
+    },
+    {
+      "retailer": "wong",
+      "departamento": "aguas y bebidas",
+      "target_price": 7.0,
+      "raw_drop_pct": 0.0,
+      "p10": -0.00748,
+      "p50": 0.0,
+      "p90": 0.11927,
+      "covered": true
+    },
+    {
+      "retailer": "wong",
+      "departamento": "cervezas, vinos y licores",
+      "target_price": 99.9,
+      "raw_drop_pct": 0.0,
+      "p10": 0.0,
+      "p50": 0.0,
+      "p90": 0.08813,
+      "covered": true
+    },
+    {
+      "retailer": "wong",
+      "departamento": "cervezas, vinos y licores",
+      "target_price": 28.9,
+      "raw_drop_pct": 0.0,
+      "p10": 0.0,
+      "p50": 0.0,
+      "p90": 0.0,
+      "covered": true
+    },
+    {
+      "retailer": "wong",
+      "departamento": "cervezas, vinos y licores",
+      "target_price": 47.9,
+      "raw_drop_pct": 0.0,
+      "p10": 0.0,
+      "p50": 0.0,
+      "p90": 0.0,
+      "covered": true
+    },
+    {
+      "retailer": "wong",
+      "departamento": "cervezas, vinos y licores",
+      "target_price": 52.9,
+      "raw_drop_pct": 0.0,
+      "p10": 0.0,
+      "p50": 0.0,
+      "p90": 0.08813,
+      "covered": true
+    },
+    {
+      "retailer": "wong",
+      "departamento": "cervezas, vinos y licores",
+      "target_price": 35.9,
+      "raw_drop_pct": 0.0,
+      "p10": 0.0,
+      "p50": 0.0,
+      "p90": 0.0,
+      "covered": true
+    },
+    {
+      "retailer": "wong",
+      "departamento": "higiene, salud y belleza",
+      "target_price": 11.2,
+      "raw_drop_pct": 0.0,
+      "p10": 0.0,
+      "p50": 0.0,
+      "p90": 0.15666,
+      "covered": true
+    },
+    {
+      "retailer": "wong",
+      "departamento": "mascotas",
+      "target_price": 29.5,
+      "raw_drop_pct": -0.0678,
+      "p10": 0.0,
+      "p50": 0.0,
+      "p90": 0.01612,
+      "covered": false
+    },
+    {
+      "retailer": "wong",
+      "departamento": "mascotas",
+      "target_price": 92.5,
+      "raw_drop_pct": 0.07135,
+      "p10": 0.0,
+      "p50": 0.0,
+      "p90": 0.06108,
+      "covered": false
+    },
+    {
+      "retailer": "wong",
+      "departamento": "cervezas, vinos y licores",
+      "target_price": 115.9,
+      "raw_drop_pct": 0.0,
+      "p10": 0.0,
+      "p50": 0.0,
+      "p90": 0.0,
+      "covered": true
+    },
+    {
+      "retailer": "wong",
+      "departamento": "cervezas, vinos y licores",
+      "target_price": 76.9,
+      "raw_drop_pct": 0.0,
+      "p10": 0.0,
+      "p50": 0.0,
+      "p90": 0.0,
+      "covered": true
+    },
+    {
+      "retailer": "wong",
+      "departamento": "higiene, salud y belleza",
+      "target_price": 22.0,
+      "raw_drop_pct": 0.01364,
+      "p10": 0.0,
+      "p50": 0.0,
+      "p90": 0.1779,
+      "covered": true
+    },
+    {
+      "retailer": "wong",
+      "departamento": "higiene, salud y belleza",
+      "target_price": 30.9,
+      "raw_drop_pct": 0.0,
+      "p10": 0.0,
+      "p50": 0.0,
+      "p90": 0.1402,
+      "covered": true
+    },
+    {
+      "retailer": "wong",
+      "departamento": "abarrotes",
+      "target_price": 12.4,
+      "raw_drop_pct": 0.0,
+      "p10": 0.0,
+      "p50": 0.0,
+      "p90": 0.00028,
+      "covered": true
+    },
+    {
+      "retailer": "wong",
+      "departamento": "higiene, salud y belleza",
+      "target_price": 22.9,
+      "raw_drop_pct": 0.0,
+      "p10": 0.0,
+      "p50": 0.0,
+      "p90": 0.14868,
+      "covered": true
+    },
+    {
+      "retailer": "wong",
+      "departamento": "mascotas",
+      "target_price": 8.9,
+      "raw_drop_pct": 0.0,
+      "p10": 0.0,
+      "p50": 0.0,
+      "p90": 4e-05,
+      "covered": true
+    },
+    {
+      "retailer": "wong",
+      "departamento": "higiene, salud y belleza",
+      "target_price": 21.9,
+      "raw_drop_pct": 0.0,
+      "p10": 0.0,
+      "p50": 0.0,
+      "p90": 0.1392,
+      "covered": true
+    },
+    {
+      "retailer": "wong",
+      "departamento": "higiene, salud y belleza",
+      "target_price": 37.9,
+      "raw_drop_pct": 0.0,
+      "p10": 0.0,
+      "p50": 0.0,
+      "p90": 0.18887,
+      "covered": true
+    },
+    {
+      "retailer": "wong",
+      "departamento": "limpieza",
+      "target_price": 30.8,
+      "raw_drop_pct": 0.0,
+      "p10": 0.0,
+      "p50": 0.0,
+      "p90": 0.07202,
+      "covered": true
+    },
+    {
+      "retailer": "wong",
+      "departamento": "abarrotes",
+      "target_price": 3.9,
+      "raw_drop_pct": 0.0,
+      "p10": 0.0,
+      "p50": 0.0,
+      "p90": 0.00019,
+      "covered": true
+    },
+    {
+      "retailer": "wong",
+      "departamento": "abarrotes",
+      "target_price": 17.2,
+      "raw_drop_pct": 0.0,
+      "p10": 0.0,
+      "p50": 0.0,
+      "p90": 0.07513,
+      "covered": true
+    },
+    {
+      "retailer": "wong",
+      "departamento": "higiene, salud y belleza",
+      "target_price": 19.5,
+      "raw_drop_pct": 0.0,
+      "p10": 0.0,
+      "p50": 0.0,
+      "p90": 0.17605,
+      "covered": true
+    },
+    {
+      "retailer": "wong",
+      "departamento": "carnes, aves y pescados",
+      "target_price": 44.5,
+      "raw_drop_pct": 0.10337,
+      "p10": 0.0,
+      "p50": 0.0,
+      "p90": 0.12943,
+      "covered": true
+    },
+    {
+      "retailer": "wong",
+      "departamento": "limpieza",
+      "target_price": 44.9,
+      "raw_drop_pct": 0.0,
+      "p10": 0.0,
+      "p50": 0.0,
+      "p90": 0.07202,
+      "covered": true
+    },
+    {
+      "retailer": "wong",
+      "departamento": "cervezas, vinos y licores",
+      "target_price": 90.9,
+      "raw_drop_pct": 0.07701,
+      "p10": 0.0,
+      "p50": 0.0,
+      "p90": 0.0,
+      "covered": false
+    },
+    {
+      "retailer": "wong",
+      "departamento": "desayuno",
+      "target_price": 38.9,
+      "raw_drop_pct": 0.0,
+      "p10": 0.0,
+      "p50": 0.0,
+      "p90": 0.07395,
+      "covered": true
+    },
+    {
+      "retailer": "wong",
+      "departamento": "limpieza",
+      "target_price": 10.5,
+      "raw_drop_pct": 0.0,
+      "p10": 0.0,
+      "p50": 0.0,
+      "p90": 0.08166,
+      "covered": true
+    }
+  ],
+  "case_studies": {
+    "trigger_hits": [
+      {
+        "retailer": "tottus",
+        "sku_id": "142261685",
+        "product_name": "M\u00e1quina de Afeitar Prestobarba3 Sensitive con Aloe Empaque 8 Und",
+        "departamento": "belleza, higiene y salud",
+        "target_price": 54.9,
+        "pred_prob": 0.9864,
+        "p10": 0.0,
+        "p50": 0.0813,
+        "p90": 0.1524,
+        "min_p_fut": 48.5,
+        "last_p_fut": 48.5,
+        "first_trigger_p_fut": 48.5,
+        "realized_savings_pct": 0.1166,
+        "outcome_type": "trigger_hit"
+      },
+      {
+        "retailer": "tottus",
+        "sku_id": "133453519",
+        "product_name": "Cereal Zucaritas Caja 260 g",
+        "departamento": "alimentos y bebidas",
+        "target_price": 13.79,
+        "pred_prob": 0.9798,
+        "p10": 0.0,
+        "p50": 0.1598,
+        "p90": 0.2841,
+        "min_p_fut": 7.9,
+        "last_p_fut": 13.6,
+        "first_trigger_p_fut": 7.9,
+        "realized_savings_pct": 0.4271,
+        "outcome_type": "trigger_hit"
+      },
+      {
+        "retailer": "tottus",
+        "sku_id": "117004727",
+        "product_name": "Pack San Fernando Jam\u00f3n Sandwich 230 g + Queso Edam 108 g",
+        "departamento": "alimentos y bebidas",
+        "target_price": 14.5,
+        "pred_prob": 0.9793,
+        "p10": 0.0,
+        "p50": 0.0249,
+        "p90": 0.1451,
+        "min_p_fut": 10.7,
+        "last_p_fut": 14.3,
+        "first_trigger_p_fut": 10.7,
+        "realized_savings_pct": 0.2621,
+        "outcome_type": "trigger_hit"
+      },
+      {
+        "retailer": "tottus",
+        "sku_id": "113929218",
+        "product_name": "Salchicha de Pollo Empaque 500 g",
+        "departamento": "alimentos y bebidas",
+        "target_price": 9.8,
+        "pred_prob": 0.9776,
+        "p10": 0.0,
+        "p50": 0.0092,
+        "p90": 0.1374,
+        "min_p_fut": 8.1,
+        "last_p_fut": 9.8,
+        "first_trigger_p_fut": 8.1,
+        "realized_savings_pct": 0.1735,
+        "outcome_type": "trigger_hit"
+      },
+      {
+        "retailer": "plazavea",
+        "sku_id": "10221562",
+        "product_name": "Queso Mozzarella BRAEDT Paquete 180g",
+        "departamento": "quesos y fiambres",
+        "target_price": 10.9,
+        "pred_prob": 0.9765,
+        "p10": 0.0,
+        "p50": 0.0229,
+        "p90": 0.15,
+        "min_p_fut": 8.6,
+        "last_p_fut": 8.6,
+        "first_trigger_p_fut": 9.2,
+        "realized_savings_pct": 0.156,
+        "outcome_type": "trigger_hit"
+      },
+      {
+        "retailer": "tottus",
+        "sku_id": "113710058",
+        "product_name": "Panet\u00f3n Dolcci Bolsa 800 g",
+        "departamento": "alimentos y bebidas",
+        "target_price": 19.9,
+        "pred_prob": 0.9741,
+        "p10": 0.0,
+        "p50": 0.035,
+        "p90": 0.1381,
+        "min_p_fut": 16.9,
+        "last_p_fut": 16.9,
+        "first_trigger_p_fut": 16.9,
+        "realized_savings_pct": 0.1508,
+        "outcome_type": "trigger_hit"
+      }
+    ],
+    "bullish_fp": [
+      {
+        "retailer": "metro",
+        "sku_id": "2887",
+        "product_name": "Nabo x kg",
+        "departamento": "frutas y verduras",
+        "target_price": 7.39,
+        "pred_prob": 0.976,
+        "p10": 0.0,
+        "p50": 0.0702,
+        "p90": 0.2598,
+        "min_p_fut": 7.39,
+        "last_p_fut": 8.99,
+        "first_trigger_p_fut": null,
+        "realized_savings_pct": -0.2165,
+        "outcome_type": "bullish_fp"
+      },
+      {
+        "retailer": "wong",
+        "sku_id": "9125",
+        "product_name": "Charella Entera x kg",
+        "departamento": "carnes, aves y pescados",
+        "target_price": 48.9,
+        "pred_prob": 0.9609,
+        "p10": 0.0,
+        "p50": 0.101,
+        "p90": 0.1999,
+        "min_p_fut": 44.9,
+        "last_p_fut": 55.5,
+        "first_trigger_p_fut": null,
+        "realized_savings_pct": -0.135,
+        "outcome_type": "bullish_fp"
+      },
+      {
+        "retailer": "tottus",
+        "sku_id": "113706046",
+        "product_name": "Arroz Extra Bolsa 5 Kg",
+        "departamento": "alimentos y bebidas",
+        "target_price": 17.9,
+        "pred_prob": 0.9575,
+        "p10": 0.0,
+        "p50": 0.0174,
+        "p90": 0.1119,
+        "min_p_fut": 17.9,
+        "last_p_fut": 19.9,
+        "first_trigger_p_fut": null,
+        "realized_savings_pct": -0.1117,
+        "outcome_type": "bullish_fp"
+      },
+      {
+        "retailer": "wong",
+        "sku_id": "39141064",
+        "product_name": "Acondicionador Head & Shoulders Hidrataci\u00f3n 300ml",
+        "departamento": "higiene, salud y belleza",
+        "target_price": 19.9,
+        "pred_prob": 0.9469,
+        "p10": 0.0,
+        "p50": 0.0,
+        "p90": 0.2758,
+        "min_p_fut": 19.9,
+        "last_p_fut": 20.5,
+        "first_trigger_p_fut": null,
+        "realized_savings_pct": -0.0302,
+        "outcome_type": "bullish_fp"
+      },
+      {
+        "retailer": "plazavea",
+        "sku_id": "12590549",
+        "product_name": "Crema Volteada de Capuccino LA FLORENCIA Envase 950g",
+        "departamento": "panader\u00eda y pasteler\u00eda",
+        "target_price": 29.9,
+        "pred_prob": 0.929,
+        "p10": 0.0,
+        "p50": 0.0599,
+        "p90": 0.2569,
+        "min_p_fut": 29.9,
+        "last_p_fut": 32.9,
+        "first_trigger_p_fut": null,
+        "realized_savings_pct": -0.1003,
+        "outcome_type": "bullish_fp"
+      }
+    ],
+    "stockouts": [
+      {
+        "retailer": "metro",
+        "sku_id": "39176950",
+        "product_name": "Muffin Cuisine & Co Choco Chip",
+        "departamento": "panader\u00eda y pasteler\u00eda",
+        "target_price": 6.5,
+        "pred_prob": 0.881,
+        "p10": 0.0,
+        "p50": 0.1148,
+        "p90": 0.1924,
+        "min_p_fut": null,
+        "last_p_fut": null,
+        "first_trigger_p_fut": null,
+        "realized_savings_pct": -0.1,
+        "outcome_type": "stockout"
+      },
+      {
+        "retailer": "wong",
+        "sku_id": "1723",
+        "product_name": "Cabrito de Leche Inkavia x kg",
+        "departamento": "carnes, aves y pescados",
+        "target_price": 50.9,
+        "pred_prob": 0.7843,
+        "p10": 0.0,
+        "p50": 0.0139,
+        "p90": 0.1123,
+        "min_p_fut": null,
+        "last_p_fut": null,
+        "first_trigger_p_fut": null,
+        "realized_savings_pct": -0.1,
+        "outcome_type": "stockout"
+      },
+      {
+        "retailer": "wong",
+        "sku_id": "2259",
+        "product_name": "Prosciutto Riserva Villani paquete 100 g",
+        "departamento": "embutidos y fiambres",
+        "target_price": 35.5,
+        "pred_prob": 0.7376,
+        "p10": 0.0,
+        "p50": 0.0,
+        "p90": 0.175,
+        "min_p_fut": null,
+        "last_p_fut": null,
+        "first_trigger_p_fut": null,
+        "realized_savings_pct": -0.1,
+        "outcome_type": "stockout"
+      },
+      {
+        "retailer": "metro",
+        "sku_id": "39255238",
+        "product_name": "Pudding Cake Wong Fresa con Queso Grande",
+        "departamento": "panader\u00eda y pasteler\u00eda",
+        "target_price": 37.5,
+        "pred_prob": 0.7106,
+        "p10": 0.0,
+        "p50": 0.0,
+        "p90": 0.0914,
+        "min_p_fut": null,
+        "last_p_fut": null,
+        "first_trigger_p_fut": null,
+        "realized_savings_pct": -0.1,
+        "outcome_type": "stockout"
+      },
+      {
+        "retailer": "wong",
+        "sku_id": "39156143",
+        "product_name": "Queso Paria La Compania Delicatessen x kg",
+        "departamento": "l\u00e1cteos",
+        "target_price": 73.5,
+        "pred_prob": 0.6859,
+        "p10": 0.0,
+        "p50": 0.0,
+        "p90": 0.0793,
+        "min_p_fut": null,
+        "last_p_fut": null,
+        "first_trigger_p_fut": null,
+        "realized_savings_pct": -0.1,
+        "outcome_type": "stockout"
+      }
+    ]
+  }
+}
