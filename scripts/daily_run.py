@@ -444,6 +444,18 @@ def run_steps(
     return results
 
 
+def _query_matches_check(retailer: str, query: str, check_prefix: str) -> bool:
+    if not check_prefix:
+        return False
+    if retailer == "tottus":
+        return (
+            query == check_prefix
+            or query.startswith(f"{check_prefix}?")
+            or query.startswith(f"{check_prefix}&")
+        )
+    return query.startswith(check_prefix)
+
+
 def summarize_day(
     bronze_dir: Path,
     catalog_dir: Path,
@@ -550,14 +562,28 @@ def summarize_day(
             dept_distinct = 0
             if parquet_files and q_prefix:
                 with duckdb.connect(database=":memory:") as con:
-                    res = con.execute(
-                        """
-                        SELECT COUNT(DISTINCT product_id)
-                        FROM read_parquet(?, hive_partitioning=false, union_by_name=true)
-                        WHERE query_term LIKE ?
-                        """,
-                        [[str(p) for p in parquet_files], f"{q_prefix}%"],
-                    ).fetchone()
+                    if r == "tottus":
+                        res = con.execute(
+                            """
+                            SELECT COUNT(DISTINCT product_id)
+                            FROM read_parquet(?, hive_partitioning=false, union_by_name=true)
+                            WHERE (
+                                query_term = ?
+                                OR starts_with(query_term, ? || '?')
+                                OR starts_with(query_term, ? || '&')
+                            )
+                            """,
+                            [[str(p) for p in parquet_files], q_prefix, q_prefix, q_prefix],
+                        ).fetchone()
+                    else:
+                        res = con.execute(
+                            """
+                            SELECT COUNT(DISTINCT product_id)
+                            FROM read_parquet(?, hive_partitioning=false, union_by_name=true)
+                            WHERE starts_with(query_term, ?)
+                            """,
+                            [[str(p) for p in parquet_files], q_prefix],
+                        ).fetchone()
                     if res and res[0] is not None:
                         dept_distinct = int(res[0])
 
@@ -565,7 +591,7 @@ def summarize_day(
                 matching_tots = [
                     tot
                     for q_name, tot in max_total_available.items()
-                    if q_name.startswith(q_prefix) and tot is not None
+                    if _query_matches_check(r, q_name, q_prefix) and tot is not None
                 ]
                 dept_total = max(matching_tots) if matching_tots else chk.get("total")
             else:
@@ -576,6 +602,7 @@ def summarize_day(
                     "query": q_prefix,
                     "label": chk.get("label", ""),
                     "total": dept_total,
+                    "plan_total": chk.get("total"),
                     "total_all": chk.get("total_all"),
                     "distinct_products": dept_distinct,
                 }
@@ -915,9 +942,10 @@ def evaluate_daily(
         ):
             violations.append(f"D2_INCOMPLETE:{r}")
 
+        all_dept_checks = r_sum.get("department_checks", [])
         dept_checks_with_total = [
             chk
-            for chk in r_sum.get("department_checks", [])
+            for chk in all_dept_checks
             if chk.get("total") is not None and chk.get("total", 0) > 0
         ]
         is_low = False
@@ -933,6 +961,18 @@ def evaluate_daily(
             collected = r_sum.get("collected", 0)
             if expected > 0 and (collected / expected) < COVERAGE_MIN:
                 is_low = True
+
+        if not is_low:
+            for chk in all_dept_checks:
+                if (chk.get("total") or 0) == 0 and (chk.get("plan_total") or 0) > 0:
+                    is_low = True
+                    break
+
+        if not is_low:
+            for q_info in queries.values():
+                if (q_info.get("total_available") or 0) > 0 and q_info.get("collected", 0) == 0:
+                    is_low = True
+                    break
 
         if is_low:
             violations.append(f"D3_LOW_COVERAGE:{r}")
@@ -1030,6 +1070,28 @@ def write_report(
     if violations:
         for v in violations:
             md_lines.append(f"- `{v}`")
+            if v.startswith("D3_LOW_COVERAGE:"):
+                r_name = v.split(":", 1)[1]
+                r_sum = summary.get(r_name, {})
+                for chk in r_sum.get("department_checks", []):
+                    tot = chk.get("total") or 0
+                    plan_tot = chk.get("plan_total") or 0
+                    dp = chk.get("distinct_products", 0)
+                    lbl = chk.get("label") or chk.get("query", "")
+                    if tot == 0 and plan_tot > 0:
+                        md_lines.append(
+                            f"  - {lbl}: total=0 (plan_total={plan_tot}, posible desaparición)"
+                        )
+                    elif tot > 0 and (dp / tot) < COVERAGE_MIN:
+                        md_lines.append(
+                            f"  - {lbl}: {dp}/{tot} ({(dp / tot):.1%})"
+                        )
+                for q_name, q_info in r_sum.get("queries", {}).items():
+                    t_avail = q_info.get("total_available") or 0
+                    if t_avail > 0 and q_info.get("collected", 0) == 0:
+                        md_lines.append(
+                            f"  - Query `{q_name}`: collected=0 con total_available={t_avail}"
+                        )
     else:
         md_lines.append("- Ninguna.")
 

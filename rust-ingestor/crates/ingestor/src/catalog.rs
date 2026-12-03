@@ -657,9 +657,13 @@ mod tests {
         let plan = load_catalog_plan(&path, "tottus").unwrap();
         let expected_queries = [
             "/tottus-pe/category/cat7040473/Alimentos-y-bebidas?f.product.L1_category_paths=cat7040473%7C%7CAlimentos+y+bebidas%2Fcat13380487%7C%7CDespensa&sortBy=derived.price.search%2Casc",
+            "/tottus-pe/category/cat7040473/Alimentos-y-bebidas?f.product.L1_category_paths=cat7040473%7C%7CAlimentos+y+bebidas%2Fcat13380487%7C%7CDespensa&sortBy=derived.price.search%2Cdesc",
             "/tottus-pe/category/cat7040473/Alimentos-y-bebidas?f.product.L1_category_paths=cat7040473%7C%7CAlimentos+y+bebidas%2Fcat13380485%7C%7CDulces+y+snacks&sortBy=derived.price.search%2Casc",
+            "/tottus-pe/category/cat7040473/Alimentos-y-bebidas?f.product.L1_category_paths=cat7040473%7C%7CAlimentos+y+bebidas%2Fcat13380485%7C%7CDulces+y+snacks&sortBy=derived.price.search%2Cdesc",
             "/tottus-pe/category/cat7040473/Alimentos-y-bebidas?f.product.L1_category_paths=cat7040473%7C%7CAlimentos+y+bebidas%2FCATG11959%7C%7CL%C3%A1cteos+y+frescos&sortBy=derived.price.search%2Casc",
+            "/tottus-pe/category/cat7040473/Alimentos-y-bebidas?f.product.L1_category_paths=cat7040473%7C%7CAlimentos+y+bebidas%2FCATG11959%7C%7CL%C3%A1cteos+y+frescos&sortBy=derived.price.search%2Cdesc",
             "/tottus-pe/category/cat7040473/Alimentos-y-bebidas?f.product.L1_category_paths=cat7040473%7C%7CAlimentos+y+bebidas%2FCATG11957%7C%7CDesayunos+y+panader%C3%ADa&sortBy=derived.price.search%2Casc",
+            "/tottus-pe/category/cat7040473/Alimentos-y-bebidas?f.product.L1_category_paths=cat7040473%7C%7CAlimentos+y+bebidas%2FCATG11957%7C%7CDesayunos+y+panader%C3%ADa&sortBy=derived.price.search%2Cdesc",
             "/tottus-pe/category/cat7040473/Alimentos-y-bebidas?f.product.L1_category_paths=cat7040473%7C%7CAlimentos+y+bebidas%2FCATG11954%7C%7CBebidas+y+licores&sortBy=derived.price.search%2Casc",
             "/tottus-pe/category/cat7040473/Alimentos-y-bebidas?f.product.L1_category_paths=cat7040473%7C%7CAlimentos+y+bebidas%2FCATG11956%7C%7CCongelados&sortBy=derived.price.search%2Casc",
             "/tottus-pe/category/cat7040473/Alimentos-y-bebidas?f.product.L1_category_paths=cat7040473%7C%7CAlimentos+y+bebidas%2FCATG11960%7C%7CPanader%C3%ADa+y+pasteler%C3%ADa&sortBy=derived.price.search%2Casc",
@@ -667,15 +671,23 @@ mod tests {
             "/tottus-pe/category/cat7040473/Alimentos-y-bebidas?f.product.L1_category_paths=cat7040473%7C%7CAlimentos+y+bebidas%2FCATG11958%7C%7CFrutas+y+verduras&sortBy=derived.price.search%2Casc",
             "/tottus-pe/category/cat13920465/Utiles-de-aseo-y-limpieza?sortBy=derived.price.search%2Casc",
             "/tottus-pe/category/cat13920465/Utiles-de-aseo-y-limpieza?sortBy=derived.price.search%2Cdesc",
-            "/tottus-pe/category/cat40498/Belleza-higiene-y-salud?sortBy=derived.price.search%2Casc",
-            "/tottus-pe/category/cat40498/Belleza-higiene-y-salud?sortBy=derived.price.search%2Cdesc",
+            "/tottus-pe/category/cat40498/Belleza-higiene-y-salud?f.product.L1_category_paths=cat40498%7C%7CBelleza%2C+higiene+y+salud%2FCATG11986%7C%7CCuidado+personal&sortBy=derived.price.search%2Casc",
+            "/tottus-pe/category/cat40498/Belleza-higiene-y-salud?f.product.L1_category_paths=cat40498%7C%7CBelleza%2C+higiene+y+salud%2FCATG11986%7C%7CCuidado+personal&sortBy=derived.price.search%2Cdesc",
+            "/tottus-pe/category/cat40498/Belleza-higiene-y-salud?f.product.L1_category_paths=cat40498%7C%7CBelleza%2C+higiene+y+salud%2Fcat5130510%7C%7CCuidado+capilar&sortBy=derived.price.search%2Casc",
+            "/tottus-pe/category/cat40498/Belleza-higiene-y-salud?f.product.L1_category_paths=cat40498%7C%7CBelleza%2C+higiene+y+salud%2Fcat5130510%7C%7CCuidado+capilar&sortBy=derived.price.search%2Cdesc",
+            "/tottus-pe/category/cat40498/Belleza-higiene-y-salud?f.product.L1_category_paths=cat40498%7C%7CBelleza%2C+higiene+y+salud%2FCATG11985%7C%7CCuidado+de+la+piel&sortBy=derived.price.search%2Casc",
+            "/tottus-pe/category/cat40498/Belleza-higiene-y-salud?f.product.L1_category_paths=cat40498%7C%7CBelleza%2C+higiene+y+salud%2Fcat40567%7C%7CTecnolog%C3%ADa+para+la+Belleza&sortBy=derived.price.search%2Casc",
+            "/tottus-pe/category/cat40498/Belleza-higiene-y-salud?f.product.L1_category_paths=cat40498%7C%7CBelleza%2C+higiene+y+salud%2Fcat2600464%7C%7CSalud&sortBy=derived.price.search%2Casc",
+            "/tottus-pe/category/cat40498/Belleza-higiene-y-salud?f.product.L1_category_paths=cat40498%7C%7CBelleza%2C+higiene+y+salud%2Fcat40727%7C%7CPerfumes&sortBy=derived.price.search%2Casc",
+            "/tottus-pe/category/cat40498/Belleza-higiene-y-salud?f.product.L1_category_paths=cat40498%7C%7CBelleza%2C+higiene+y+salud%2Fcat6520594%7C%7CCuidado+de+manos+y+pies&sortBy=derived.price.search%2Casc",
+            "/tottus-pe/category/cat40498/Belleza-higiene-y-salud?f.product.L1_category_paths=cat40498%7C%7CBelleza%2C+higiene+y+salud%2Fcat560663%7C%7CMaquillaje&sortBy=derived.price.search%2Casc",
             "/tottus-pe/category/cat8050466/Mascotas?sortBy=derived.price.search%2Casc",
             "/tottus-pe/category/cat8050466/Mascotas?sortBy=derived.price.search%2Cdesc",
         ];
         let actual_queries: Vec<&str> = plan.queries.iter().map(|q| q.query.as_str()).collect();
         assert_eq!(actual_queries, expected_queries);
 
-        assert_eq!(plan.checks.len(), 12);
+        assert_eq!(plan.checks.len(), 19);
         assert!(plan
             .checks
             .iter()

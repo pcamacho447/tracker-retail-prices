@@ -350,3 +350,81 @@ def test_cli_show_outputs_all_four_sections(tmp_path: Path, capsys):
     assert "2. PROCESOS Y ORQUESTACIÓN" in captured
     assert "3. CALIDAD DEL DATO" in captured
     assert "4. ALMACENAMIENTO Y SOSTENIBILIDAD" in captured
+
+
+def test_compute_day_kpis_uses_department_checks_union_capped_per_dept(tmp_path: Path):
+    repo = tmp_path
+    _make_dummy_env(repo)
+    dt = date(2026, 11, 15)
+    summary = {
+        "tottus": {
+            "expected": 200,
+            "collected": 180,
+            "distinct_products": 150,
+            "total_rows": 180,
+            "price_null_rate": 0.0,
+            "out_of_stock_rate": 0.0,
+            "department_checks": [
+                {"query": "q1", "label": "D1", "total": 100, "distinct_products": 120},
+                {"query": "q2", "label": "D2", "total": 100, "distinct_products": 80},
+            ],
+        }
+    }
+    rows = compute_day_kpis(repo, dt, summary=summary, violations=[], step_results={}, phase_timings={})
+    tottus_row = next(r for r in rows if r["retailer"] == "tottus")
+    # Capped per dept: min(120, 100) + min(80, 100) = 180 / 200 = 0.9
+    assert abs(tottus_row["coverage_rate"] - 0.9) < 1e-9
+
+
+def test_compute_day_kpis_records_raw_dept_min_and_identidad_secs(tmp_path: Path):
+    repo = tmp_path
+    _make_dummy_env(repo)
+    dt = date(2026, 11, 15)
+    summary = {
+        "tottus": {
+            "expected": 200,
+            "collected": 150,
+            "distinct_products": 150,
+            "total_rows": 150,
+            "price_null_rate": 0.0,
+            "out_of_stock_rate": 0.0,
+            "department_checks": [
+                {"query": "q1", "label": "D1", "total": 100, "plan_total": 100, "distinct_products": 90},
+                {"query": "q2", "label": "D2", "total": 0, "plan_total": 100, "distinct_products": 0},
+            ],
+        }
+    }
+    rows = compute_day_kpis(
+        repo,
+        dt,
+        summary=summary,
+        violations=[],
+        step_results={},
+        phase_timings={"identidad_secs": 12.5},
+    )
+    tottus_row = next(r for r in rows if r["retailer"] == "tottus")
+    assert abs(tottus_row["coverage_raw_rate"] - 0.75) < 1e-9
+    assert tottus_row["coverage_dept_min_rate"] == 0.0
+    assert tottus_row["phase_identidad_secs"] == 12.5
+
+
+def test_compute_day_kpis_fallback_when_no_department_checks(tmp_path: Path):
+    repo = tmp_path
+    _make_dummy_env(repo)
+    dt = date(2026, 11, 15)
+    summary = {
+        "tottus": {
+            "expected": 200,
+            "collected": 160,
+            "distinct_products": 150,
+            "total_rows": 160,
+            "price_null_rate": 0.0,
+            "out_of_stock_rate": 0.0,
+            "department_checks": [],
+        }
+    }
+    rows = compute_day_kpis(repo, dt, summary=summary, violations=[], step_results={}, phase_timings={})
+    tottus_row = next(r for r in rows if r["retailer"] == "tottus")
+    assert abs(tottus_row["coverage_rate"] - 0.8) < 1e-9
+    assert abs(tottus_row["coverage_raw_rate"] - 0.8) < 1e-9
+    assert tottus_row["coverage_dept_min_rate"] is None

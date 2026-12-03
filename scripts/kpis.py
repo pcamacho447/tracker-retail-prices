@@ -49,11 +49,14 @@ KPIS_DIARIOS_SCHEMA: pa.Schema = pa.schema([
     ("phase_collect_secs", pa.float64()),
     ("phase_tables_secs", pa.float64()),
     ("phase_prune_secs", pa.float64()),
+    ("phase_identidad_secs", pa.float64()),
     ("run_total_secs", pa.float64()),
     # 3. Calidad del Dato
     ("expected_products", pa.int64()),
     ("collected_products", pa.int64()),
     ("coverage_rate", pa.float64()),
+    ("coverage_raw_rate", pa.float64()),
+    ("coverage_dept_min_rate", pa.float64()),
     ("distinct_products", pa.int64()),
     ("precios_rows", pa.int64()),
     ("price_null_rate", pa.float64()),
@@ -260,7 +263,28 @@ def compute_day_kpis(
         # 3. Data Quality in DuckDB
         expected = int(r_sum.get("expected") or 0)
         collected = int(r_sum.get("collected") or 0)
-        coverage_rate = (collected / expected) if expected > 0 else 0.0
+        coverage_raw_rate = (collected / expected) if expected > 0 else 0.0
+
+        dept_checks = r_sum.get("department_checks", [])
+        eff_num = 0
+        eff_den = 0
+        dept_rates: list[float] = []
+        for chk in dept_checks:
+            tot = int(chk.get("total") or 0)
+            plan_tot = int(chk.get("plan_total") or 0)
+            eff_tot = tot if tot > 0 else plan_tot
+            if eff_tot <= 0:
+                continue
+            dp = int(chk.get("distinct_products") or 0)
+            eff_num += min(dp, eff_tot)
+            eff_den += eff_tot
+            if tot == 0 and plan_tot > 0:
+                dept_rates.append(0.0)
+            else:
+                dept_rates.append(dp / eff_tot)
+
+        coverage_rate = (eff_num / eff_den) if eff_den > 0 else coverage_raw_rate
+        coverage_dept_min_rate: float | None = min(dept_rates) if dept_rates else None
         distinct_p = int(r_sum.get("distinct_products") or 0)
         tot_rows = int(r_sum.get("total_rows") or 0)
         p_null_rate = float(r_sum.get("price_null_rate") or 0.0)
@@ -380,11 +404,14 @@ def compute_day_kpis(
             "phase_collect_secs": pt.get("collect_secs"),
             "phase_tables_secs": pt.get("tables_secs"),
             "phase_prune_secs": pt.get("prune_secs"),
+            "phase_identidad_secs": pt.get("identidad_secs"),
             "run_total_secs": pt.get("total_secs"),
             # Calidad
             "expected_products": expected,
             "collected_products": collected,
             "coverage_rate": coverage_rate,
+            "coverage_raw_rate": coverage_raw_rate,
+            "coverage_dept_min_rate": coverage_dept_min_rate,
             "distinct_products": distinct_p,
             "precios_rows": precios_rows_cnt if precios_rows_cnt > 0 else tot_rows,
             "price_null_rate": p_null_rate,
@@ -604,7 +631,10 @@ def format_kpis_summary(repo: Path, days: int = 7) -> str:
         tot_d = sla[0] if sla else 0
         cln_d = sla[1] if sla else 0
         sla_pct = (cln_d / tot_d * 100.0) if tot_d > 0 else 0.0
-        out.append(f"- SLA Corrida Limpia ({days} días): {cln_d}/{tot_d} días ({sla_pct:.1f}%)")
+        cal_pct = (cln_d / days * 100.0) if days > 0 else 0.0
+        out.append(
+            f"- SLA Corrida Limpia ({days} días): {cln_d}/{tot_d} días registrados ({sla_pct:.1f}%) | {cln_d}/{days} calendario ({cal_pct:.1f}%)"
+        )
 
         first_r = r_rows[0]
         p_disc = first_r[col_idx["phase_discover_secs"]]

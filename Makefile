@@ -38,8 +38,10 @@ subido:
 historial:
 	.venv/bin/python scripts/historial.py
 
+DAYS ?= 7
+
 kpis:
-	.venv/bin/python scripts/kpis.py show --days 7
+	.venv/bin/python scripts/kpis.py show --days $(DAYS)
 
 kpis-backfill:
 	.venv/bin/python scripts/kpis.py backfill

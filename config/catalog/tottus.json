@@ -1,23 +1,39 @@
 {
   "retailer": "tottus",
-  "generated_at": "2026-11-26T21:35:00Z",
-  "source": "manual-discovery-next-data+scope+price-sort+alimentos-subcats",
+  "generated_at": "2026-12-03T23:30:00Z",
+  "source": "manual-discovery-next-data+scope+price-sort+alimentos-belleza-subcats",
   "queries": [
     {
       "query": "/tottus-pe/category/cat7040473/Alimentos-y-bebidas?f.product.L1_category_paths=cat7040473%7C%7CAlimentos+y+bebidas%2Fcat13380487%7C%7CDespensa&sortBy=derived.price.search%2Casc",
       "label": "Supermercado > Alimentos y Bebidas > Despensa (precio ↑)"
     },
     {
+      "query": "/tottus-pe/category/cat7040473/Alimentos-y-bebidas?f.product.L1_category_paths=cat7040473%7C%7CAlimentos+y+bebidas%2Fcat13380487%7C%7CDespensa&sortBy=derived.price.search%2Cdesc",
+      "label": "Supermercado > Alimentos y Bebidas > Despensa (precio ↓)"
+    },
+    {
       "query": "/tottus-pe/category/cat7040473/Alimentos-y-bebidas?f.product.L1_category_paths=cat7040473%7C%7CAlimentos+y+bebidas%2Fcat13380485%7C%7CDulces+y+snacks&sortBy=derived.price.search%2Casc",
       "label": "Supermercado > Alimentos y Bebidas > Dulces y snacks (precio ↑)"
+    },
+    {
+      "query": "/tottus-pe/category/cat7040473/Alimentos-y-bebidas?f.product.L1_category_paths=cat7040473%7C%7CAlimentos+y+bebidas%2Fcat13380485%7C%7CDulces+y+snacks&sortBy=derived.price.search%2Cdesc",
+      "label": "Supermercado > Alimentos y Bebidas > Dulces y snacks (precio ↓)"
     },
     {
       "query": "/tottus-pe/category/cat7040473/Alimentos-y-bebidas?f.product.L1_category_paths=cat7040473%7C%7CAlimentos+y+bebidas%2FCATG11959%7C%7CL%C3%A1cteos+y+frescos&sortBy=derived.price.search%2Casc",
       "label": "Supermercado > Alimentos y Bebidas > Lácteos y frescos (precio ↑)"
     },
     {
+      "query": "/tottus-pe/category/cat7040473/Alimentos-y-bebidas?f.product.L1_category_paths=cat7040473%7C%7CAlimentos+y+bebidas%2FCATG11959%7C%7CL%C3%A1cteos+y+frescos&sortBy=derived.price.search%2Cdesc",
+      "label": "Supermercado > Alimentos y Bebidas > Lácteos y frescos (precio ↓)"
+    },
+    {
       "query": "/tottus-pe/category/cat7040473/Alimentos-y-bebidas?f.product.L1_category_paths=cat7040473%7C%7CAlimentos+y+bebidas%2FCATG11957%7C%7CDesayunos+y+panader%C3%ADa&sortBy=derived.price.search%2Casc",
       "label": "Supermercado > Alimentos y Bebidas > Desayunos y panadería (precio ↑)"
+    },
+    {
+      "query": "/tottus-pe/category/cat7040473/Alimentos-y-bebidas?f.product.L1_category_paths=cat7040473%7C%7CAlimentos+y+bebidas%2FCATG11957%7C%7CDesayunos+y+panader%C3%ADa&sortBy=derived.price.search%2Cdesc",
+      "label": "Supermercado > Alimentos y Bebidas > Desayunos y panadería (precio ↓)"
     },
     {
       "query": "/tottus-pe/category/cat7040473/Alimentos-y-bebidas?f.product.L1_category_paths=cat7040473%7C%7CAlimentos+y+bebidas%2FCATG11954%7C%7CBebidas+y+licores&sortBy=derived.price.search%2Casc",
@@ -48,12 +64,44 @@
       "label": "Supermercado > Útiles de Aseo y Limpieza (precio ↓)"
     },
     {
-      "query": "/tottus-pe/category/cat40498/Belleza-higiene-y-salud?sortBy=derived.price.search%2Casc",
-      "label": "Supermercado > Belleza, Higiene y Salud (precio ↑)"
+      "query": "/tottus-pe/category/cat40498/Belleza-higiene-y-salud?f.product.L1_category_paths=cat40498%7C%7CBelleza%2C+higiene+y+salud%2FCATG11986%7C%7CCuidado+personal&sortBy=derived.price.search%2Casc",
+      "label": "Supermercado > Belleza, Higiene y Salud > Cuidado personal (precio ↑)"
     },
     {
-      "query": "/tottus-pe/category/cat40498/Belleza-higiene-y-salud?sortBy=derived.price.search%2Cdesc",
-      "label": "Supermercado > Belleza, Higiene y Salud (precio ↓)"
+      "query": "/tottus-pe/category/cat40498/Belleza-higiene-y-salud?f.product.L1_category_paths=cat40498%7C%7CBelleza%2C+higiene+y+salud%2FCATG11986%7C%7CCuidado+personal&sortBy=derived.price.search%2Cdesc",
+      "label": "Supermercado > Belleza, Higiene y Salud > Cuidado personal (precio ↓)"
+    },
+    {
+      "query": "/tottus-pe/category/cat40498/Belleza-higiene-y-salud?f.product.L1_category_paths=cat40498%7C%7CBelleza%2C+higiene+y+salud%2Fcat5130510%7C%7CCuidado+capilar&sortBy=derived.price.search%2Casc",
+      "label": "Supermercado > Belleza, Higiene y Salud > Cuidado capilar (precio ↑)"
+    },
+    {
+      "query": "/tottus-pe/category/cat40498/Belleza-higiene-y-salud?f.product.L1_category_paths=cat40498%7C%7CBelleza%2C+higiene+y+salud%2Fcat5130510%7C%7CCuidado+capilar&sortBy=derived.price.search%2Cdesc",
+      "label": "Supermercado > Belleza, Higiene y Salud > Cuidado capilar (precio ↓)"
+    },
+    {
+      "query": "/tottus-pe/category/cat40498/Belleza-higiene-y-salud?f.product.L1_category_paths=cat40498%7C%7CBelleza%2C+higiene+y+salud%2FCATG11985%7C%7CCuidado+de+la+piel&sortBy=derived.price.search%2Casc",
+      "label": "Supermercado > Belleza, Higiene y Salud > Cuidado de la piel (precio ↑)"
+    },
+    {
+      "query": "/tottus-pe/category/cat40498/Belleza-higiene-y-salud?f.product.L1_category_paths=cat40498%7C%7CBelleza%2C+higiene+y+salud%2Fcat40567%7C%7CTecnolog%C3%ADa+para+la+Belleza&sortBy=derived.price.search%2Casc",
+      "label": "Supermercado > Belleza, Higiene y Salud > Tecnología para la Belleza (precio ↑)"
+    },
+    {
+      "query": "/tottus-pe/category/cat40498/Belleza-higiene-y-salud?f.product.L1_category_paths=cat40498%7C%7CBelleza%2C+higiene+y+salud%2Fcat2600464%7C%7CSalud&sortBy=derived.price.search%2Casc",
+      "label": "Supermercado > Belleza, Higiene y Salud > Salud (precio ↑)"
+    },
+    {
+      "query": "/tottus-pe/category/cat40498/Belleza-higiene-y-salud?f.product.L1_category_paths=cat40498%7C%7CBelleza%2C+higiene+y+salud%2Fcat40727%7C%7CPerfumes&sortBy=derived.price.search%2Casc",
+      "label": "Supermercado > Belleza, Higiene y Salud > Perfumes (precio ↑)"
+    },
+    {
+      "query": "/tottus-pe/category/cat40498/Belleza-higiene-y-salud?f.product.L1_category_paths=cat40498%7C%7CBelleza%2C+higiene+y+salud%2Fcat6520594%7C%7CCuidado+de+manos+y+pies&sortBy=derived.price.search%2Casc",
+      "label": "Supermercado > Belleza, Higiene y Salud > Cuidado de manos y pies (precio ↑)"
+    },
+    {
+      "query": "/tottus-pe/category/cat40498/Belleza-higiene-y-salud?f.product.L1_category_paths=cat40498%7C%7CBelleza%2C+higiene+y+salud%2Fcat560663%7C%7CMaquillaje&sortBy=derived.price.search%2Casc",
+      "label": "Supermercado > Belleza, Higiene y Salud > Maquillaje (precio ↑)"
     },
     {
       "query": "/tottus-pe/category/cat8050466/Mascotas?sortBy=derived.price.search%2Casc",
@@ -116,9 +164,44 @@
       "total": 699
     },
     {
-      "query": "/tottus-pe/category/cat40498/Belleza-higiene-y-salud",
-      "label": "Belleza, Higiene y Salud",
-      "total": 1718
+      "query": "/tottus-pe/category/cat40498/Belleza-higiene-y-salud?f.product.L1_category_paths=cat40498%7C%7CBelleza%2C+higiene+y+salud%2FCATG11986%7C%7CCuidado+personal",
+      "label": "Belleza, Higiene y Salud > Cuidado personal",
+      "total": 764
+    },
+    {
+      "query": "/tottus-pe/category/cat40498/Belleza-higiene-y-salud?f.product.L1_category_paths=cat40498%7C%7CBelleza%2C+higiene+y+salud%2Fcat5130510%7C%7CCuidado+capilar",
+      "label": "Belleza, Higiene y Salud > Cuidado capilar",
+      "total": 698
+    },
+    {
+      "query": "/tottus-pe/category/cat40498/Belleza-higiene-y-salud?f.product.L1_category_paths=cat40498%7C%7CBelleza%2C+higiene+y+salud%2FCATG11985%7C%7CCuidado+de+la+piel",
+      "label": "Belleza, Higiene y Salud > Cuidado de la piel",
+      "total": 290
+    },
+    {
+      "query": "/tottus-pe/category/cat40498/Belleza-higiene-y-salud?f.product.L1_category_paths=cat40498%7C%7CBelleza%2C+higiene+y+salud%2Fcat40567%7C%7CTecnolog%C3%ADa+para+la+Belleza",
+      "label": "Belleza, Higiene y Salud > Tecnología para la Belleza",
+      "total": 69
+    },
+    {
+      "query": "/tottus-pe/category/cat40498/Belleza-higiene-y-salud?f.product.L1_category_paths=cat40498%7C%7CBelleza%2C+higiene+y+salud%2Fcat2600464%7C%7CSalud",
+      "label": "Belleza, Higiene y Salud > Salud",
+      "total": 64
+    },
+    {
+      "query": "/tottus-pe/category/cat40498/Belleza-higiene-y-salud?f.product.L1_category_paths=cat40498%7C%7CBelleza%2C+higiene+y+salud%2Fcat40727%7C%7CPerfumes",
+      "label": "Belleza, Higiene y Salud > Perfumes",
+      "total": 33
+    },
+    {
+      "query": "/tottus-pe/category/cat40498/Belleza-higiene-y-salud?f.product.L1_category_paths=cat40498%7C%7CBelleza%2C+higiene+y+salud%2Fcat6520594%7C%7CCuidado+de+manos+y+pies",
+      "label": "Belleza, Higiene y Salud > Cuidado de manos y pies",
+      "total": 20
+    },
+    {
+      "query": "/tottus-pe/category/cat40498/Belleza-higiene-y-salud?f.product.L1_category_paths=cat40498%7C%7CBelleza%2C+higiene+y+salud%2Fcat560663%7C%7CMaquillaje",
+      "label": "Belleza, Higiene y Salud > Maquillaje",
+      "total": 6
     },
     {
       "query": "/tottus-pe/category/cat8050466/Mascotas",

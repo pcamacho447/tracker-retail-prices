@@ -1311,5 +1311,153 @@ def test_write_report_includes_identidad_section(tmp_path: Path) -> None:
     assert "equivalentes" in md and "5,557" in md
 
 
+def test_summarize_day_tottus_prefix_match_no_like_wildcard_collision(tmp_path: Path) -> None:
+    from datetime import date
+    from scripts import daily_run
+    import pyarrow as pa
+    import pyarrow.parquet as pq
+
+    dt = date(2026, 12, 3)
+    date_str = dt.isoformat()
+    run_id = "test_prefix"
+    raw_dir = tmp_path / "data" / "bronze" / f"dt={date_str}" / "retailer=tottus"
+    raw_dir.mkdir(parents=True)
+    catalog_dir = tmp_path / "data" / "catalog" / f"dt={date_str}"
+    catalog_dir.mkdir(parents=True)
+
+    # Create a parquet with two queries: one matching check_prefix, one with _ or % collision
+    table = pa.table(
+        {
+            "product_id": ["p1", "p2"],
+            "query_term": [
+                "/tottus-pe/category/cat1/A?sortBy=asc",
+                "/tottus-pe/category/cat1_extra/A?sortBy=asc",
+            ],
+            "selling_price": [10.0, 20.0],
+            "availability_status": ["in_stock", "in_stock"],
+        }
+    )
+    pq.write_table(table, raw_dir / "part-0.parquet")
+
+    plan = {
+        "retailer": "tottus",
+        "checks": [
+            {"query": "/tottus-pe/category/cat1/A", "label": "Cat 1", "total": 10},
+        ],
+    }
+    (catalog_dir / "tottus.json").write_text(json.dumps(plan), encoding="utf-8")
+
+    # Also test _query_matches_check directly
+    assert daily_run._query_matches_check("tottus", "/tottus-pe/category/cat1/A?sortBy=asc", "/tottus-pe/category/cat1/A")
+    assert not daily_run._query_matches_check("tottus", "/tottus-pe/category/cat1_extra/A?sortBy=asc", "/tottus-pe/category/cat1/A")
+    assert daily_run._query_matches_check("plazavea", "C:/1/2/", "C:/1/")
+
+    summary = daily_run.summarize_day(
+        tmp_path / "data" / "bronze",
+        tmp_path / "data" / "catalog",
+        dt,
+        tottus_plan=catalog_dir / "tottus.json",
+    )
+    chks = summary["tottus"]["department_checks"]
+    assert len(chks) == 1
+    assert chks[0]["distinct_products"] == 1
+    assert chks[0]["plan_total"] == 10
+
+
+def test_evaluate_daily_d3_flags_vanished_tottus_category_zero_total() -> None:
+    from scripts import daily_run
+    summary = {
+        "tottus": {
+            "distinct_products": 100,
+            "expected": 100,
+            "collected": 100,
+            "null_price_pct": 0.0,
+            "price_null_rate": 0.0,
+            "oos_pct": 0.0,
+            "oos_rate": 0.0,
+            "queries": {},
+            "department_checks": [
+                {
+                    "query": "/tottus-pe/category/cat1/A",
+                    "label": "Cat 1",
+                    "total": 0,
+                    "plan_total": 50,
+                    "distinct_products": 0,
+                }
+            ],
+        }
+    }
+    violations = daily_run.evaluate_daily(summary, None, {}, [], [])
+    assert "D3_LOW_COVERAGE:tottus" in violations
+
+
+def test_evaluate_daily_d3_flags_asymmetric_zero_collected_query() -> None:
+    from scripts import daily_run
+    summary = {
+        "tottus": {
+            "distinct_products": 100,
+            "expected": 100,
+            "collected": 100,
+            "null_price_pct": 0.0,
+            "price_null_rate": 0.0,
+            "oos_pct": 0.0,
+            "oos_rate": 0.0,
+            "queries": {
+                "q1": {"total_available": 500, "collected": 0, "stop_reason": "ok"},
+            },
+            "department_checks": [
+                {
+                    "query": "/tottus-pe/category/cat1/A",
+                    "label": "Cat 1",
+                    "total": 100,
+                    "plan_total": 100,
+                    "distinct_products": 100,
+                }
+            ],
+        }
+    }
+    violations = daily_run.evaluate_daily(summary, None, {}, [], [])
+    assert "D3_LOW_COVERAGE:tottus" in violations
+
+
+def test_write_report_details_low_coverage_checks_in_markdown(tmp_path: Path) -> None:
+    from scripts import daily_run
+    summary = {
+        "tottus": {
+            "distinct_products": 50,
+            "total_rows": 50,
+            "expected": 100,
+            "collected": 50,
+            "null_price_pct": 0.0,
+            "price_null_rate": 0.0,
+            "oos_pct": 0.0,
+            "oos_rate": 0.0,
+            "declared_oos_count": 0,
+            "queries": {},
+            "department_checks": [
+                {
+                    "query": "/tottus-pe/category/cat1/A",
+                    "label": "Cat 1",
+                    "total": 100,
+                    "plan_total": 100,
+                    "distinct_products": 50,
+                }
+            ],
+        }
+    }
+    from datetime import date
+    jpath, mpath = daily_run.write_report(
+        tmp_path,
+        date(2026, 12, 3),
+        summary,
+        ["D3_LOW_COVERAGE:tottus"],
+        {},
+    )
+    md = mpath.read_text(encoding="utf-8")
+    assert "D3_LOW_COVERAGE:tottus" in md
+    assert "Cat 1" in md
+    assert "50/100" in md
+
+
 
 
