@@ -47,7 +47,7 @@ pd.set_option("display.max_colwidth", 65)
 
 REPO = next(p for p in [Path.cwd(), *Path.cwd().parents] if (p / "Makefile").exists() and (p / "scripts").exists())
 _DB_LOCAL = REPO / "data" / "historial.duckdb"
-_DB_DEF = _DB_LOCAL if _DB_LOCAL.exists() else Path("/home/balonzifer/projects/tracker_retail_prices/data/historial.duckdb")
+_DB_DEF = _DB_LOCAL if _DB_LOCAL.exists() else Path("data/historial.duckdb")
 DB_PATH = Path(os.environ.get("RETAIL_DUCKDB_PATH") or os.environ.get("RETAIL_HISTORIAL_DB") or str(_DB_DEF))
 
 DOCS_DIR = REPO / "docs" / "ml" / "price_drop"

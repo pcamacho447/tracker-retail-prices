@@ -1,7 +1,7 @@
 # Entity Resolution v2 — Pipeline ML Reproducible en CPU ($0/mes)
 
 **Fecha:** 2026-12-01  
-**Worktree objetivo:** `/home/balonzifer/.herdr/worktrees/tracker_retail_prices/worktree-quiet-meadow-fded`  
+**Worktree objetivo:** `<worktree-quiet-meadow-fded>`  
 **Baseline de referencia:** `Fellegi-Sunter v1` (`config/matching/fs_weights_v1.json`, `AUC = 0.9833` en Z3–Z6 de `test` según `docs/referencia/metricas-v1-test-2026-11-25.json`).
 
 ---

@@ -156,7 +156,7 @@ def search_n3_threshold(
     grid = sorted({round(float(p), 4) for p in probs} | {0.5, 0.7, 0.8, 0.85, 0.9, 0.93, 0.95, 0.97, 0.99})
     best: dict[str, Any] | None = None
     for t in grid:
-        above_y = [y for p, y in zip(probs, labels) if p >= t]
+        above_y = [y for p, y in zip(probs, labels, strict=False) if p >= t]
         n = len(above_y)
         if n < min(min_support, len(probs)):
             continue
@@ -179,7 +179,7 @@ def search_n3_threshold(
 
     # Degradación limpia: reportar el mejor punto disponible
     t_max = max(probs)
-    above_y = [y for p, y in zip(probs, labels) if p >= t_max]
+    above_y = [y for p, y in zip(probs, labels, strict=False) if p >= t_max]
     n = len(above_y)
     k = sum(1 for y in above_y if y == 1)
     lo, hi = wilson(k, n)
@@ -206,7 +206,7 @@ def evaluate_threshold_fixed(probs: list[float], labels: list[int], threshold: f
             "verdict_97": "EVIDENCIA INSUFICIENTE",
             "verdict_99": "EVIDENCIA INSUFICIENTE",
         }
-    above_y = [y for p, y in zip(probs, labels) if p >= threshold]
+    above_y = [y for p, y in zip(probs, labels, strict=False) if p >= threshold]
     n = len(above_y)
     k = sum(1 for y in above_y if y == 1)
     lo, hi = wilson(k, n)
@@ -265,7 +265,7 @@ def _compute_shap_top_features(
     mean_abs = np.mean(np.abs(shap_vals), axis=0)
     items: list[dict[str, Any]] = [
         {"feature": col, "mean_abs_shap": round(float(val), 6)}
-        for col, val in zip(feature_columns, mean_abs)
+        for col, val in zip(feature_columns, mean_abs, strict=False)
     ]
     return sorted(items, key=lambda x: float(x["mean_abs_shap"]), reverse=True)
 
@@ -505,7 +505,7 @@ def run_benchmark_pipeline(
     # 1. Siamese OOF sobre entrenamiento + encoder final sobre 100% entrenamiento (+ F3 opcional)
     cfg = siamese_config or SiameseConfig(seed=seed)
     oof_cos, oof_meta = fit_predict_oof_cosine(train_rows, n_splits=5, seed=seed, config=cfg)
-    for r, cs in zip(train_rows, oof_cos):
+    for r, cs in zip(train_rows, oof_cos, strict=False):
         r["cosine_sim_siamese"] = float(cs)
 
     final_ta = [str(r["text_a"]) for r in train_rows] + ([str(p["text_a"]) for p in f3_pairs] if f3_pairs else [])
@@ -515,9 +515,9 @@ def run_benchmark_pipeline(
 
     cal_cos = score_pairs_cosine(final_siamese, [str(r["text_a"]) for r in cal_rows], [str(r["text_b"]) for r in cal_rows])
     test_cos = score_pairs_cosine(final_siamese, [str(r["text_a"]) for r in test_rows], [str(r["text_b"]) for r in test_rows])
-    for r, cs in zip(cal_rows, cal_cos):
+    for r, cs in zip(cal_rows, cal_cos, strict=False):
         r["cosine_sim_siamese"] = float(cs)
-    for r, cs in zip(test_rows, test_cos):
+    for r, cs in zip(test_rows, test_cos, strict=False):
         r["cosine_sim_siamese"] = float(cs)
 
     vocab = _build_category_vocab(train_rows)
@@ -644,7 +644,7 @@ def run_benchmark_pipeline(
     )
 
     err_rows = []
-    for r, p_c in zip(cal_rows, cal_probs_by_model[best_model]):
+    for r, p_c in zip(cal_rows, cal_probs_by_model[best_model], strict=False):
         err_rows.append(
             {
                 "item_id": r["item_id"],

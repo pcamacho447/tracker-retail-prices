@@ -61,7 +61,7 @@ def parse_promocion_texto(texto: str | None, selling_price: float) -> EffectiveP
     """Extrae una promoción multi-unidad determinística o devuelve `None` si no aplica."""
     if not texto or not isinstance(texto, str):
         return None
-    if not isinstance(selling_price, (int, float)) or not math.isfinite(selling_price) or selling_price <= 0.0:
+    if not isinstance(selling_price, int | float) or not math.isfinite(selling_price) or selling_price <= 0.0:
         return None
 
     clean = texto.strip()

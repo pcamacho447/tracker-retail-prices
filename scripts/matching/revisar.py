@@ -149,7 +149,7 @@ def render_review_card(
     ev = item.get("evidence") or {}
     guards = ev.get("guards") or {}
     fs_score = ev.get("fs_score")
-    score_str = f"{fs_score:.2f}" if isinstance(fs_score, (int, float)) else "—"
+    score_str = f"{fs_score:.2f}" if isinstance(fs_score, int | float) else "—"
 
     lines = [
         "=" * 92,

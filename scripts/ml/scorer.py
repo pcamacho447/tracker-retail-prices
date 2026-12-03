@@ -123,7 +123,7 @@ class MLMatcherBundle:
             ta = texts_a if texts_a is not None else [str(r.get("text_a") or "") for r in enriched]
             tb = texts_b if texts_b is not None else [str(r.get("text_b") or "") for r in enriched]
             cos_sims = score_pairs_cosine(self._siamese_encoder, ta, tb)
-            for r, cs in zip(enriched, cos_sims):
+            for r, cs in zip(enriched, cos_sims, strict=False):
                 r["cosine_sim_siamese"] = float(cs)
 
         df = build_feature_dataframe(

@@ -306,7 +306,7 @@ def generate_probabilistic_candidates(
                 texts_a=[p["text_a"] for p in pending_ml],
                 texts_b=[p["text_b"] for p in pending_ml],
             )
-            for item, p_cal in zip(pending_ml, probs):
+            for item, p_cal in zip(pending_ml, probs, strict=False):
                 p_val = float(p_cal)
                 if p_val < score_floor:
                     continue

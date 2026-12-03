@@ -678,7 +678,7 @@ def build_dataset(
     n_labeled = df.height
     n_stockouts = int(df["is_stockout_7d"].sum()) if n_labeled > 0 else 0
     mean_y = df["y_drop"].mean() if n_labeled > 0 else 0.0
-    pos_rate = float(mean_y) if isinstance(mean_y, (int, float)) else 0.0
+    pos_rate = float(mean_y) if isinstance(mean_y, int | float) else 0.0
 
     audit_meta: dict[str, Any] = {
         "n_raw_own_channel": n_raw_own,

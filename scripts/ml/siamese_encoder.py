@@ -228,7 +228,7 @@ def fit_predict_oof_cosine(
             config=fold_cfg,
         )
         preds = score_pairs_cosine(encoder, va_a, va_b)
-        for idx, pred in zip(va_idx, preds):
+        for idx, pred in zip(va_idx, preds, strict=False):
             oof_scores[int(idx)] = float(pred)
             fold_assignments[int(idx)] = fold_id
 
@@ -308,7 +308,7 @@ def extract_f3_distant_pairs(
         clean_skus.append(item)
 
     positives: list[dict[str, Any]] = []
-    for gtin, group in sorted(by_gtin.items()):
+    for _gtin, group in sorted(by_gtin.items()):
         per_ret: dict[str, dict[str, Any]] = {}
         for item in group:
             per_ret.setdefault(item["retailer"], item)

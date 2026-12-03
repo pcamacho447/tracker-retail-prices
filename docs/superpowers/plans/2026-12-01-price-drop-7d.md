@@ -74,7 +74,7 @@
   - `test_pep420_no_scripts_ml_init_and_zero_ml_top_level_imports()`: asserts `(repo / "scripts/ml/__init__.py").exists() is False`, and parses AST of `scripts/ml/price_drop/config.py` ensuring zero top-level imports from `{"numpy", "pandas", "sklearn", "xgboost", "catboost", "tensorflow", "shap", "matplotlib"}`.
   - `test_pr3_compat_files_and_makefile_line1()`: asserts `pyproject.toml` and `ml/requirements.txt` exist with `ml` pytest marker, `.gitignore` contains `models/`, and `Makefile` line 1 is unchanged while EOF defines `.PHONY: price-drop-train price-drop-eval verify-price-drop-ml`.
 - [ ] **Step 2: Run test to verify it fails**
-  - Run: `/home/balonzifer/projects/tracker_retail_prices/.venv/bin/pytest -q tests/test_price_drop_core.py`
+  - Run: `.venv/bin/pytest -q tests/test_price_drop_core.py`
   - Expected: FAIL (`ModuleNotFoundError` / missing files).
 - [ ] **Step 3: Create compatibility files and `scripts/ml/price_drop/{__init__,config}.py`**
   - Copy `pyproject.toml` and `ml/requirements.txt` byte-identically from `git show 067df16:pyproject.toml` and `git show 067df16:ml/requirements.txt`.
@@ -82,7 +82,7 @@
   - Append the `VENV_ML` + `.PHONY: price-drop-train price-drop-eval verify-price-drop-ml` + 3 target recipes to the end of `Makefile` (leaving line 1 untouched).
   - Implement `scripts/ml/price_drop/__init__.py` (docstring + `__version__ = "0.1.0"`) and `scripts/ml/price_drop/config.py`.
 - [ ] **Step 4: Run tests to verify they pass**
-  - Run: `/home/balonzifer/projects/tracker_retail_prices/.venv/bin/pytest -q tests/test_price_drop_core.py`
+  - Run: `.venv/bin/pytest -q tests/test_price_drop_core.py`
   - Expected: PASS.
 - [ ] **Step 5: Commit**
   - `git add pyproject.toml ml/requirements.txt .gitignore Makefile scripts/ml/price_drop/__init__.py scripts/ml/price_drop/config.py tests/test_price_drop_core.py`
@@ -110,14 +110,14 @@
   - `test_splits_walk_forward_ready_35_days_with_gaps()`: 35 calendar days with periodic 1-2 day gaps -> `Regime.WALK_FORWARD_READY`, `len(plan.folds) >= 3`, every fold and final holdout satisfies `max(train) <= min(eval) - timedelta(days=7)` and `max(eval) <= max_dt - timedelta(days=7)` and all CV `val_dates < min(test_dates) - timedelta(days=7)` (or `val_dates` strictly precede holdout embargo).
   - `test_assert_no_embargo_violation_raises_on_overlap()`: `train=[Nov 18]`, `eval=[Nov 24]`, `horizon_days=7` raises `ValueError`.
 - [ ] **Step 2: Run test to verify it fails**
-  - Run: `/home/balonzifer/projects/tracker_retail_prices/.venv/bin/pytest -q tests/test_price_drop_core.py -k splits`
+  - Run: `.venv/bin/pytest -q tests/test_price_drop_core.py -k splits`
   - Expected: FAIL (`ModuleNotFoundError`).
 - [ ] **Step 3: Implement `scripts/ml/price_drop/splits.py`**
   - Implement deduplication/sorting of dates, `right_censor_cutoff = max_dt - timedelta(days=cfg.horizon_days)`, `labelable = [d for d in dates if d <= right_censor_cutoff]`.
   - In `WALK_FORWARD_READY` (`len(dates) >= cfg.min_wf_days`): reserve final `cfg.val_window_days` of `labelable` as untouched `test_dates`; let `pre_holdout = [d for d in labelable if d <= min(test_dates) - timedelta(days=H)]`. Build `>= cfg.min_wf_folds` expanding folds backwards or forwards inside `pre_holdout`, each with `val_dates` of up to `cfg.val_window_days`, strict embargo `train_d <= min(val_dates) - H`, and `len(train_dates) >= 5`. If fewer than `cfg.min_wf_folds` valid folds can be formed, gracefully fall back to `BOOTSTRAP`.
   - In `BOOTSTRAP`: pick `test_dates` (`[labelable[-1]]` if `len(labelable) <= 10`, else last `min(cfg.val_window_days, ...)` keeping `train_dates` non-empty); `train_dates = [d for d in labelable if d <= min(test_dates) - H]`; `embargo_dates = [d for d in labelable if min(test_dates) - H < d < min(test_dates)]`. If `not train_dates or not test_dates`: return `INSUFFICIENT_DATA`.
 - [ ] **Step 4: Run tests to verify they pass**
-  - Run: `/home/balonzifer/projects/tracker_retail_prices/.venv/bin/pytest -q tests/test_price_drop_core.py -k splits`
+  - Run: `.venv/bin/pytest -q tests/test_price_drop_core.py -k splits`
   - Expected: PASS.
 - [ ] **Step 5: Commit**
   - `git add scripts/ml/price_drop/splits.py tests/test_price_drop_core.py`
@@ -162,7 +162,7 @@
   - `test_calendar_features_deterministic_from_campanas_json()`:
     - Checks `2026-11-24` (`in_pre_campaign_7d_flag == 1`, `days_to_next_campaign_start == 3`, `campaign_phase_code == "PRE_BF"`), `2026-11-27` (`in_campaign_flag == 1`, `campaign_phase_code == "BLACK_FRIDAY"`), `2026-11-30` (`campaign_phase_code == "CYBER"`).
 - [ ] **Step 2: Run tests to verify they fail**
-  - Run: `/home/balonzifer/projects/tracker_retail_prices/.venv/bin/pytest -q tests/test_price_drop_core.py -k "dataset or calendar"`
+  - Run: `.venv/bin/pytest -q tests/test_price_drop_core.py -k "dataset or calendar"`
   - Expected: FAIL (`ModuleNotFoundError`).
 - [ ] **Step 3: Implement `scripts/ml/price_drop/dataset.py`**
   - Configure `SET memory_limit='{cfg.duckdb_memory_limit}'` on read queries (safe if connection allows it).
@@ -173,7 +173,7 @@
   - Join deterministic calendar features computed from `config/analisis/campanas.json`.
   - Cast all `NUMERIC_FEATURES` to `pl.Float32` and fill structural missing flags (`has_*`) cleanly.
 - [ ] **Step 4: Run tests to verify they pass**
-  - Run: `/home/balonzifer/projects/tracker_retail_prices/.venv/bin/pytest -q tests/test_price_drop_core.py -k "dataset or calendar"`
+  - Run: `.venv/bin/pytest -q tests/test_price_drop_core.py -k "dataset or calendar"`
   - Expected: PASS.
 - [ ] **Step 5: Commit**
   - `git add scripts/ml/price_drop/dataset.py tests/test_price_drop_core.py`
@@ -212,12 +212,12 @@
   - `test_heuristic_baseline_deterministic_and_bounds()`: verifies probabilities strictly in `(0, 1)`, higher scores for SKUs with competitor undercut + pre-campaign + recent hike, and round-trip `to_dict`/`from_dict`.
   - Extend `test_pep420_no_scripts_ml_init_and_zero_ml_top_level_imports()` to scan `splits.py`, `dataset.py`, `simulator.py`, `metrics.py`, `baseline.py`.
 - [ ] **Step 2: Run tests to verify they fail**
-  - Run: `/home/balonzifer/projects/tracker_retail_prices/.venv/bin/pytest -q tests/test_price_drop_core.py`
+  - Run: `.venv/bin/pytest -q tests/test_price_drop_core.py`
   - Expected: FAIL (`ModuleNotFoundError`).
 - [ ] **Step 3: Implement `simulator.py`, `metrics.py`, and `baseline.py`**
   - Pure Python + Polars arithmetic (no `numpy`), deterministic tie-breaking, safe division guards (`0.0` when `n_wait == 0` or `n_pos == 0`).
 - [ ] **Step 4: Run tests to verify they pass**
-  - Run: `/home/balonzifer/projects/tracker_retail_prices/.venv/bin/pytest -q tests/test_price_drop_core.py`
+  - Run: `.venv/bin/pytest -q tests/test_price_drop_core.py`
   - Expected: PASS in base CI venv!
 - [ ] **Step 5: Commit**
   - `git add scripts/ml/price_drop/simulator.py scripts/ml/price_drop/metrics.py scripts/ml/price_drop/baseline.py tests/test_price_drop_core.py`
@@ -258,7 +258,7 @@
 - [ ] **Step 4: Run tests to verify they pass**
   - Run: `~/.local/share/venvs/retail-ml/bin/pytest -m ml -q tests/test_price_drop_ml.py`
   - Expected: PASS.
-  - Also verify base CI still skips `@pytest.mark.ml` cleanly: `/home/balonzifer/projects/tracker_retail_prices/.venv/bin/pytest -q tests/test_price_drop_ml.py` (0 failed, deselected).
+  - Also verify base CI still skips `@pytest.mark.ml` cleanly: `.venv/bin/pytest -q tests/test_price_drop_ml.py` (0 failed, deselected).
 - [ ] **Step 5: Commit**
   - `git add scripts/ml/price_drop/models.py tests/test_price_drop_ml.py`
   - `git commit -m "feat(price-drop): add CatBoost, XGBoost hist, quantile head, and SHAP explainer"`
@@ -327,7 +327,7 @@
     - `test_end_to_end_bootstrap_regime_and_eval_only(tmp_path)`: creates synthetic 13-day DuckDB with gaps mimicking real calendar (`Nov 15..Dec 01`), runs `train.main(...)`, asserts exit code `0`, `metrics.json` has `regime == "BOOTSTRAP"`, `production_ready is False`, all 4 model families + `quantile_head` + `c_wait_sensitivity` + `disaggregated` + `shap_top_features` present, `eval_report.md`, `model_card.md`, and 4 PNGs created, and `--eval-only` succeeds with exit code `0`.
     - `test_end_to_end_walk_forward_ready_regime(tmp_path)`: creates synthetic 36-day DuckDB with learnable drop pattern, runs `train.main(...)`, asserts exit code `0`, `metrics.json` has `regime == "WALK_FORWARD_READY"`, `len(cv_folds) >= 3`, temporal calibration applied, and `production_ready` boolean evaluated against baseline criterion.
 - [ ] **Step 2: Run tests to verify they fail**
-  - Run: `/home/balonzifer/projects/tracker_retail_prices/.venv/bin/pytest -q tests/test_price_drop_core.py -k "ssot or exit_2"`
+  - Run: `.venv/bin/pytest -q tests/test_price_drop_core.py -k "ssot or exit_2"`
   - Run: `~/.local/share/venvs/retail-ml/bin/pytest -m ml -q tests/test_price_drop_ml.py -k "end_to_end"`
   - Expected: FAIL (`ModuleNotFoundError`).
 - [ ] **Step 3: Implement `scripts/ml/price_drop/report.py` and `scripts/ml/price_drop/train.py`**
@@ -337,7 +337,7 @@
   - Write `models/price_drop/bundle.json` + serialized models, `docs/ml/price_drop/metrics.json` (SSOT), `eval_report.md`, `model_card.md`, and 4 PNGs.
   - `--eval-only`: reloads saved `bundle.json` + models, re-evaluates on current DuckDB holdout (or re-renders SSOT docs/PNGs), writes outputs without retraining.
 - [ ] **Step 4: Run tests to verify they pass**
-  - Run: `/home/balonzifer/projects/tracker_retail_prices/.venv/bin/pytest -q tests/test_price_drop_core.py`
+  - Run: `.venv/bin/pytest -q tests/test_price_drop_core.py`
   - Run: `~/.local/share/venvs/retail-ml/bin/pytest -m ml -q tests/test_price_drop_ml.py`
   - Expected: PASS.
 - [ ] **Step 5: Commit**
@@ -352,13 +352,13 @@
 - Generate: `docs/ml/price_drop/metrics.json`, `docs/ml/price_drop/eval_report.md`, `docs/ml/price_drop/model_card.md`, `docs/ml/price_drop/assets/pr_curves.png`, `docs/ml/price_drop/assets/calibration_curves.png`, `docs/ml/price_drop/assets/simulator_savings.png`, `docs/ml/price_drop/assets/shap_top_features.png`
 
 - [ ] **Step 1: Run full training pipeline on real `historial.duckdb` (`BOOTSTRAP` regime)**
-  - Run: `RETAIL_DUCKDB_PATH=/home/balonzifer/projects/tracker_retail_prices/data/historial.duckdb make price-drop-train`
+  - Run: `RETAIL_DUCKDB_PATH=data/historial.duckdb make price-drop-train`
   - Expected: exits `0`, prints `regime=BOOTSTRAP`, `production_ready=False`, `status_banner=PROVISIONAL_SHORT_HISTORY`, trains on `Nov 15-17`, purges `Nov 18-22`, evaluates on `Nov 24`, writes all SSOT artifacts under `docs/ml/price_drop/` and models under `models/price_drop/`.
 - [ ] **Step 2: Verify `--eval-only` reproducibility**
-  - Run: `RETAIL_DUCKDB_PATH=/home/balonzifer/projects/tracker_retail_prices/data/historial.duckdb make price-drop-eval`
+  - Run: `RETAIL_DUCKDB_PATH=data/historial.duckdb make price-drop-eval`
   - Expected: exits `0` and preserves consistent `metrics.json` metrics on holdout.
 - [ ] **Step 3: Run full 2-layer test suite + linters + type checks + PR 3 merge-safety check**
-  - Base CI suite (without ML deps): `/home/balonzifer/projects/tracker_retail_prices/.venv/bin/pytest -q`
+  - Base CI suite (without ML deps): `.venv/bin/pytest -q`
   - ML suite: `make verify-price-drop-ml`
   - Lint & types: `~/.local/share/venvs/retail-ml/bin/ruff check scripts/ml/price_drop tests/test_price_drop_core.py tests/test_price_drop_ml.py`
   - Type check: `~/.local/share/venvs/retail-ml/bin/mypy scripts/ml/price_drop`

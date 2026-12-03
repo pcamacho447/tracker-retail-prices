@@ -122,7 +122,7 @@ def jaro_winkler_similarity(s1: str, s2: str, prefix_weight: float = 0.1) -> flo
 
     jaro = (matches / len1 + matches / len2 + (matches - transpositions) / matches) / 3.0
     prefix = 0
-    for c1, c2 in zip(s1, s2):
+    for c1, c2 in zip(s1, s2, strict=False):
         if c1 == c2 and prefix < 4:
             prefix += 1
         else:
@@ -314,7 +314,7 @@ def normalized_train_weights(rows: list[dict[str, Any]]) -> list[float]:
         cap_w = max(med_w * 20.0, 1e-9)
         capped = [min(w, cap_w) for w in raw_w]
         mean_c = sum(capped) / len(capped)
-        for idx, w in zip(idxs, capped):
+        for idx, w in zip(idxs, capped, strict=False):
             val = w / mean_c if mean_c > 0 else 1.0
             weights[idx] = float(val if math.isfinite(val) and val > 0 else 1.0)
     return weights

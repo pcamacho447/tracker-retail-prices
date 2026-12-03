@@ -12,7 +12,7 @@
 
 ## Global Constraints
 
-- Worktree: `/home/balonzifer/.herdr/worktrees/tracker_retail_prices/worktree-quiet-meadow-fded`.
+- Worktree: `<worktree-quiet-meadow-fded>`.
 - Never modify `requirements.lock.txt`, `.github/workflows/ci.yml`, or `state/tottus_ean_cache.json`.
 - Fixed seed `42` across `random`, `numpy`, `tensorflow`, `xgboost`, `catboost`, and `StratifiedKFold`.
 - `N3` auto-approval MUST remain OFF (`n3_auto_enabled = False`) in `probabilistico.py`; ML scorers only rank/prioritize human review queue `H`.
