@@ -1190,12 +1190,95 @@ def test_run_identity_step_runs_fichas_identidad_equivalentes_and_historial(
         "scripts.historial.open_history",
         lambda repo: (order.append("historial"), (repo / "data/historial.duckdb", []))[1],
     )
+    cand_kwargs: dict[str, object] = {}
+    monkeypatch.setattr(
+        "scripts.matching.probabilistico.enqueue_probabilistic_candidates",
+        lambda repo, **kw: (
+            order.append("candidatos"),
+            cand_kwargs.update(kw),
+            {
+                "candidates_generated": 12,
+                "pending_after": 428,
+                "skipped_at_cap": False,
+            },
+        )[2],
+    )
 
     res = run_identity_step(tmp_path, date(2026, 11, 25))
-    assert order == ["fichas", "identidad", "equivalentes", "historial"]
+    assert order == ["fichas", "identidad", "equivalentes", "historial", "candidatos"]
+    assert cand_kwargs["retailer"] is None
+    assert cand_kwargs["max_pending"] == 500
     assert res["status"] == "ok"
     assert res["equivalentes_grupos"] == 161
     assert res["equivalentes_asignados"] == 5557
+    assert res["candidatos_status"] == "ok"
+    assert res["candidatos_encolados"] == 12
+    assert res["candidatos_pendientes"] == 428
+    assert res["candidatos_tope"] == 500
+
+
+def test_run_identity_step_candidatos_fail_safe_and_report(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from scripts.daily_run import run_identity_step
+
+    monkeypatch.setenv("PGDATABASE", "retail_intel_test")
+    monkeypatch.setattr("scripts.matching.fichas.build_fichas", lambda repo, dt=None: {"nuevos": 0, "reprocesados": 0})
+    monkeypatch.setattr(
+        "scripts.matching.identidad.run_identity_sync",
+        lambda repo, dry_run=False, export_parquet=True: {
+            "rule_version": "v1.0.0+abc",
+            "skus_total": 10,
+            "skus_skipped": 10,
+            "skus_processed": 0,
+            "decisions": {},
+            "queued_review": 0,
+        },
+    )
+    monkeypatch.setattr(
+        "scripts.matching.equivalentes.sync_comparison_groups",
+        lambda repo, dry_run=False: {"groups_active": 1, "trade_items_assigned": 2},
+    )
+    monkeypatch.setattr(
+        "scripts.historial.open_history",
+        lambda repo: (repo / "data/historial.duckdb", []),
+    )
+    monkeypatch.setattr(
+        "scripts.matching.probabilistico.enqueue_probabilistic_candidates",
+        lambda *a, **kw: (_ for _ in ()).throw(RuntimeError("cand boom")),
+    )
+
+    res = run_identity_step(tmp_path, date(2026, 11, 25))
+    assert res["status"] == "ok"
+    assert res["candidatos_status"] == "failed"
+    assert "cand boom" in res["candidatos_error"]
+
+    _, mpath = write_report(
+        tmp_path,
+        date(2026, 11, 25),
+        summary={},
+        violations=[],
+        step_results={},
+        tables={"status": "ok", "precios_rows": 10, "productos_rows": 10},
+        identidad={
+            "status": "ok",
+            "rule_version": "v1.0.0+abc",
+            "duration_secs": 1.2,
+            "skus_total": 10,
+            "skus_processed": 0,
+            "skus_skipped": 10,
+            "decisions": {},
+            "queued_review": 0,
+            "candidatos_status": "ok",
+            "candidatos_encolados": 5,
+            "candidatos_pendientes": 500,
+            "candidatos_tope": 500,
+            "candidatos_omitido_por_tope": False,
+        },
+    )
+    md = mpath.read_text(encoding="utf-8")
+    assert "Candidatos probabilísticos (FS v1):" in md
+    assert "nuevos `5`" in md
 
 
 def test_write_report_includes_identidad_section(tmp_path: Path) -> None:
