@@ -9,10 +9,10 @@ from __future__ import annotations
 
 import argparse
 import json
-import textwrap
 from datetime import datetime, timezone, timedelta
 from pathlib import Path
-from typing import Any, Callable
+from typing import Any
+from collections.abc import Callable
 
 import duckdb
 
@@ -125,12 +125,15 @@ def fetch_pending_queue(
     ORDER BY q.priority DESC, q.created_at ASC, q.queue_id ASC
     LIMIT {lim}
     """
-    rows = query_csv(sql, database=database, env=env)
-    for r in rows:
+    raw_rows = query_csv(sql, database=database, env=env)
+    rows: list[dict[str, Any]] = []
+    for raw in raw_rows:
+        item: dict[str, Any] = dict(raw)
         try:
-            r["evidence"] = json.loads(r["evidence_json"]) if r.get("evidence_json") else {}
+            item["evidence"] = json.loads(raw["evidence_json"]) if raw.get("evidence_json") else {}
         except Exception:
-            r["evidence"] = {}
+            item["evidence"] = {}
+        rows.append(item)
     return rows
 
 

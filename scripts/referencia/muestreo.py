@@ -76,7 +76,7 @@ DIVS = ("entrenamiento", "calibracion", "test")
 
 def stable_key(clave: str) -> str:
     """Devuelve sha256(f'{SEMILLA}:{clave}') en hex."""
-    return hashlib.sha256(f"{SEMILLA}:{clave}".encode("utf-8")).hexdigest()
+    return hashlib.sha256(f"{SEMILLA}:{clave}".encode()).hexdigest()
 
 
 def allocate(
@@ -296,12 +296,12 @@ def assign_divisions(
     f2_zone_counts = Counter(p["zona"] for p in orig_pairs)
     for z, count in f2_zone_counts.items():
         r = RAT_F2.get(z, DEF_F2)
-        for d, frac in zip(DIVS, r):
+        for d, frac in zip(DIVS, r, strict=True):
             target[(f"F2_{z}", d)] = count * frac
 
     f1_store_counts = Counter(n["tienda"] for n in orig_names)
     for s, count in f1_store_counts.items():
-        for d, frac in zip(DIVS, RAT_F1):
+        for d, frac in zip(DIVS, RAT_F1, strict=True):
             target[(f"F1_{s}", d)] = count * frac
 
     def sort_key(root: str) -> tuple[int, str]:
@@ -327,10 +327,10 @@ def assign_divisions(
         for n in comp_names[root]:
             strata_counts[f"F1_{n['tienda']}"] += 1
 
-        def score_div(d: str) -> tuple[float, int]:
+        def score_div(d: str, sc_counts: Counter[str] = strata_counts) -> tuple[float, int]:
             sc = sum(
                 c * (target[(st, d)] - got[(st, d)]) / max(target[(st, d)], 1.0)
-                for st, c in strata_counts.items()
+                for st, c in sc_counts.items()
             )
             tie_order = -DIVS.index(d)
             return (sc, tie_order)
@@ -363,7 +363,7 @@ def assign_divisions(
         for z in ZONAS:
             r = RAT_F2.get(z, DEF_F2)
             total_z = f2_zone_counts[z]
-            for d, frac in zip(DIVS, r):
+            for d, frac in zip(DIVS, r, strict=True):
                 exp_target = total_z * frac
                 actual = sum(1 for p in orig_pairs if p["zona"] == z and p["division"] == d)
                 if abs(actual - exp_target) > 3.01:
@@ -489,8 +489,8 @@ def sample_pilot_and_reference(
                 ]
                 for cat in CATEGORIAS
             }
-            by_pareja = defaultdict(int)
-            for (par, cat), n in z_cells.items():
+            by_pareja: defaultdict[str, int] = defaultdict(int)
+            for (par, _cat), n in z_cells.items():
                 by_pareja[par] += n
             par_alloc = allocate(by_pareja, z_quota, floor_frac=0.08)
             for par, p_q in par_alloc.items():
@@ -578,7 +578,7 @@ def sample_pilot_and_reference(
             for n in t_names:
                 by_pat[n["patron"]].append(n)
             pat_alloc = allocate(
-                {p: len(l) for p, l in by_pat.items()},
+                {p: len(items_l) for p, items_l in by_pat.items()},
                 t_quota,
                 floor_frac=1.0 / 7.0,
             )
@@ -589,7 +589,7 @@ def sample_pilot_and_reference(
                 for n in by_pat[pat]:
                     by_cat[n["categoria"]].append(n)
                 cat_alloc = allocate(
-                    {c: len(l) for c, l in by_cat.items()},
+                    {c: len(items_l) for c, items_l in by_cat.items()},
                     p_q,
                     floor_frac=0.08,
                 )
@@ -711,8 +711,8 @@ def sample_pilot_and_reference(
     # Cuotas de F2 Referencia
     ref_quotas_f2 = {}
     for z, parejas_cfg in CUOTAS_F2_ZONA_PAREJA.items():
-        z_pop = defaultdict(int)
-        for (rz, rpar, rcat), n in ref_cell_counts.items():
+        z_pop: defaultdict[str, int] = defaultdict(int)
+        for (rz, rpar, _rcat), n in ref_cell_counts.items():
             if rz == z:
                 z_pop[rpar] += n
         alloc_parejas = allocate_parejas_zone(parejas_cfg, z_pop)
@@ -807,7 +807,7 @@ def sample_pilot_and_reference(
         for n in t_names:
             by_pat[n["patron"]].append(n)
         pat_alloc = allocate(
-            {p: len(l) for p, l in by_pat.items()},
+            {p: len(items_l) for p, items_l in by_pat.items()},
             t_quota,
             floor_frac=1.0 / 7.0,
         )
@@ -823,7 +823,7 @@ def sample_pilot_and_reference(
             for n in by_pat[pat]:
                 by_cat[n["categoria"]].append(n)
             cat_alloc = allocate(
-                {c: len(l) for c, l in by_cat.items()},
+                {c: len(items_l) for c, items_l in by_cat.items()},
                 p_q,
                 floor_frac=0.08,
             )
@@ -858,7 +858,7 @@ def sample_pilot_and_reference(
     f2_by_z = defaultdict(list)
     for p in sampled_f2:
         f2_by_z[p["zona"]].append(p)
-    z_sizes = {z: len(l) for z, l in f2_by_z.items()}
+    z_sizes = {z: len(items_l) for z, items_l in f2_by_z.items()}
     total_f2_rep = min(60, len(sampled_f2))
     alloc_rep_p = allocate(z_sizes, total_f2_rep, floor_frac=0.0)
     rep_p_idx = len(sampled_f2) + 1
@@ -877,7 +877,7 @@ def sample_pilot_and_reference(
     f1_by_t = defaultdict(list)
     for n in sampled_f1:
         f1_by_t[n["tienda"]].append(n)
-    t_sizes = {t: len(l) for t, l in f1_by_t.items()}
+    t_sizes = {t: len(items_l) for t, items_l in f1_by_t.items()}
     total_f1_rep = min(20, len(sampled_f1))
     alloc_rep_n = allocate(t_sizes, total_f1_rep, floor_frac=0.0)
     rep_n_idx = len(sampled_f1) + 1
@@ -903,10 +903,10 @@ def sample_pilot_and_reference(
         p["orden"] = pos
         f2_pos_map[p["item_id"]] = pos
 
-    for r in rep_pairs:
-        orig_pos = f2_pos_map[r["rep_of"]]
-        offset = 100 + (int(stable_key(r["item_id"])[:4], 16) % 200)
-        r["orden"] = orig_pos + offset
+    for rep_p in rep_pairs:
+        orig_pos = f2_pos_map[rep_p["rep_of"]]
+        offset = 100 + (int(stable_key(rep_p["item_id"])[:4], 16) % 200)
+        rep_p["orden"] = orig_pos + offset
 
     all_pairs_ordered = sorted(
         all_pairs, key=lambda p: (p["orden"], p["item_id"])
@@ -920,10 +920,10 @@ def sample_pilot_and_reference(
         n["orden"] = pos
         f1_pos_map[n["item_id"]] = pos
 
-    for r in rep_names:
-        orig_pos = f1_pos_map[r["rep_of"]]
-        offset = 100 + (int(stable_key(r["item_id"])[:4], 16) % 200)
-        r["orden"] = orig_pos + offset
+    for rep_n in rep_names:
+        orig_pos = f1_pos_map[rep_n["rep_of"]]
+        offset = 100 + (int(stable_key(rep_n["item_id"])[:4], 16) % 200)
+        rep_n["orden"] = orig_pos + offset
 
     all_names_ordered = sorted(
         all_names, key=lambda n: (n["orden"], n["item_id"])
@@ -1113,8 +1113,8 @@ def main(argv: list[str] | None = None) -> int:
     # Escribir piloto si no se está reusando
     if not keep_existing_pilot:
         with (out_dir / "pares_piloto.jsonl").open("w", encoding="utf-8") as f:
-            for p in pilot_pairs:
-                f.write(json.dumps(serialize_pair_item(p), ensure_ascii=False) + "\n")
+            for pair_item in pilot_pairs:
+                f.write(json.dumps(serialize_pair_item(pair_item), ensure_ascii=False) + "\n")
         with (out_dir / "nombres_piloto.jsonl").open("w", encoding="utf-8") as f:
             for n in pilot_names:
                 f.write(json.dumps(serialize_name_item(n), ensure_ascii=False) + "\n")
@@ -1125,8 +1125,8 @@ def main(argv: list[str] | None = None) -> int:
         names_div = [n for n in ref_names if n["division"] == div]
 
         with (out_dir / f"pares_{div}.jsonl").open("w", encoding="utf-8") as f:
-            for p in pairs_div:
-                f.write(json.dumps(serialize_pair_item(p), ensure_ascii=False) + "\n")
+            for pair_item in pairs_div:
+                f.write(json.dumps(serialize_pair_item(pair_item), ensure_ascii=False) + "\n")
 
         with (out_dir / f"nombres_{div}.jsonl").open("w", encoding="utf-8") as f:
             for n in names_div:

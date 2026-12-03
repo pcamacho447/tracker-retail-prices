@@ -1,4 +1,6 @@
-.PHONY: verify verify-rust verify-py gate release daily daily-dry-run install-timer tablas subido historial kpis kpis-backfill tercera-revision fichas fichas-dry-run identidad-migrate identidad identidad-dry-run identidad-backup identidad-verify-recovery identidad-candidatos revisar-cola auditar-conflictos equivalentes analisis reporte-semanal
+.PHONY: verify verify-rust verify-py gate release daily daily-dry-run install-timer tablas subido historial kpis kpis-backfill tercera-revision fichas fichas-dry-run identidad-migrate identidad identidad-dry-run identidad-backup identidad-verify-recovery identidad-candidatos revisar-cola auditar-conflictos equivalentes analisis reporte-semanal demo
+
+PYTHON ?= $(if $(wildcard .venv/bin/python),.venv/bin/python,python3)
 
 verify: verify-rust verify-py
 
@@ -124,6 +126,9 @@ analisis:
 
 reporte-semanal:
 	.venv/bin/python scripts/reporte_semanal.py
+
+demo:
+	$(PYTHON) scripts/demo.py
 
 
 

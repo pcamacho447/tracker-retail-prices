@@ -5,7 +5,7 @@ from __future__ import annotations
 
 import argparse
 from dataclasses import asdict, dataclass
-from datetime import date, datetime, timedelta, timezone
+from datetime import date, datetime, timedelta, timezone, UTC
 import fcntl
 import json
 import math
@@ -16,7 +16,8 @@ import shutil
 import subprocess
 import sys
 import time
-from typing import Any, Callable
+from typing import Any
+from collections.abc import Callable
 
 import duckdb
 
@@ -53,9 +54,9 @@ class StepResult:
 def lima_today(now: datetime | None = None) -> date:
     """Returns today's date in America/Lima (UTC-5 fixed)."""
     if now is None:
-        now = datetime.now(timezone.utc)
+        now = datetime.now(UTC)
     elif now.tzinfo is None:
-        now = now.replace(tzinfo=timezone.utc)
+        now = now.replace(tzinfo=UTC)
     return now.astimezone(LIMA).date()
 
 
@@ -499,7 +500,7 @@ def summarize_day(
             with duckdb.connect(database=":memory:") as con:
                 overall = con.execute(
                     """
-                    SELECT 
+                    SELECT
                         COUNT(DISTINCT product_id) as dist_p,
                         COUNT(*) as cnt,
                         COUNT(CASE WHEN availability_status = 'out_of_stock' THEN 1 END) as oos_cnt,
@@ -518,7 +519,7 @@ def summarize_day(
 
                 q_rows = con.execute(
                     """
-                    SELECT 
+                    SELECT
                         query_term,
                         COUNT(DISTINCT product_id) as dist_p
                     FROM read_parquet(?, hive_partitioning=false, union_by_name=true)
@@ -551,7 +552,7 @@ def summarize_day(
                 with duckdb.connect(database=":memory:") as con:
                     res = con.execute(
                         """
-                        SELECT COUNT(DISTINCT product_id) 
+                        SELECT COUNT(DISTINCT product_id)
                         FROM read_parquet(?, hive_partitioning=false, union_by_name=true)
                         WHERE query_term LIKE ?
                         """,
@@ -986,7 +987,7 @@ def write_report(
         for k, v in step_results.items()
     }
 
-    report_data = {
+    report_data: dict[str, Any] = {
         "date": dt.isoformat(),
         "violations": violations,
         "summary": summary,

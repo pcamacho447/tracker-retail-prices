@@ -14,7 +14,6 @@ from pathlib import Path
 from typing import Any
 
 import duckdb
-import polars as pl
 
 from scripts.matching import RulesBundle, load_rules
 from scripts.matching.comparador import compare_extracted_v1
@@ -76,7 +75,7 @@ def fit_fs_v1(rows: list[dict[str, Any]]) -> dict[str, dict[str, float]]:
         cap_w = max(med_w * 20.0, 1e-9)
         capped = [min(w, cap_w) for w in raw_w]
         mean_c = (sum(capped) / len(capped)) if capped else 1.0
-        for r, w in zip(cls_rows, capped):
+        for r, w in zip(cls_rows, capped, strict=True):
             rc = dict(r)
             rc["tfidf_bin"] = rc.get("tfidf_bin") or tfidf_bin(rc.get("tfidf"))
             annotated.append((rc, w / mean_c if mean_c > 0 else 1.0))
@@ -145,7 +144,6 @@ def train_and_save_fs_model(
     ]
     tmp_model = FSModel("tmp", "", bundle.version, weights, 0.0, 0.0, len(div_rows["entrenamiento"]))
     match_scores = sorted(tmp_model.score(r, r["tfidf"]) for r in cal_no_veto if r["etiqueta"] == "MATCH")
-    non_match_scores = sorted(tmp_model.score(r, r["tfidf"]) for r in cal_no_veto if r["etiqueta"] == "NON_MATCH")
 
     if match_scores:
         # Percentil 5 de MATCH sin veto en calibración (retiene ~95% de MATCH en la cola)
@@ -295,7 +293,7 @@ def measure_b4_b5_on_f3(
 
     # Construir pares F3 (mismo GTIN global entre tiendas distintas, sin conflicto crítico -> verdad F3 limpia)
     f3_pairs: list[tuple[tuple[str, str], tuple[str, str]]] = []
-    for gtin, keys in sorted(by_gtin.items()):
+    for _gtin, keys in sorted(by_gtin.items()):
         # Elegir 1 SKU por tienda
         per_ret: dict[str, tuple[str, str]] = {}
         for k in keys:
@@ -324,8 +322,8 @@ def measure_b4_b5_on_f3(
     cand_counts: list[int] = []
 
     for ka, kb in sample_pairs:
-        pa, pb = prod_map[ka], prod_map[kb]
-        ea, eb = ext_map[ka], ext_map[kb]
+        pa = prod_map[ka]
+        ea = ext_map[ka]
         target_ret = kb[0]
         n_eval += 1
 
@@ -358,7 +356,7 @@ def measure_b4_b5_on_f3(
 
         # Puntuar candidatos sin revelar GTIN
         side_a_nogtin = {**pa, "gtin": None, "gtin_interno": False}
-        scored: list[tuple[float, float, tuple[str, str], bool]] = []
+        scored: list[tuple[float, float, tuple[str, str], bool, bool]] = []
         for ck in cands:
             pc = prod_map[ck]
             ec = ext_map[ck]
@@ -385,7 +383,7 @@ def measure_b4_b5_on_f3(
         if kb in top_keys:
             in_top5 += 1
         # B5: recuperado sin código por N2 o por FS alto sin conflicto (en top-1)
-        for rank_sc, tf, ck, is_n2, is_fs_high in scored[:1]:
+        for _rank_sc, _tf, ck, is_n2, is_fs_high in scored[:1]:
             if ck == kb:
                 if is_n2:
                     rec_n2 += 1

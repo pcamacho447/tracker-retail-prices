@@ -68,7 +68,7 @@ if str(REPO) not in sys.path:
 from scripts.analisis.canasta_ponderada import comparar_canasta_lider_vs_propia
 from scripts.matching.promociones import parse_promocion_texto
 _DB_LOCAL = REPO / "data" / "historial.duckdb"
-_DB_DEF = _DB_LOCAL if _DB_LOCAL.exists() else Path("/home/balonzifer/projects/tracker_retail_prices/data/historial.duckdb")
+_DB_DEF = _DB_LOCAL
 DB = Path(os.environ.get("RETAIL_HISTORIAL_DB", str(_DB_DEF)))
 ASSETS = REPO / "docs" / "analisis" / "assets"
 ASSETS.mkdir(parents=True, exist_ok=True)

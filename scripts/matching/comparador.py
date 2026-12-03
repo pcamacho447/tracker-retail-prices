@@ -5,7 +5,7 @@ from __future__ import annotations
 import re
 from typing import Any
 
-from scripts.matching import RulesBundle, load_rules
+from scripts.matching import load_rules
 from scripts.matching.extractor import CompiledRules, extract_record_v1
 
 
@@ -17,7 +17,7 @@ def _levenshtein_le1(a: str, b: str) -> bool:
     if abs(la - lb) > 1:
         return False
     if la == lb:
-        return sum(1 for x, y in zip(a, b) if x != y) <= 1
+        return sum(1 for x, y in zip(a, b, strict=True) if x != y) <= 1
     if la > lb:
         a, b = b, a
         la, lb = lb, la

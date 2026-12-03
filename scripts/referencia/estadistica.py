@@ -35,7 +35,7 @@ def weighted_proportion(hits: list[bool], weights: list[float]) -> tuple[float, 
         return 0.0, 0.0
 
     # Hájek ratio estimator
-    weighted_hits = sum(w for h, w in zip(hits, weights) if h)
+    weighted_hits = sum(w for h, w in zip(hits, weights, strict=True) if h)
     p = weighted_hits / sum_w
 
     sum_w2 = sum(w * w for w in weights)
@@ -50,7 +50,7 @@ def cohen_kappa(a: list[str], b: list[str]) -> float:
         return 0.0
 
     n = len(a)
-    p_o = sum(1 for x, y in zip(a, b) if x == y) / n
+    p_o = sum(1 for x, y in zip(a, b, strict=True) if x == y) / n
 
     counter_a = Counter(a)
     counter_b = Counter(b)

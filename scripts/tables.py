@@ -6,7 +6,7 @@ import os
 import re
 import shutil
 import sys
-from datetime import date, datetime, timedelta, timezone
+from datetime import date, datetime, timedelta, UTC
 from pathlib import Path
 from typing import Any
 
@@ -806,7 +806,7 @@ def mark_uploaded(repo: Path, period: str, today: date) -> list[Path]:
     marker_file = marker_dir / f"{period}.json"
     marker_data = {
         "period": period,
-        "marked_at": datetime.now(timezone.utc).isoformat(),
+        "marked_at": datetime.now(UTC).isoformat(),
         "days": packaged_days,
         "files": files_dict,
     }

@@ -123,7 +123,7 @@ def classify_trade_item(
 
         # Rasgo clave (primer match en orden de especificidad)
         chosen_trait: tuple[str, str] | None = None
-        traits_list = tdef.get("_traits") if tdef.get("_traits") is not None else tdef.get("traits", [])
+        traits_list: list[dict[str, Any]] = tdef.get("_traits") or tdef.get("traits") or []
         for tr in traits_list:
             m_re = tr.get("_match_re")
             matched_tr = any(rx.search(text) for rx in m_re) if m_re is not None else any(re.search(pat, text) for pat in tr.get("match_any", []))
@@ -208,7 +208,7 @@ def sync_comparison_groups(
     groups_by_id: dict[str, dict[str, Any]] = {}
     bridges: list[tuple[str, str]] = []
     for r in ti_rows:
-        ti = {
+        ti: dict[str, Any] = {
             "trade_item_id": r["trade_item_id"],
             "commercial_description": r["commercial_description"],
             "product_type": r["product_type"],

@@ -1,6 +1,37 @@
-# Retail Pricing Intelligence Perú (`retail-intel-pe`)
+# Retail Pricing Intelligence Perú (`tracker-retail-prices`)
+
+[![CI](https://github.com/pcamacho447/tracker-retail-prices/actions/workflows/ci.yml/badge.svg)](https://github.com/pcamacho447/tracker-retail-prices/actions/workflows/ci.yml)
+[![Rust 1.82+](https://img.shields.io/badge/rust-1.82%2B-orange?logo=rust)](rust-ingestor/Cargo.toml)
+[![Python 3.12](https://img.shields.io/badge/python-3.12-blue?logo=python)](pyproject.toml)
+[![License: MIT](https://img.shields.io/badge/license-MIT-green)](LICENSE)
 
 Monitor diario de precios, promociones y surtido de supermercados en Perú (**Plaza Vea**, **Metro**, **Wong** y **Tottus**), diseñado con arquitectura *local-first* a costo operativo `$0/mes`, reproducibilidad 100 % determinística sin LLM y separación estricta entre **canal propio** y *marketplace*.
+
+**[Documentación Técnica](docs/README.md)** · **[Estudio Black Friday 2026](docs/analisis/reporte-precios-retail-pe.md)**
+
+---
+
+## Executive Summary (English)
+
+**`tracker-retail-prices`** is a production-grade, **$0/month local-first retail pricing intelligence lakehouse** monitoring four major Peruvian supermarket chains (**Plaza Vea**, **Metro**, **Wong**, and **Tottus**) every day without LLMs or paid cloud infrastructure:
+
+- **High-Integrity Rust Ingestion (`E1`–`E1.6`):** Polite rate-limited crawler (`<= 2 req/s`, `4s/8s/16s` CDN `5xx` backoff, automatic `403/429` circuit breaker) writing ZSTD Bronze Parquet validated against 6 strict data-quality gates (`G1`–`G6`) and GS1 Mod-10 GTIN checksums.
+- **Resilient Daily Orchestration (`E1.7`):** Price-range bisection and multi-pass `500` sub-slice convergence cutting daily storage by `>99%` (`162 MB/day` Bronze → `0.65 MB/day` Silver `precios`) with 7-day raw retention and `SHA256SUMS` bimonthly archives.
+- **Deterministic + Probabilistic Entity Resolution (`E1.8`):** Rule-based `N1/N1b/N2` cascade + Fellegi-Sunter `v1` (`97.35%` top-5 recall `B4` without barcodes) backed by **PostgreSQL 14 SCD Type 2** history (`106,493` canonical SKUs) and `216` unbranded `equivalentes` comparison groups.
+- **Gold Analytics & Empirical Findings (`DuckDB`):** Over **494,559 first-party observations** (isolating `77.9%` Plaza Vea marketplace noise), uncovering technical price parity between Plaza Vea and Tottus (`+0.11%`), `36.65%` INEI basket private-label savings, `1,002` multicombo promos (`2x1`, `2do al X%`), and `507` 7-day list-price inflation alerts.
+- **Zero-Cost Automation & CI:** Scheduled via `systemd --user` timers, and verified on GitHub Actions (`pytest`, `cargo test --locked`, `ruff`, `mypy`, and live `postgres:14` SCD2 integration tests).
+
+---
+
+## Quickstart (30s Demo)
+
+Reproduce the full Gold DuckDB pipeline (`precios`, `productos`, `fichas`, `mismo_producto`, `equivalentes`, `auditoria_ofertas_30d`) and generate the standalone HTML weekly report offline in under 30 seconds — **no web scraping or PostgreSQL required**:
+
+```bash
+python3 -m venv .venv && .venv/bin/pip install -r requirements.lock.txt
+make demo
+# Output: data/demo/reporte_semanal_demo.html
+```
 
 ---
 
@@ -182,7 +213,7 @@ make verify
 - [`config/catalog/scope.json`](config/catalog/scope.json) y [`config/catalog/tottus.json`](config/catalog/tottus.json): alcance supermercado por cadena.
 - [`config/matching/`](config/matching/) y [`config/analisis/canasta_inei.json`](config/analisis/canasta_inei.json): diccionarios determinísticos, reglas de comparación y pesos oficiales INEI.
 - [`ops/systemd/`](ops/systemd/): unidades [`retail-intel-daily.service`](ops/systemd/retail-intel-daily.service) y [`retail-intel-weekly.service`](ops/systemd/retail-intel-weekly.service) (con sus `.timer`).
-- **Guías operativas y técnicas:**
+- **Guías operativas y técnicas ([`docs/README.md`](docs/README.md)):**
   - [`docs/architecture.md`](docs/architecture.md) — Arquitectura integral vigente (`v0.2.0`: `E1`–`E1.8`, Gold DuckDB, analítica, `systemd` y CI).
   - [`docs/architecture-e1.md`](docs/architecture-e1.md) — Registro histórico de la arquitectura base E1 (`v0.1.5`).
   - [`docs/operacion-diaria.md`](docs/operacion-diaria.md) — Operación del orquestador, reglas `D0`–`D13`, retención y `systemd`.
@@ -190,4 +221,4 @@ make verify
   - [`docs/crawl-policy.md`](docs/crawl-policy.md) — Política de tráfico (`<= 2 req/s`), backoff y freno ante bloqueos.
   - [`docs/catalog-discovery.md`](docs/catalog-discovery.md) — Descubrimiento VTEX, bisección de precios y `robots.txt`.
   - [`docs/bitacora-operativa.md`](docs/bitacora-operativa.md) — Registro histórico de incidentes y estabilizaciones.
-- **Integración continua:** [`.github/workflows/ci.yml`](.github/workflows/ci.yml) (`pytest` + `cargo test --locked`).
+- **Licencia e Integración Continua:** [`LICENSE`](LICENSE) (MIT) · [`.github/workflows/ci.yml`](.github/workflows/ci.yml).

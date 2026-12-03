@@ -6,7 +6,7 @@ import json
 import os
 import shutil
 import subprocess
-from typing import Iterable
+from collections.abc import Iterable
 import urllib.request
 
 CRITICAL_PREFIXES: tuple[str, ...] = (

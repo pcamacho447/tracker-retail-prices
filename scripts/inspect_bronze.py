@@ -435,7 +435,7 @@ def _row_to_metrics_block(row_map: dict[str, Any]) -> dict[str, Any]:
 def _fetch_dicts(con: duckdb.DuckDBPyConnection, sql: str, params: list[Any]) -> list[dict[str, Any]]:
     cursor = con.execute(sql, params)
     columns = [desc[0] for desc in cursor.description]
-    return [dict(zip(columns, values)) for values in cursor.fetchall()]
+    return [dict(zip(columns, values, strict=True)) for values in cursor.fetchall()]
 
 
 def _scan_run_statuses(bronze_dir: Path, dt: str | None = None) -> dict[str, int]:

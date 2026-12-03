@@ -9,7 +9,8 @@ import os
 import subprocess
 import tempfile
 from pathlib import Path
-from typing import Any, Iterable, Sequence
+from typing import Any
+from collections.abc import Iterable, Mapping, Sequence
 
 DEFAULT_MIGRATIONS_DIR = Path(__file__).resolve().parent.parent.parent / "sql" / "migrations"
 
@@ -135,7 +136,7 @@ def format_csv_rows(rows: Iterable[Sequence[Any]], null_token: str = "__PG_NULL_
 
 def execute_transaction_with_csv(
     sql_template: str,
-    csv_files: dict[str, Iterable[Sequence[Any]]],
+    csv_files: Mapping[str, Iterable[Sequence[Any]]],
     *,
     database: str | None = None,
     env: dict[str, str] | None = None,

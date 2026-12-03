@@ -172,8 +172,7 @@ def _detect_combo(raw_name: str, name_plus: str, name_norm: str, compiled: Compi
         # Verificar que hay contenido alfanumérico significativo a ambos lados del '+'
         parts = [p.strip() for p in cleaned.split("+") if p.strip()]
         if len(parts) >= 2:
-            right = parts[1]
-            # Evitar falsos positivos de un solo número suelto tipo "15kg + 1.5kg" solo si es bono?
+            # Evitar falsos positivos de '+' pegado...
             # En entrenamiento RN371 "Bolsa 15Kg + 1.5Kg" FUE etiquetado combo=True, y "+ regalo", "+ esponja", "+ 1 repuesto" también.
             # Evitar solo si '+' era sufijo sin nada tras él (ya filtrado por len(parts)>=2)
             # Evitar "3+" o "50+" cuando el '+' estaba pegado a un dígito/letra y no precedido por espacio
@@ -437,7 +436,7 @@ def extract_record_v1(
                             pos_cont = cont_matches[0].start()
                             pos_pack = None
                             if pack_word_val is not None:
-                                for pat, pval, _ in compiled.pack_palabras_re:
+                                for pat, _pval, _ in compiled.pack_palabras_re:
                                     mp = pat.search(nn_nodim)
                                     if mp:
                                         pos_pack = mp.start()
@@ -475,7 +474,7 @@ def extract_record_v1(
                                 contenido_es = "total"
                                 contenido_total = v_base
                             elif pack_word_val is not None and not is_each_envase and (
-                                (u_base == "g" and per_unit_if_total >= 30.0 and "galleta" in nn and v_base >= 180.0)
+                                u_base == "g" and per_unit_if_total >= 30.0 and "galleta" in nn and v_base >= 180.0
                             ):
                                 contenido_es = "total"
                                 contenido_total = v_base
@@ -616,10 +615,10 @@ def extract_v1(df: pl.DataFrame, rules: RulesBundle | None = None) -> pl.DataFra
 
     records = [
         extract_record_v1(rn, br, mu, compiled)
-        for rn, br, mu in zip(raw_names, brands, mus)
+        for rn, br, mu in zip(raw_names, brands, mus, strict=True)
     ]
 
-    schema = {
+    schema: dict[str, Any] = {
         "name_norm": pl.String,
         "brand_norm": pl.String,
         "marca_norm": pl.String,

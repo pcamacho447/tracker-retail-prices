@@ -4,7 +4,7 @@
 
 **Goal:** Depurar la vista Gold `mismo_producto` excluyendo marketplace y garantizando 1 precio representativo por tienda/producto, formalizar las marcas propias y consolidar submarcas en `config/matching/marcas.json`, habilitar el flujo de resolución de las 450 abstenciones N3 de Tottus y crear el target `make analisis` con venv persistente sin alterar `requirements.lock.txt`.
 
-**Architecture:** Se ajusta la vista `mismo_producto` en `scripts/historial.py` mediante una CTE previa que filtra `NOT coalesce(p.es_marketplace, false)` y agrega `min(p.selling_price)` por `(dt, trade_item_id, retailer)`. Se enriquece `config/matching/marcas.json` con metadato `"marcas_propias"` y reglas de mapeo de submarcas de retail (`bellsfrescos -> bells`, `tottusxplend -> tottus`). Se amplía `scripts/matching/revisar.py` para permitir filtrado directo por tienda y estado de conflicto en la cola humana. Se formaliza `analisis/requirements.txt` y se añade `make analisis` al `Makefile` para correr notebooks de forma desatendida sobre `/home/balonzifer/.local/share/venvs/retail-analisis`.
+**Architecture:** Se ajusta la vista `mismo_producto` en `scripts/historial.py` mediante una CTE previa que filtra `NOT coalesce(p.es_marketplace, false)` y agrega `min(p.selling_price)` por `(dt, trade_item_id, retailer)`. Se enriquece `config/matching/marcas.json` con metadato `"marcas_propias"` y reglas de mapeo de submarcas de retail (`bellsfrescos -> bells`, `tottusxplend -> tottus`). Se amplía `scripts/matching/revisar.py` para permitir filtrado directo por tienda y estado de conflicto en la cola humana. Se formaliza `analisis/requirements.txt` y se añade `make analisis` al `Makefile` para correr notebooks de forma desatendida sobre `~/.local/share/venvs/retail-analisis`.
 
 **Tech Stack:** Python 3.12, DuckDB 2.0.0, PostgreSQL 14, Make, `uv`.
 
@@ -246,7 +246,7 @@ git commit -m "feat(matching): add retailer filtering to human review CLI and co
 - Test: `tests/test_analisis_target.py`
 
 **Interfaces:**
-- Consumes: Entorno virtual `/home/balonzifer/.local/share/venvs/retail-analisis` y script `analisis/reporte_precios_retail_pe.py`.
+- Consumes: Entorno virtual `~/.local/share/venvs/retail-analisis` y script `analisis/reporte_precios_retail_pe.py`.
 - Produces: Comando `make analisis` que ejecuta el estudio completo, valida cifras contra el markdown y regenera los activos de `docs/analisis/assets/` sin alterar `requirements.lock.txt`.
 
 - [ ] **Step 1: Write verification test for `analisis/requirements.txt`**

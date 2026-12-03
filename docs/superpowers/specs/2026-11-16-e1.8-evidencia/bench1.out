@@ -45,4 +45,4 @@ shape: (14, 7)
 │ plazavea ┆ Shampoo DOVE Oleo Nutrición Fr… ┆ dove        ┆ 370.0    ┆ ml        ┆ 1          ┆ nutricion oleo shampoo          │
 │ plazavea ┆ Helado HÄAGEN-DAZS de Chocolat… ┆ haagendazs  ┆ 473.0    ┆ ml        ┆ 1          ┆ belga chocolate helado          │
 └──────────┴─────────────────────────────────┴─────────────┴──────────┴───────────┴────────────┴─────────────────────────────────┘
-ok -> /tmp/claude-1000/-home-balonzifer--herdr-worktrees-tracker-retail-prices-worktree-calm-river-b941/90c5de3d-8901-4e87-9f20-ca05839e6a39/scratchpad/features.parquet 28.367961883544922 MB en memoria
+ok -> /tmp/claude-1000/-worktree-ref/90c5de3d-8901-4e87-9f20-ca05839e6a39/scratchpad/features.parquet 28.367961883544922 MB en memoria

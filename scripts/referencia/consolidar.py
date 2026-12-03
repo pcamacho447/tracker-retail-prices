@@ -9,7 +9,7 @@ from typing import Any
 
 from scripts.referencia.etiquetar import (
     load_labels,
-    resumen_respuesta,
+    resumen_respuesta as resumen_respuesta,
 )
 
 
