@@ -22,6 +22,27 @@ from scripts.matching.fs_model import FSModel, FS_MODEL_SEMVER, _tfidf_cos, load
 from scripts.matching.identidad import _trade_item_to_ext, critical_signature, det_uuid, load_catalog_with_fichas, load_pg_state
 
 LIMA_TZ = timezone(timedelta(hours=-5))
+ML_MODEL_SEMVER = "ml-v2.0.0"
+
+
+def _load_ml_scorer_lazy(scorer: str, model_path: Path | None, repo: Path) -> Any:
+    """Carga perezosa de scorer ML (`catboost` o `xgboost`) sin requerir librerías ML en modo `fs`."""
+    if scorer not in ("catboost", "xgboost"):
+        raise ValueError(f"Scorer no soportado: {scorer}")
+    try:
+        from scripts.ml.scorer import load_ml_scorer
+    except (ImportError, ModuleNotFoundError) as exc:
+        raise RuntimeError(
+            f"Dependencias ML no instaladas para --scorer {scorer}. "
+            "Ejecuta `make ml-setup` y corre con $(VENV_ML)/bin/python."
+        ) from exc
+
+    resolved_path = Path(model_path) if model_path is not None else (Path(repo) / "models" / f"{scorer}_v2")
+    if not resolved_path.exists():
+        raise RuntimeError(
+            f"Modelo ML no encontrado en {resolved_path}. Ejecuta `make ml-train` primero."
+        )
+    return load_ml_scorer(resolved_path)
 
 
 def _load_human_rejected_pairs(*, database: str | None = None, env: dict[str, str] | None = None) -> set[tuple[str, str, str]]:
@@ -75,14 +96,28 @@ def generate_probabilistic_candidates(
     limit: int = 500,
     min_score: float | None = None,
     pending_pairs: set[tuple[str, str, str]] | None = None,
+    scorer: str = "fs",
+    ml_scorer: Any | None = None,
 ) -> list[dict[str, Any]]:
     """Genera candidatos probabilísticos ordenados por prioridad, sin conflictos críticos (A3)
     y excluyendo marketplace y pares ya descartados por humanos.
     """
+    if scorer not in ("fs", "catboost", "xgboost"):
+        raise ValueError(f"Scorer no soportado: {scorer}")
+
     bundle = rules if rules is not None else load_rules()
     compiled = CompiledRules(bundle)
-    fs = model if model is not None else load_fs_model()
-    score_floor = fs.umbral_abstencion_bajo if min_score is None else float(min_score)
+    if scorer == "fs":
+        fs = model if model is not None else load_fs_model()
+        score_floor = fs.umbral_abstencion_bajo if min_score is None else float(min_score)
+    else:
+        if ml_scorer is None:
+            raise RuntimeError(
+                f"Se requiere `ml_scorer` cargado para scorer='{scorer}'. Usa `enqueue_probabilistic_candidates` o `_load_ml_scorer_lazy`."
+            )
+        fs = None
+        score_floor = float(ml_scorer.umbral_abstencion_bajo) if min_score is None else float(min_score)
+        from scripts.ml.features import build_pair_text, extract_pair_features_for_inference
 
     # Mapear trade_item_id -> retailers propios (no marketplace), SKUs activos y GTINs globales
     mkt_by_sku = {(str(r["retailer"]), str(r["sku_id"])): bool(r.get("mkt", False)) for r in sku_records}
@@ -133,10 +168,10 @@ def generate_probabilistic_candidates(
         if dep_f_norm and dep_f_norm not in cat_path.lower():
             continue
 
-        br_opt = active_bridges.get((ret, sid))
-        if br_opt is None or br_opt.get("match_method") != "PROVISIONAL":
+        bridge = active_bridges.get((ret, sid))
+        if bridge is None or bridge.get("match_method") != "PROVISIONAL":
             continue
-        own_ti = br_opt["trade_item_id"]
+        own_ti = bridge["trade_item_id"]
 
         ext = extract_record_v1(rec.get("raw_name"), rec.get("brand"), rec.get("measurement_unit"), compiled)
         if ext.get("combo") or ext.get("al_peso"):
@@ -178,6 +213,7 @@ def generate_probabilistic_candidates(
 
         sku_scored: list[dict[str, Any]] = []
         sku_crit_sig = critical_signature(rec, ext)
+        pending_ml: list[dict[str, Any]] = []
         for tid in cand_tis:
             # Solo cruzar contra Trade Items presentes en otra tienda
             other_rets = ti_retailers.get(tid, set()) - {ret}
@@ -204,15 +240,6 @@ def generate_probabilistic_candidates(
                 continue
 
             tf = _tfidf_cos(ext["canon"], ec["canon"], idf)
-            sc = fs.score(g, tfidf=tf)
-            if sc < score_floor:
-                continue
-
-            # Prioridad en [0, 1] con sigmoide sobre fs_score + pequeño bono por cobertura de tiendas
-            base_p = 1.0 / (1.0 + math.exp(-0.4 * (sc - 3.0)))
-            multi_store_bonus = min(0.08, 0.03 * len(other_rets))
-            priority = round(min(0.9999, base_p + multi_store_bonus), 4)
-
             sku_gtin = rec.get("gtin")
             diff_gtin = bool(
                 sku_gtin and not rec.get("gtin_interno")
@@ -221,31 +248,99 @@ def generate_probabilistic_candidates(
             )
             reason = "colision_gtin_distinto" if diff_gtin else "abstencion_n3"
 
-            sku_scored.append({
-                "retailer": ret,
-                "sku_id": sid,
-                "candidate_trade_item_id": tid,
-                "reason": reason,
-                "priority": priority,
-                "fs_score": sc,
-                "tfidf": round(tf, 4),
-                "evidence": {
+            if scorer == "fs":
+                assert fs is not None
+                sc = fs.score(g, tfidf=tf)
+                if sc < score_floor:
+                    continue
+
+                # Prioridad en [0, 1] con sigmoide sobre fs_score + pequeño bono por cobertura de tiendas
+                base_p = 1.0 / (1.0 + math.exp(-0.4 * (sc - 3.0)))
+                multi_store_bonus = min(0.08, 0.03 * len(other_rets))
+                priority = round(min(0.9999, base_p + multi_store_bonus), 4)
+
+                sku_scored.append({
+                    "retailer": ret,
+                    "sku_id": sid,
+                    "candidate_trade_item_id": tid,
+                    "reason": reason,
+                    "priority": priority,
                     "fs_score": sc,
                     "tfidf": round(tf, 4),
-                    "jac": round(float(g["jac"]), 4),
-                    "guards": {
-                        k: g[k]
-                        for k in ("g_marca", "g_contenido", "g_pack", "g_envase", "g_residuo")
+                    "evidence": {
+                        "fs_score": sc,
+                        "tfidf": round(tf, 4),
+                        "jac": round(float(g["jac"]), 4),
+                        "guards": {
+                            k: g[k]
+                            for k in ("g_marca", "g_contenido", "g_pack", "g_envase", "g_residuo")
+                        },
+                        "solo_a": g["solo_a"],
+                        "solo_b": g["solo_b"],
+                        "other_retailers": sorted(other_rets),
+                        "sku_fingerprint": rec.get("huella") or bridge.get("sku_fingerprint"),
+                        "critical_sig": sku_crit_sig,
+                        "model_version": fs.model_version,
+                        "rule_version": bundle.version,
                     },
-                    "solo_a": g["solo_a"],
-                    "solo_b": g["solo_b"],
-                    "other_retailers": sorted(other_rets),
-                    "sku_fingerprint": rec.get("huella") or br.get("sku_fingerprint"),
-                    "critical_sig": sku_crit_sig,
-                    "model_version": fs.model_version,
-                    "rule_version": bundle.version,
-                },
-            })
+                })
+            else:
+                feat_row = extract_pair_features_for_inference(
+                    rec, ext, ec, other_rets, g, tfidf=tf
+                )
+                pending_ml.append({
+                    "tid": tid,
+                    "other_rets": other_rets,
+                    "g": g,
+                    "tf": tf,
+                    "reason": reason,
+                    "feat_row": feat_row,
+                    "text_a": build_pair_text(rec.get("raw_name"), rec.get("brand"), ext),
+                    "text_b": build_pair_text(ec.get("name_norm"), ec.get("brand_norm"), ec),
+                })
+
+        if scorer != "fs" and pending_ml:
+            assert ml_scorer is not None
+            probs = ml_scorer.score_features(
+                [p["feat_row"] for p in pending_ml],
+                texts_a=[p["text_a"] for p in pending_ml],
+                texts_b=[p["text_b"] for p in pending_ml],
+            )
+            for item, p_cal in zip(pending_ml, probs):
+                p_val = float(p_cal)
+                if p_val < score_floor:
+                    continue
+                multi_store_bonus = min(0.08, 0.03 * len(item["other_rets"]))
+                priority = round(min(0.9999, p_val + multi_store_bonus), 4)
+                g = item["g"]
+                tf = item["tf"]
+                sku_scored.append({
+                    "retailer": ret,
+                    "sku_id": sid,
+                    "candidate_trade_item_id": item["tid"],
+                    "reason": item["reason"],
+                    "priority": priority,
+                    "fs_score": round(p_val, 6),
+                    "ml_score": round(p_val, 6),
+                    "tfidf": round(tf, 4),
+                    "evidence": {
+                        "scorer": scorer,
+                        "ml_score": round(p_val, 6),
+                        "tfidf": round(tf, 4),
+                        "jac": round(float(g["jac"]), 4),
+                        "guards": {
+                            k: g[k]
+                            for k in ("g_marca", "g_contenido", "g_pack", "g_envase", "g_residuo")
+                        },
+                        "solo_a": g["solo_a"],
+                        "solo_b": g["solo_b"],
+                        "other_retailers": sorted(item["other_rets"]),
+                        "sku_fingerprint": rec.get("huella") or bridge.get("sku_fingerprint"),
+                        "critical_sig": sku_crit_sig,
+                        "model_version": ml_scorer.model_version,
+                        "rule_version": bundle.version,
+                    },
+                })
 
         sku_scored.sort(key=lambda x: (x["fs_score"], x["tfidf"]), reverse=True)
         all_candidates.extend(sku_scored[:top_k_per_sku])
@@ -267,11 +362,25 @@ def enqueue_probabilistic_candidates(
     dry_run: bool = False,
     database: str | None = None,
     env: dict[str, str] | None = None,
+    scorer: str = "fs",
+    model_path: Path | None = None,
 ) -> dict[str, Any]:
-    """Corre el blocking + Fellegi-Sunter v1 y encola candidatos en match_review_queue."""
+    """Corre el blocking + scorer (`fs`, `catboost` o `xgboost`) y encola candidatos en match_review_queue."""
     repo = Path(repo).resolve()
     rules = load_rules()
-    model = load_fs_model()
+    if scorer == "fs":
+        fs_model = load_fs_model()
+        ml_scorer = None
+        active_version = fs_model.model_version
+        active_semver = FS_MODEL_SEMVER
+        active_hash = fs_model.content_hash
+    else:
+        fs_model = None
+        ml_scorer = _load_ml_scorer_lazy(scorer, model_path, repo)
+        active_version = ml_scorer.model_version
+        active_semver = ML_MODEL_SEMVER
+        active_hash = ml_scorer.content_hash
+
     pending_pairs = _load_pending_probabilistic_pairs(database=database, env=env)
     pending_before = len(pending_pairs)
 
@@ -280,7 +389,8 @@ def enqueue_probabilistic_candidates(
         if remaining_slots == 0:
             return {
                 "dry_run": dry_run,
-                "model_version": model.model_version,
+                "scorer": scorer,
+                "model_version": active_version,
                 "rule_version": rules.version,
                 "retailer_filter": retailer or "all",
                 "departamento_filter": departamento or "all",
@@ -295,7 +405,6 @@ def enqueue_probabilistic_candidates(
         effective_limit = min(limit, remaining_slots) if limit else remaining_slots
     else:
         effective_limit = limit
-
     idf_cfg = repo / "config" / "matching" / "idf_v0.json"
     idf_fix = repo / "tests" / "fixtures" / "matching" / "idf_v0.json"
     idf_path = idf_cfg if idf_cfg.exists() else idf_fix
@@ -314,26 +423,28 @@ def enqueue_probabilistic_candidates(
         pending_pairs=pending_pairs,
         idf=idf,
         rules=rules,
-        model=model,
+        model=fs_model,
         retailer_filter=retailer,
         departamento_filter=departamento,
         limit=effective_limit,
         min_score=min_score,
+        scorer=scorer,
+        ml_scorer=ml_scorer,
     )
 
     now_iso = datetime.now(LIMA_TZ).isoformat()
-    run_id = det_uuid(f"prob:{model.model_version}:{now_iso}:{len(cands)}")
+    run_id = det_uuid(f"prob:{active_version}:{now_iso}:{len(cands)}")
 
     if not dry_run and cands:
         payloads: dict[str, list[list[Any]]] = {
             "versions": [
                 [rules.version, "rules", RULES_SEMVER, rules.rules_hash, json.dumps({"engine": "v1"})],
-                [model.model_version, "model", FS_MODEL_SEMVER, model.content_hash, json.dumps({"n3_auto_enabled": False})],
+                [active_version, "model", active_semver, active_hash, json.dumps({"n3_auto_enabled": False, "scorer": scorer})],
             ],
             "runs": [[
-                run_id, now_iso, now_iso, "ok", rules.version, model.model_version,
+                run_id, now_iso, now_iso, "ok", rules.version, active_version,
                 len(sku_records), len(sku_records) - len(cands), len(cands),
-                0, 0, 0, 0, len(cands), f"probabilistic_queue:retailer={retailer or 'all'}",
+                0, 0, 0, 0, len(cands), f"probabilistic_queue:retailer={retailer or 'all'}:scorer={scorer}",
             ]],
             "queue": [
                 [
@@ -385,7 +496,8 @@ COMMIT;
     top_scores = [c["fs_score"] for c in cands[:5]]
     return {
         "dry_run": dry_run,
-        "model_version": model.model_version,
+        "scorer": scorer,
+        "model_version": active_version,
         "rule_version": rules.version,
         "retailer_filter": retailer or "all",
         "departamento_filter": departamento or "all",
@@ -408,6 +520,8 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--max-pending", type=int, default=500, help="Tope total de pendientes probabilísticos en cola (0 = sin tope)")
     parser.add_argument("--min-score", type=float, default=None, help="Umbral mínimo FS (default: umbral del modelo)")
     parser.add_argument("--dry-run", action="store_true", help="Mostrar conteos sin escribir a Postgres")
+    parser.add_argument("--scorer", choices=("fs", "catboost", "xgboost"), default="fs", help="Motor de scoring (default: fs)")
+    parser.add_argument("--model-path", default=None, help="Ruta opcional al bundle ML (default: models/{scorer}_v2)")
     args = parser.parse_args(argv)
 
     ret = None if args.retailer.lower() == "all" else args.retailer.lower()
@@ -419,6 +533,8 @@ def main(argv: list[str] | None = None) -> int:
         max_pending=(args.max_pending if args.max_pending > 0 else None),
         min_score=args.min_score,
         dry_run=args.dry_run,
+        scorer=args.scorer,
+        model_path=Path(args.model_path) if args.model_path else None,
     )
     prefix = "[DRY-RUN] " if res["dry_run"] else ""
     cap_msg = " [EN TOPE, OMITIDO]" if res.get("skipped_at_cap") else ""

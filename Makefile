@@ -1,4 +1,4 @@
-.PHONY: verify verify-rust verify-py gate release daily daily-dry-run install-timer tablas subido historial kpis kpis-backfill tercera-revision fichas fichas-dry-run identidad-migrate identidad identidad-dry-run identidad-backup identidad-verify-recovery identidad-candidatos revisar-cola auditar-conflictos equivalentes analisis reporte-semanal demo
+.PHONY: verify verify-rust verify-py gate release daily daily-dry-run install-timer tablas subido historial kpis kpis-backfill tercera-revision fichas fichas-dry-run identidad-migrate identidad identidad-dry-run identidad-backup identidad-verify-recovery identidad-candidatos revisar-cola auditar-conflictos equivalentes analisis reporte-semanal demo ml-setup ml-train ml-eval verify-ml
 
 PYTHON ?= $(if $(wildcard .venv/bin/python),.venv/bin/python,python3)
 
@@ -129,6 +129,23 @@ reporte-semanal:
 
 demo:
 	$(PYTHON) scripts/demo.py
+
+VENV_ML ?= $(HOME)/.local/share/venvs/retail-ml
+
+ml-setup:
+	@if [ ! -d "$(VENV_ML)" ]; then \
+		uv venv --python 3.12 $(VENV_ML); \
+	fi
+	uv pip install --python $(VENV_ML)/bin/python -r ml/requirements.txt
+
+ml-train:
+	$(VENV_ML)/bin/python -m scripts.ml.train_matcher --fixtures tests/fixtures/matching --models-dir models --docs-dir docs/referencia --seed 42
+
+ml-eval:
+	$(VENV_ML)/bin/python -m scripts.ml.train_matcher --fixtures tests/fixtures/matching --models-dir models --docs-dir docs/referencia --seed 42 --eval-only
+
+verify-ml:
+	$(VENV_ML)/bin/pytest -m ml -q tests/test_ml_pipeline.py
 
 
 

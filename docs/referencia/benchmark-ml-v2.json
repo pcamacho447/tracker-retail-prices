@@ -1,0 +1,946 @@
+{
+  "ablation": {
+    "catboost_delta_auc_global": -0.003872,
+    "catboost_delta_auc_z3_z6": -0.002159,
+    "xgboost_delta_auc_global": -0.003647,
+    "xgboost_delta_auc_z3_z6": -0.000259
+  },
+  "best_catboost": "catboost_base",
+  "best_model": "catboost_base",
+  "best_xgboost": "xgboost_base",
+  "calibracion_metrics": {
+    "global": {
+      "catboost_base": {
+        "brier": 0.078243,
+        "ece": 0.0,
+        "logloss": 0.244258,
+        "n": 239,
+        "n_neg": 138,
+        "n_pos": 101,
+        "pr_auc": 0.942152,
+        "roc_auc": 0.955517
+      },
+      "catboost_siamese": {
+        "brier": 0.082151,
+        "ece": 0.0,
+        "logloss": 0.260646,
+        "n": 239,
+        "n_neg": 138,
+        "n_pos": 101,
+        "pr_auc": 0.931397,
+        "roc_auc": 0.948379
+      },
+      "fs_v1_prod": {
+        "brier": 0.122168,
+        "ece": 0.073816,
+        "logloss": 0.371591,
+        "n": 239,
+        "n_neg": 138,
+        "n_pos": 101,
+        "pr_auc": 0.912346,
+        "roc_auc": 0.916272
+      },
+      "siamese_only": {
+        "brier": 0.577091,
+        "ece": 0.577206,
+        "logloss": 5.279481,
+        "n": 239,
+        "n_neg": 138,
+        "n_pos": 101,
+        "pr_auc": 0.670546,
+        "roc_auc": 0.742395
+      },
+      "xgboost_base": {
+        "brier": 0.080571,
+        "ece": 0.0,
+        "logloss": 0.248318,
+        "n": 239,
+        "n_neg": 138,
+        "n_pos": 101,
+        "pr_auc": 0.93767,
+        "roc_auc": 0.951751
+      },
+      "xgboost_siamese": {
+        "brier": 0.082732,
+        "ece": 1e-06,
+        "logloss": 0.249496,
+        "n": 239,
+        "n_neg": 138,
+        "n_pos": 101,
+        "pr_auc": 0.93252,
+        "roc_auc": 0.948737
+      }
+    },
+    "no_a3_conflict": {
+      "catboost_base": {
+        "brier": 0.108337,
+        "ece": 0.031213,
+        "logloss": 0.312642,
+        "n": 136,
+        "n_neg": 44,
+        "n_pos": 92,
+        "pr_auc": 0.958362,
+        "roc_auc": 0.916749
+      },
+      "catboost_siamese": {
+        "brier": 0.116663,
+        "ece": 0.03776,
+        "logloss": 0.343502,
+        "n": 136,
+        "n_neg": 44,
+        "n_pos": 92,
+        "pr_auc": 0.948829,
+        "roc_auc": 0.906868
+      },
+      "fs_v1_prod": {
+        "brier": 0.119226,
+        "ece": 0.087152,
+        "logloss": 0.352632,
+        "n": 136,
+        "n_neg": 44,
+        "n_pos": 92,
+        "pr_auc": 0.963371,
+        "roc_auc": 0.917614
+      },
+      "siamese_only": {
+        "brier": 0.323361,
+        "ece": 0.323378,
+        "logloss": 2.943145,
+        "n": 136,
+        "n_neg": 44,
+        "n_pos": 92,
+        "pr_auc": 0.850789,
+        "roc_auc": 0.763587
+      },
+      "xgboost_base": {
+        "brier": 0.10816,
+        "ece": 0.033762,
+        "logloss": 0.311122,
+        "n": 136,
+        "n_neg": 44,
+        "n_pos": 92,
+        "pr_auc": 0.955062,
+        "roc_auc": 0.913538
+      },
+      "xgboost_siamese": {
+        "brier": 0.114797,
+        "ece": 0.044681,
+        "logloss": 0.325915,
+        "n": 136,
+        "n_neg": 44,
+        "n_pos": 92,
+        "pr_auc": 0.952251,
+        "roc_auc": 0.908844
+      }
+    },
+    "z3_z6": {
+      "catboost_base": {
+        "brier": 0.064399,
+        "ece": 0.045774,
+        "logloss": 0.206684,
+        "n": 180,
+        "n_neg": 129,
+        "n_pos": 51,
+        "pr_auc": 0.923676,
+        "roc_auc": 0.961316
+      },
+      "catboost_siamese": {
+        "brier": 0.066579,
+        "ece": 0.048832,
+        "logloss": 0.221623,
+        "n": 180,
+        "n_neg": 129,
+        "n_pos": 51,
+        "pr_auc": 0.907441,
+        "roc_auc": 0.951968
+      },
+      "fs_v1_prod": {
+        "brier": 0.108483,
+        "ece": 0.081791,
+        "logloss": 0.335788,
+        "n": 180,
+        "n_neg": 129,
+        "n_pos": 51,
+        "pr_auc": 0.883664,
+        "roc_auc": 0.924457
+      },
+      "siamese_only": {
+        "brier": 0.716314,
+        "ece": 0.71647,
+        "logloss": 6.562755,
+        "n": 180,
+        "n_neg": 129,
+        "n_pos": 51,
+        "pr_auc": 0.593821,
+        "roc_auc": 0.78971
+      },
+      "xgboost_base": {
+        "brier": 0.066103,
+        "ece": 0.046832,
+        "logloss": 0.213212,
+        "n": 180,
+        "n_neg": 129,
+        "n_pos": 51,
+        "pr_auc": 0.913646,
+        "roc_auc": 0.954552
+      },
+      "xgboost_siamese": {
+        "brier": 0.066286,
+        "ece": 0.047938,
+        "logloss": 0.213219,
+        "n": 180,
+        "n_neg": 129,
+        "n_pos": 51,
+        "pr_auc": 0.905791,
+        "roc_auc": 0.949232
+      }
+    }
+  },
+  "calibration_summary": {
+    "catboost_base": {
+      "calibrated": {
+        "brier": 0.078243,
+        "ece": 0.0,
+        "logloss": 0.244258,
+        "n": 239,
+        "n_neg": 138,
+        "n_pos": 101,
+        "pr_auc": 0.942152,
+        "roc_auc": 0.955517
+      },
+      "candidates": {
+        "isotonic": {
+          "brier": 0.078243,
+          "ece": 0.0,
+          "logloss": 0.244258,
+          "n": 239,
+          "n_neg": 138,
+          "n_pos": 101,
+          "pr_auc": 0.942152,
+          "roc_auc": 0.955517
+        },
+        "platt": {
+          "brier": 0.086283,
+          "ece": 0.035722,
+          "logloss": 0.28434,
+          "n": 239,
+          "n_neg": 138,
+          "n_pos": 101,
+          "pr_auc": 0.945194,
+          "roc_auc": 0.947482
+        }
+      },
+      "raw": {
+        "brier": 0.096081,
+        "ece": 0.069618,
+        "logloss": 0.306706,
+        "n": 239,
+        "n_neg": 138,
+        "n_pos": 101,
+        "pr_auc": 0.945194,
+        "roc_auc": 0.947482
+      },
+      "selected_method": "isotonic"
+    },
+    "catboost_siamese": {
+      "calibrated": {
+        "brier": 0.082151,
+        "ece": 0.0,
+        "logloss": 0.260646,
+        "n": 239,
+        "n_neg": 138,
+        "n_pos": 101,
+        "pr_auc": 0.931397,
+        "roc_auc": 0.948379
+      },
+      "candidates": {
+        "isotonic": {
+          "brier": 0.082151,
+          "ece": 0.0,
+          "logloss": 0.260646,
+          "n": 239,
+          "n_neg": 138,
+          "n_pos": 101,
+          "pr_auc": 0.931397,
+          "roc_auc": 0.948379
+        },
+        "platt": {
+          "brier": 0.092245,
+          "ece": 0.047743,
+          "logloss": 0.303425,
+          "n": 239,
+          "n_neg": 138,
+          "n_pos": 101,
+          "pr_auc": 0.937121,
+          "roc_auc": 0.939231
+        }
+      },
+      "raw": {
+        "brier": 0.103592,
+        "ece": 0.07049,
+        "logloss": 0.327016,
+        "n": 239,
+        "n_neg": 138,
+        "n_pos": 101,
+        "pr_auc": 0.937121,
+        "roc_auc": 0.939231
+      },
+      "selected_method": "isotonic"
+    },
+    "xgboost_base": {
+      "calibrated": {
+        "brier": 0.080571,
+        "ece": 0.0,
+        "logloss": 0.248318,
+        "n": 239,
+        "n_neg": 138,
+        "n_pos": 101,
+        "pr_auc": 0.93767,
+        "roc_auc": 0.951751
+      },
+      "candidates": {
+        "isotonic": {
+          "brier": 0.080571,
+          "ece": 0.0,
+          "logloss": 0.248318,
+          "n": 239,
+          "n_neg": 138,
+          "n_pos": 101,
+          "pr_auc": 0.93767,
+          "roc_auc": 0.951751
+        },
+        "platt": {
+          "brier": 0.091383,
+          "ece": 0.049163,
+          "logloss": 0.29198,
+          "n": 239,
+          "n_neg": 138,
+          "n_pos": 101,
+          "pr_auc": 0.941895,
+          "roc_auc": 0.944612
+        }
+      },
+      "raw": {
+        "brier": 0.095556,
+        "ece": 0.057068,
+        "logloss": 0.297638,
+        "n": 239,
+        "n_neg": 138,
+        "n_pos": 101,
+        "pr_auc": 0.941895,
+        "roc_auc": 0.944612
+      },
+      "selected_method": "isotonic"
+    },
+    "xgboost_siamese": {
+      "calibrated": {
+        "brier": 0.082732,
+        "ece": 1e-06,
+        "logloss": 0.249496,
+        "n": 239,
+        "n_neg": 138,
+        "n_pos": 101,
+        "pr_auc": 0.93252,
+        "roc_auc": 0.948737
+      },
+      "candidates": {
+        "isotonic": {
+          "brier": 0.082732,
+          "ece": 1e-06,
+          "logloss": 0.249496,
+          "n": 239,
+          "n_neg": 138,
+          "n_pos": 101,
+          "pr_auc": 0.93252,
+          "roc_auc": 0.948737
+        },
+        "platt": {
+          "brier": 0.094021,
+          "ece": 0.042227,
+          "logloss": 0.297143,
+          "n": 239,
+          "n_neg": 138,
+          "n_pos": 101,
+          "pr_auc": 0.938389,
+          "roc_auc": 0.941814
+        }
+      },
+      "raw": {
+        "brier": 0.098485,
+        "ece": 0.056604,
+        "logloss": 0.303849,
+        "n": 239,
+        "n_neg": 138,
+        "n_pos": 101,
+        "pr_auc": 0.938389,
+        "roc_auc": 0.941814
+      },
+      "selected_method": "isotonic"
+    }
+  },
+  "error_analysis_calibracion": [
+    {
+      "a_name": "Pastelito Pingüino MARINELA Triple Chocolate Bolsa 80g x 2un",
+      "abs_err": 0.95082,
+      "b_name": "Pasteles Pingüino Triple Sabor Chocolate 80g",
+      "division": "calibracion",
+      "guards": {
+        "g_contenido": "c",
+        "g_envase": "u",
+        "g_marca": "e",
+        "g_pack": "c",
+        "g_residuo": "c"
+      },
+      "has_a3_conflict": true,
+      "item_id": "R0340",
+      "p_cal": 0.04918,
+      "y": 1,
+      "zona": "Z2"
+    },
+    {
+      "a_name": "Esponja Scotch-Brite Cocina Limpieza Delicada 2un.",
+      "abs_err": 0.95082,
+      "b_name": "Esponja Cero Raya 2 en 1 Coci Scotch Brite X2 Unid",
+      "division": "calibracion",
+      "guards": {
+        "g_contenido": "u",
+        "g_envase": "u",
+        "g_marca": "e",
+        "g_pack": "e",
+        "g_residuo": "c"
+      },
+      "has_a3_conflict": false,
+      "item_id": "R0613",
+      "p_cal": 0.04918,
+      "y": 1,
+      "zona": "Z1"
+    },
+    {
+      "a_name": "Jabón Líquido Bacterion Avena y Miel 4ml",
+      "abs_err": 0.95082,
+      "b_name": "Jabón Líquido BACTERION Vainilla y Coco Frasco 400ml",
+      "division": "calibracion",
+      "guards": {
+        "g_contenido": "c",
+        "g_envase": "u",
+        "g_marca": "e",
+        "g_pack": "e",
+        "g_residuo": "c"
+      },
+      "has_a3_conflict": true,
+      "item_id": "R1096",
+      "p_cal": 0.04918,
+      "y": 1,
+      "zona": "Z5"
+    },
+    {
+      "a_name": "Protector Solar Facial Neutrogena Sun Fresh Tono Claro FPS70 40g",
+      "abs_err": 0.857143,
+      "b_name": "Protector Solar Facial Sun Fresh Sin Color FPS70 Envase 40 g",
+      "division": "calibracion",
+      "guards": {
+        "g_contenido": "e",
+        "g_envase": "u",
+        "g_marca": "e",
+        "g_pack": "e",
+        "g_residuo": "c"
+      },
+      "has_a3_conflict": false,
+      "item_id": "R0438",
+      "p_cal": 0.857143,
+      "y": 0,
+      "zona": "Z4"
+    },
+    {
+      "a_name": "Máquina de Afeitar Desechable Gillette Prestobarba3 Carbono 4un",
+      "abs_err": 0.8,
+      "b_name": "Máquina de Afeitar Desechable GILLETTE Rasuradora 3 con Carbón Activado y 3 Hojas Blíster 4un",
+      "division": "calibracion",
+      "guards": {
+        "g_contenido": "u",
+        "g_envase": "u",
+        "g_marca": "e",
+        "g_pack": "e",
+        "g_residuo": "c"
+      },
+      "has_a3_conflict": false,
+      "item_id": "R0491",
+      "p_cal": 0.2,
+      "y": 1,
+      "zona": "Z2"
+    },
+    {
+      "a_name": "Vino Tinto LUIGI BOSCA Cabernet Sauvignon Reserva Botella 750ml",
+      "abs_err": 0.8,
+      "b_name": "Vino Tinto Cabernet Sauvignon Luigi Bosca de Sangre Botella 750ml",
+      "division": "calibracion",
+      "guards": {
+        "g_contenido": "e",
+        "g_envase": "e",
+        "g_marca": "e",
+        "g_pack": "e",
+        "g_residuo": "c"
+      },
+      "has_a3_conflict": false,
+      "item_id": "R0737",
+      "p_cal": 0.8,
+      "y": 0,
+      "zona": "Z4"
+    },
+    {
+      "a_name": "Pasta Dinosaurio DALLA COSTA Tricolor Bolsa 250g",
+      "abs_err": 0.8,
+      "b_name": "Pasta Tricolor Dalla Costa Teddy 250g",
+      "division": "calibracion",
+      "guards": {
+        "g_contenido": "e",
+        "g_envase": "u",
+        "g_marca": "e",
+        "g_pack": "e",
+        "g_residuo": "c"
+      },
+      "has_a3_conflict": false,
+      "item_id": "R0993",
+      "p_cal": 0.2,
+      "y": 1,
+      "zona": "Z4"
+    },
+    {
+      "a_name": "Shampoo Anticanas Botela 415 mL",
+      "abs_err": 0.8,
+      "b_name": "Shampoo Tío Nacho Anti Canas Henna Egipcia 415ml",
+      "division": "calibracion",
+      "guards": {
+        "g_contenido": "e",
+        "g_envase": "u",
+        "g_marca": "e",
+        "g_pack": "e",
+        "g_residuo": "c"
+      },
+      "has_a3_conflict": false,
+      "item_id": "R1025",
+      "p_cal": 0.2,
+      "y": 1,
+      "zona": "Z4"
+    },
+    {
+      "a_name": "Repuestos para Máquina de Afeitar SCHICK Intuition Pure Nour Paquete 2un",
+      "abs_err": 0.8,
+      "b_name": "Repuesto Máquina de Afeitar Quattro Titanium Caja 2 Und",
+      "division": "calibracion",
+      "guards": {
+        "g_contenido": "u",
+        "g_envase": "u",
+        "g_marca": "e",
+        "g_pack": "e",
+        "g_residuo": "c"
+      },
+      "has_a3_conflict": false,
+      "item_id": "R1225",
+      "p_cal": 0.2,
+      "y": 1,
+      "zona": "Z4"
+    },
+    {
+      "a_name": "Mantequilla Sin Sal en Barra Empaque 180 g",
+      "abs_err": 0.666667,
+      "b_name": "Mantequilla con Sal Gloria 180g",
+      "division": "calibracion",
+      "guards": {
+        "g_contenido": "e",
+        "g_envase": "u",
+        "g_marca": "e",
+        "g_pack": "e",
+        "g_residuo": "c"
+      },
+      "has_a3_conflict": false,
+      "item_id": "R0050",
+      "p_cal": 0.666667,
+      "y": 0,
+      "zona": "Z4"
+    },
+    {
+      "a_name": "Salsa de Rocoto Doypack 85 g",
+      "abs_err": 0.666667,
+      "b_name": "Crema de Rocoto AlaCena Uchucuta 85g",
+      "division": "calibracion",
+      "guards": {
+        "g_contenido": "e",
+        "g_envase": "u",
+        "g_marca": "e",
+        "g_pack": "e",
+        "g_residuo": "c"
+      },
+      "has_a3_conflict": false,
+      "item_id": "R0156",
+      "p_cal": 0.333333,
+      "y": 1,
+      "zona": "Z4"
+    },
+    {
+      "a_name": "Queso Paria Molde GLORIA Bolsa 250g",
+      "abs_err": 0.666667,
+      "b_name": "Queso Paria  Gloria Cajamarca 250g",
+      "division": "calibracion",
+      "guards": {
+        "g_contenido": "e",
+        "g_envase": "u",
+        "g_marca": "e",
+        "g_pack": "e",
+        "g_residuo": "c"
+      },
+      "has_a3_conflict": false,
+      "item_id": "R0503",
+      "p_cal": 0.333333,
+      "y": 1,
+      "zona": "Z1"
+    },
+    {
+      "a_name": "Guantes Scotch-Brite Multiuso Talla S",
+      "abs_err": 0.666667,
+      "b_name": "Guantes de Cocina Scotch-Brite Mayor Sensibilidad Talla S",
+      "division": "calibracion",
+      "guards": {
+        "g_contenido": "u",
+        "g_envase": "u",
+        "g_marca": "e",
+        "g_pack": "e",
+        "g_residuo": "c"
+      },
+      "has_a3_conflict": false,
+      "item_id": "R0840",
+      "p_cal": 0.333333,
+      "y": 1,
+      "zona": "Z4"
+    },
+    {
+      "a_name": "Filete de Atún Light REAL Lata 140g",
+      "abs_err": 0.647059,
+      "b_name": "Filete de Atún Real en Agua 140g",
+      "division": "calibracion",
+      "guards": {
+        "g_contenido": "e",
+        "g_envase": "u",
+        "g_marca": "e",
+        "g_pack": "e",
+        "g_residuo": "c"
+      },
+      "has_a3_conflict": false,
+      "item_id": "R0516",
+      "p_cal": 0.352941,
+      "y": 1,
+      "zona": "Z1"
+    },
+    {
+      "a_name": "Bebida Ready to Drink Hit Mojito Lata 355ml",
+      "abs_err": 0.647059,
+      "b_name": "Ready To Drink (RTD) CARTAVIO HIT Mojito Lata 355ml",
+      "division": "calibracion",
+      "guards": {
+        "g_contenido": "e",
+        "g_envase": "e",
+        "g_marca": "e",
+        "g_pack": "e",
+        "g_residuo": "c"
+      },
+      "has_a3_conflict": false,
+      "item_id": "R0813",
+      "p_cal": 0.352941,
+      "y": 1,
+      "zona": "Z2"
+    }
+  ],
+  "fs_v1_ref_auc_z3_z6": 0.98333,
+  "generated_at": "2026-12-01T14:15:43.040180-05:00",
+  "latency_ms_per_pair": {
+    "catboost_v2": 0.0149,
+    "fs_v1_prod": 0.0018,
+    "xgboost_v2": 0.0391
+  },
+  "n3_analysis": {
+    "calibracion_no_a3_conflict": {
+      "k_match": 69,
+      "n_above": 71,
+      "precision": 0.971831,
+      "threshold": 0.6667,
+      "verdict_97": "EVIDENCIA INSUFICIENTE",
+      "verdict_99": "NO CUMPLE",
+      "wilson_95": [
+        0.902985,
+        0.992241
+      ]
+    },
+    "test_no_a3_conflict": {
+      "k_match": 327,
+      "n_above": 334,
+      "precision": 0.979042,
+      "threshold": 0.6667,
+      "verdict_97": "EVIDENCIA INSUFICIENTE",
+      "verdict_99": "NO CUMPLE",
+      "wilson_95": [
+        0.957378,
+        0.989812
+      ]
+    }
+  },
+  "seed": 42,
+  "shap_top_features": [
+    {
+      "feature": "g_contenido",
+      "mean_abs_shap": 1.002087
+    },
+    {
+      "feature": "g_pack",
+      "mean_abs_shap": 0.589089
+    },
+    {
+      "feature": "jaro_winkler",
+      "mean_abs_shap": 0.522102
+    },
+    {
+      "feature": "tfidf",
+      "mean_abs_shap": 0.508022
+    },
+    {
+      "feature": "g_nucleo",
+      "mean_abs_shap": 0.431965
+    },
+    {
+      "feature": "g_residuo",
+      "mean_abs_shap": 0.334941
+    },
+    {
+      "feature": "g_envase",
+      "mean_abs_shap": 0.193586
+    },
+    {
+      "feature": "jaccard",
+      "mean_abs_shap": 0.190679
+    },
+    {
+      "feature": "categoria",
+      "mean_abs_shap": 0.178651
+    },
+    {
+      "feature": "pareja_tiendas",
+      "mean_abs_shap": 0.161632
+    },
+    {
+      "feature": "ratio_longitud_nombre",
+      "mean_abs_shap": 0.138578
+    },
+    {
+      "feature": "overlap_tokens",
+      "mean_abs_shap": 0.128589
+    },
+    {
+      "feature": "ratio_contenido_num",
+      "mean_abs_shap": 0.087292
+    },
+    {
+      "feature": "g_cabeza",
+      "mean_abs_shap": 0.063018
+    },
+    {
+      "feature": "g_marca",
+      "mean_abs_shap": 0.049902
+    },
+    {
+      "feature": "contenido_disponible",
+      "mean_abs_shap": 0.022155
+    }
+  ],
+  "split_counts": {
+    "calibracion": 239,
+    "entrenamiento": 388,
+    "test": 568
+  },
+  "test_metrics": {
+    "global": {
+      "catboost_base": {
+        "brier": 0.096866,
+        "ece": 0.062762,
+        "logloss": 0.383886,
+        "n": 568,
+        "n_neg": 165,
+        "n_pos": 403,
+        "pr_auc": 0.967625,
+        "roc_auc": 0.935965
+      },
+      "catboost_siamese": {
+        "brier": 0.10504,
+        "ece": 0.06995,
+        "logloss": 0.375696,
+        "n": 568,
+        "n_neg": 165,
+        "n_pos": 403,
+        "pr_auc": 0.964999,
+        "roc_auc": 0.932093
+      },
+      "fs_v1_prod": {
+        "brier": 0.119003,
+        "ece": 0.088825,
+        "logloss": 0.388318,
+        "n": 568,
+        "n_neg": 165,
+        "n_pos": 403,
+        "pr_auc": 0.9678,
+        "roc_auc": 0.918272
+      },
+      "siamese_only": {
+        "brier": 0.290319,
+        "ece": 0.290367,
+        "logloss": 2.637898,
+        "n": 568,
+        "n_neg": 165,
+        "n_pos": 403,
+        "pr_auc": 0.907816,
+        "roc_auc": 0.837116
+      },
+      "xgboost_base": {
+        "brier": 0.094861,
+        "ece": 0.061274,
+        "logloss": 0.390808,
+        "n": 568,
+        "n_neg": 165,
+        "n_pos": 403,
+        "pr_auc": 0.965986,
+        "roc_auc": 0.935469
+      },
+      "xgboost_siamese": {
+        "brier": 0.09554,
+        "ece": 0.060832,
+        "logloss": 0.4431,
+        "n": 568,
+        "n_neg": 165,
+        "n_pos": 403,
+        "pr_auc": 0.962935,
+        "roc_auc": 0.931822
+      }
+    },
+    "no_a3_conflict": {
+      "catboost_base": {
+        "brier": 0.088694,
+        "ece": 0.063166,
+        "logloss": 0.333147,
+        "n": 443,
+        "n_neg": 61,
+        "n_pos": 382,
+        "pr_auc": 0.978158,
+        "roc_auc": 0.900202
+      },
+      "catboost_siamese": {
+        "brier": 0.095687,
+        "ece": 0.064395,
+        "logloss": 0.353715,
+        "n": 443,
+        "n_neg": 61,
+        "n_pos": 382,
+        "pr_auc": 0.975741,
+        "roc_auc": 0.892348
+      },
+      "fs_v1_prod": {
+        "brier": 0.093758,
+        "ece": 0.079464,
+        "logloss": 0.294349,
+        "n": 443,
+        "n_neg": 61,
+        "n_pos": 382,
+        "pr_auc": 0.985107,
+        "roc_auc": 0.912304
+      },
+      "siamese_only": {
+        "brier": 0.137627,
+        "ece": 0.137618,
+        "logloss": 1.223597,
+        "n": 443,
+        "n_neg": 61,
+        "n_pos": 382,
+        "pr_auc": 0.971607,
+        "roc_auc": 0.869839
+      },
+      "xgboost_base": {
+        "brier": 0.093145,
+        "ece": 0.071138,
+        "logloss": 0.389901,
+        "n": 443,
+        "n_neg": 61,
+        "n_pos": 382,
+        "pr_auc": 0.974704,
+        "roc_auc": 0.89046
+      },
+      "xgboost_siamese": {
+        "brier": 0.090449,
+        "ece": 0.06885,
+        "logloss": 0.426076,
+        "n": 443,
+        "n_neg": 61,
+        "n_pos": 382,
+        "pr_auc": 0.972504,
+        "roc_auc": 0.884988
+      }
+    },
+    "z3_z6": {
+      "catboost_base": {
+        "brier": 0.050738,
+        "ece": 0.054228,
+        "logloss": 0.217179,
+        "n": 345,
+        "n_neg": 144,
+        "n_pos": 201,
+        "pr_auc": 0.981399,
+        "roc_auc": 0.981136
+      },
+      "catboost_siamese": {
+        "brier": 0.053424,
+        "ece": 0.047772,
+        "logloss": 0.233477,
+        "n": 345,
+        "n_neg": 144,
+        "n_pos": 201,
+        "pr_auc": 0.97957,
+        "roc_auc": 0.978977
+      },
+      "fs_v1_prod": {
+        "brier": 0.075438,
+        "ece": 0.079957,
+        "logloss": 0.267878,
+        "n": 345,
+        "n_neg": 144,
+        "n_pos": 201,
+        "pr_auc": 0.988095,
+        "roc_auc": 0.982259
+      },
+      "siamese_only": {
+        "brier": 0.417155,
+        "ece": 0.417265,
+        "logloss": 3.801817,
+        "n": 345,
+        "n_neg": 144,
+        "n_pos": 201,
+        "pr_auc": 0.896239,
+        "roc_auc": 0.906613
+      },
+      "xgboost_base": {
+        "brier": 0.055008,
+        "ece": 0.050588,
+        "logloss": 0.295592,
+        "n": 345,
+        "n_neg": 144,
+        "n_pos": 201,
+        "pr_auc": 0.968958,
+        "roc_auc": 0.970754
+      },
+      "xgboost_siamese": {
+        "brier": 0.05563,
+        "ece": 0.050944,
+        "logloss": 0.296523,
+        "n": 345,
+        "n_neg": 144,
+        "n_pos": 201,
+        "pr_auc": 0.968908,
+        "roc_auc": 0.970495
+      }
+    }
+  }
+}
