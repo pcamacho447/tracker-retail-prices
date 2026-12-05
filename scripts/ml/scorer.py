@@ -38,6 +38,13 @@ class ProbabilityCalibrator:
             logits = np.log(clipped / (1.0 - clipped))
             z = np.clip(coef * logits + intercept, -30.0, 30.0)
             return 1.0 / (1.0 + np.exp(-z))
+        if self.method == "temperature":
+            temp = max(float(self.params.get("temperature", 1.0)), 1e-3)
+            bias = float(self.params.get("bias", 0.0))
+            clipped = np.clip(arr, 1e-6, 1.0 - 1e-6)
+            logits = np.log(clipped / (1.0 - clipped))
+            z = np.clip(logits / temp + bias, -30.0, 30.0)
+            return 1.0 / (1.0 + np.exp(-z))
         return np.clip(arr, 1e-6, 1.0 - 1e-6)
 
     def to_dict(self) -> dict[str, Any]:
@@ -163,6 +170,8 @@ def save_ml_bundle(
     umbral_n3_informativo: float | None,
     siamese_encoder: Any | None = None,
     siamese_meta: dict[str, Any] | None = None,
+    version_tag: str = "v2.0.0",
+    extra_meta: dict[str, Any] | None = None,
 ) -> Path:
     """Guarda un bundle ML reproducible en `out_dir`."""
     out_dir = Path(out_dir)
@@ -202,10 +211,14 @@ def save_ml_bundle(
         "n3_auto_enabled": False,
         "calibrator": calibrator.to_dict(),
     }
+    if extra_meta:
+        for k, v in extra_meta.items():
+            if k not in ("n3_auto_enabled",):
+                meta_payload[k] = v
     canon = json.dumps(meta_payload, indent=2, sort_keys=True, ensure_ascii=False).encode("utf-8")
     c_hash = hashlib.sha256(canon + (out_dir / model_file).read_bytes()).hexdigest()
     meta_payload["content_hash"] = c_hash
-    meta_payload["model_version"] = f"{scorer_name}-v2.0.0+{c_hash[:12]}"
+    meta_payload["model_version"] = f"{scorer_name}-{version_tag}+{c_hash[:12]}"
 
     (out_dir / "bundle_meta.json").write_text(
         json.dumps(meta_payload, indent=2, sort_keys=True, ensure_ascii=False) + "\n",

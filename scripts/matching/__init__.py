@@ -15,6 +15,7 @@ REQUIRED_CONFIG_FILES = (
     "marcas.json",
     "stopwords.json",
     "variantes.json",
+    "plausibilidad_taxonomia.json",
 )
 DEFAULT_CONFIG_DIR = Path(__file__).resolve().parent.parent.parent / "config" / "matching"
 
@@ -29,6 +30,7 @@ class RulesBundle:
     marcas: dict[str, Any]
     stopwords: frozenset[str]
     variantes: dict[str, Any]
+    plausibilidad_taxonomia: dict[str, Any]
 
 
 def compute_rules_hash(config_dir: Path) -> str:
@@ -60,6 +62,7 @@ def load_rules(config_dir: Path | None = None) -> RulesBundle:
     marcas = json.loads((cdir / "marcas.json").read_text(encoding="utf-8"))
     stopwords_raw = json.loads((cdir / "stopwords.json").read_text(encoding="utf-8"))
     variantes = json.loads((cdir / "variantes.json").read_text(encoding="utf-8"))
+    plausibilidad_taxonomia = json.loads((cdir / "plausibilidad_taxonomia.json").read_text(encoding="utf-8"))
 
     # Validación mínima de esquema
     for key in ("contenido", "pack_palabras", "conteo_unidades", "al_peso_patrones"):
@@ -89,4 +92,5 @@ def load_rules(config_dir: Path | None = None) -> RulesBundle:
         marcas=marcas,
         stopwords=frozenset(stopwords_raw["stopwords"]),
         variantes=variantes,
+        plausibilidad_taxonomia=plausibilidad_taxonomia,
     )

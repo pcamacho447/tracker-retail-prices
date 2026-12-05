@@ -129,3 +129,71 @@ def test_enqueue_probabilistic_short_circuit_and_partial_cap(tmp_path: Path, mon
     res_part = prob.enqueue_probabilistic_candidates(tmp_path, limit=500, max_pending=500, dry_run=True)
     assert res_part["skipped_at_cap"] is False
     assert captured["limit"] == 2
+
+
+def _make_dummy_cands(scores: list[float]) -> list[dict]:
+    return [
+        {
+            "retailer": "tottus",
+            "sku_id": f"sku_{i:03d}",
+            "candidate_trade_item_id": f"ti_{i:03d}",
+            "priority": s,
+            "fs_score": s,
+            "ml_score": s,
+            "evidence": {},
+        }
+        for i, s in enumerate(scores)
+    ]
+
+
+def test_select_candidates_with_exploration_exploit_census_and_bounds() -> None:
+    from scripts.matching.probabilistico import _select_candidates_with_exploration
+
+    with __import__("pytest").raises(ValueError, match="explore_frac"):
+        _select_candidates_with_exploration([], limit=5, explore_frac=-0.1)
+    with __import__("pytest").raises(ValueError, match="explore_frac"):
+        _select_candidates_with_exploration([], limit=5, explore_frac=1.2)
+
+    # Census mode when len <= limit
+    small = _make_dummy_cands([0.90, 0.75, 0.40])
+    census = _select_candidates_with_exploration(small, limit=5, explore_frac=0.25, explore_seed=42)
+    assert len(census) == 3
+    assert [c["evidence"]["sampling_stratum"] for c in census] == [
+        "census_b1_ge_85",
+        "census_b2_70_85",
+        "census_b4_lt_50",
+    ]
+    assert all(c["evidence"]["sampling_prob"] == 1.0 for c in census)
+
+    # Exploit-only when explore_frac == 0.0
+    many = _make_dummy_cands([0.95, 0.90, 0.80, 0.60, 0.40])
+    exploit = _select_candidates_with_exploration(many, limit=3, explore_frac=0.0, explore_seed=42)
+    assert len(exploit) == 3
+    assert [c["sku_id"] for c in exploit] == ["sku_000", "sku_001", "sku_002"]
+    assert all(c["evidence"]["sampling_stratum"] == "exploit_top" for c in exploit)
+    assert all(c["evidence"]["sampling_prob"] == 1.0 for c in exploit)
+
+
+def test_select_candidates_with_exploration_stratified_and_deterministic() -> None:
+    from scripts.matching.probabilistico import _select_candidates_with_exploration
+
+    # 16 candidates: top 6 exploited (limit=8, explore_frac=0.25 -> n_explore=2, n_exploit=6)
+    # Remaining 10 in pool: 2 in b2_70_85, 4 in b3_50_70, 4 in b4_lt_50
+    scores = [
+        0.99, 0.98, 0.97, 0.96, 0.95, 0.94,  # top 6 -> exploit_top
+        0.80, 0.75,                          # b2_70_85 (pool=2)
+        0.65, 0.60, 0.55, 0.52,              # b3_50_70 (pool=4)
+        0.45, 0.40, 0.35, 0.30,              # b4_lt_50 (pool=4)
+    ]
+    res1 = _select_candidates_with_exploration(_make_dummy_cands(scores), limit=8, explore_frac=0.25, explore_seed=42)
+    res2 = _select_candidates_with_exploration(_make_dummy_cands(scores), limit=8, explore_frac=0.25, explore_seed=42)
+    assert [c["sku_id"] for c in res1] == [c["sku_id"] for c in res2]
+    assert len(res1) == 8
+
+    exploit_rows = [c for c in res1 if c["evidence"]["sampling_stratum"] == "exploit_top"]
+    explore_rows = [c for c in res1 if c["evidence"]["sampling_stratum"].startswith("explore_")]
+    assert len(exploit_rows) == 6
+    assert len(explore_rows) == 2
+    # Remainder order is b3_50_70, b2_70_85, ... so 1 from b3_50_70 (prob=1/4=0.25) and 1 from b2_70_85 (prob=1/2=0.5)
+    strata_probs = {c["evidence"]["sampling_stratum"]: c["evidence"]["sampling_prob"] for c in explore_rows}
+    assert strata_probs == {"explore_b3_50_70": 0.25, "explore_b2_70_85": 0.5}

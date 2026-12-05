@@ -384,6 +384,9 @@ def _write_test_productos(repo: Path, period: str, rows: list[dict]):
             pa.array([r.get("last_seen", d) for r in rows], type=pa.date32()),
             pa.array([r.get("gtin", None) for r in rows], type=pa.string()),
             pa.array([r.get("gtin_interno", None) for r in rows], type=pa.bool_()),
+            pa.array([r.get("last_seller_id", None) for r in rows], type=pa.string()),
+            pa.array([r.get("es_marketplace", None) for r in rows], type=pa.bool_()),
+            pa.array([r.get("departamento", None) for r in rows], type=pa.string()),
         ],
         schema=PRODUCTOS_SCHEMA,
     )

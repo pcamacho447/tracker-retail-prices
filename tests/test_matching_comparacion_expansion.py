@@ -97,10 +97,13 @@ def test_new_comparison_groups_classify_and_reject_false_positives() -> None:
     assert classify_trade_item(_ti("Cóctel Chilcano de Pisco Lata 355 ml", 355.0, "ml"), rules) is None
     assert classify_trade_item(_ti("Vinagre de Alcohol 500 ml", 500.0, "ml"), rules) is None
     assert classify_trade_item(_ti("Fórmula Infantil Nan Optipro 1 800 g", 800.0, "g"), rules) is None
-    assert classify_trade_item(_ti("Toalla Higiénica Nosotras Invisible 16 un", None, None, pack_units=16), rules) is None
+    g_th = classify_trade_item(_ti("Toalla Higiénica Nosotras Invisible 16 un", None, None, pack_units=16), rules)
+    assert g_th is not None and g_th["group_code"].startswith("toallas_higienicas:")
     assert classify_trade_item(_ti("Limpiador Facial Cetaphil 237 ml", 237.0, "ml"), rules) is None
-    assert classify_trade_item(_ti("Ambientador Aerosol Glade 360 ml", 360.0, "ml"), rules) is None
-    assert classify_trade_item(_ti("Galletas Oreo Chocolate 108 g", 108.0, "g"), rules) is None
+    g_amb = classify_trade_item(_ti("Ambientador Aerosol Glade 360 ml", 360.0, "ml"), rules)
+    assert g_amb is not None and g_amb["group_code"].startswith("ambientadores:")
+    g_oreo = classify_trade_item(_ti("Galletas Oreo Chocolate 108 g", 108.0, "g"), rules)
+    assert g_oreo is not None and g_oreo["group_code"].startswith("galletas_dulces:")
 
 
 def test_comparacion_json_does_not_affect_primary_rules_hash() -> None:

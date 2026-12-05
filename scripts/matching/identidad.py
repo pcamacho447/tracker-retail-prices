@@ -18,10 +18,12 @@ import polars as pl
 from scripts.matching import RULES_SEMVER, RulesBundle, load_rules
 from scripts.matching.comparador import compare_extracted_v1
 from scripts.matching.db import (
+    PostgresError,
     apply_migrations,
     backup_db,
     check_connection,
     execute_transaction_with_csv,
+    has_columns,
     query_csv,
     run_sql,
 )
@@ -39,23 +41,30 @@ def det_uuid(seed: str) -> str:
 
 
 def build_exact_key(ext: dict[str, Any]) -> str | None:
-    """Llave exacta determinística para N2 (solo cuando todos los atributos críticos son 'ok')."""
+    """Llave exacta determinística para N2 (peso/volumen o conteo 'u' con atributos críticos 'ok')."""
     if ext.get("combo") or ext.get("al_peso"):
         return None
-    if (
-        ext.get("marca_estado") != "ok"
-        or ext.get("contenido_estado") != "ok"
-        or ext.get("unidades_estado") != "ok"
-    ):
+    if ext.get("marca_estado") != "ok" or ext.get("unidades_estado") != "ok":
         return None
-    marca = ext.get("marca_norm")
-    tot = ext.get("contenido_total")
-    ub = ext.get("contenido_unidad_base")
+    marca = ext.get("marca_madre") or ext.get("marca_norm")
     unid = ext.get("unidades")
     ck = (ext.get("core_key") or "").strip()
-    if not marca or tot is None or not ub or unid is None or not ck:
+    if not marca or unid is None or not ck:
         return None
-    return f"{marca}|{round(float(tot), 2):.2f}|{ub}|{int(unid)}|{ck}"
+    if ext.get("contenido_estado") == "ok":
+        tot = ext.get("contenido_total")
+        ub = ext.get("contenido_unidad_base")
+        if tot is None or not ub:
+            return None
+        return f"{marca}|{round(float(tot), 2):.2f}|{ub}|{int(unid)}|{ck}"
+    if (
+        ext.get("contenido_estado") == "desconocido"
+        and ext.get("medida_base") == "u"
+        and int(unid) >= 1
+        and len(ext.get("core_tokens") or []) >= 2
+    ):
+        return f"{marca}|COUNT|u|{int(unid)}|{ck}"
+    return None
 
 
 def critical_signature(rec: dict[str, Any], ext: dict[str, Any]) -> str:
@@ -162,6 +171,34 @@ def _has_critical_conflict(g: dict[str, Any], require_exact_residuo: bool = Fals
     return False
 
 
+def classify_provisional_reason(
+    rec: dict[str, Any],
+    ext: dict[str, Any],
+    *,
+    conflict_reason: str | None = None,
+) -> str:
+    """Clasifica determinísticamente la causa raíz de un SKU en estado PROVISIONAL."""
+    if bool(rec.get("mkt", False)):
+        return "marketplace_isolated"
+    if conflict_reason == "codigo_con_conflicto":
+        return "n1_conflict"
+    if conflict_reason == "colision_gtin_distinto":
+        return "gtin_collision"
+    if conflict_reason == "multiples_trade_items":
+        return "n2_ambiguous"
+    if bool(ext.get("es_marca_propia", False)):
+        return "private_label_exclusive"
+    if bool(ext.get("combo", False)) or bool(ext.get("al_peso", False)):
+        return "combo_or_al_peso"
+    if ext.get("marca_estado") != "ok":
+        return "missing_brand"
+    if ext.get("contenido_estado") == "ambiguo":
+        return "ambiguous_content"
+    if ext.get("contenido_estado") != "ok":
+        return "missing_content"
+    return "no_cross_store_match"
+
+
 @dataclass
 class IdentityPlan:
     run_id: str
@@ -185,6 +222,7 @@ class IdentityPlan:
     new_gtins: list[dict[str, Any]] = field(default_factory=list)
     close_bridge_ids: list[int] = field(default_factory=list)
     refresh_bridges: list[dict[str, Any]] = field(default_factory=list)
+    promote_bridges: list[dict[str, Any]] = field(default_factory=list)
     new_bridges: list[dict[str, Any]] = field(default_factory=list)
     new_decisions: list[dict[str, Any]] = field(default_factory=list)
     new_review_items: list[dict[str, Any]] = field(default_factory=list)
@@ -218,6 +256,7 @@ def plan_identity_updates(
     # Copias mutables del estado de memoria durante el lote
     ti_map: dict[str, dict[str, Any]] = {k: dict(v) for k, v in existing_trade_items.items()}
     gtin_map: dict[tuple[str, bool, str], str] = dict(existing_gtins)
+    br_map: dict[tuple[str, str], dict[str, Any]] = {k: dict(v) for k, v in active_bridges.items()}
 
     # Índices auxiliares: exact_key -> lista de trade_item_id; trade_item_id -> set de gtins globales; trade_item_id -> set de (retailer, sku_id) activos
     exact_index: dict[str, list[str]] = {}
@@ -231,11 +270,11 @@ def plan_identity_updates(
     for (g_code, g_int, g_scope), ti_id in gtin_map.items():
         if not g_int and g_scope == "global":
             ti_global_gtins.setdefault(ti_id, set()).add(g_code)
-    for (ret, sid), br in active_bridges.items():
+    for (ret, sid), br in br_map.items():
         ti_active_skus.setdefault(br["trade_item_id"], set()).add((ret, sid))
 
     human_tis: set[str] = {
-        br["trade_item_id"] for br in active_bridges.values() if br.get("match_method") == "H"
+        br["trade_item_id"] for br in br_map.values() if br.get("match_method") == "H"
     }
     stale_ti_ids: set[str] = {
         ti_id
@@ -243,20 +282,20 @@ def plan_identity_updates(
         if ti.get("rule_version") != bundle.version and ti_id not in human_tis
     }
 
-    # Orden estable (D2): primero SKUs con GTIN global, luego interno Metro/Wong, luego propios sin GTIN, luego resto; dentro de cada grupo por (retailer, sku_id)
+    # Orden estable (D2): primero propios con GTIN global, luego interno Metro/Wong, luego propios sin GTIN, luego marketplace
     def _sort_key(rec: dict[str, Any]) -> tuple[int, str, str]:
         g = rec.get("gtin")
         gi = bool(rec.get("gtin_interno", False))
         ret = str(rec["retailer"])
         mkt = bool(rec.get("mkt", False))
-        if g and not gi:
+        if mkt:
+            grp = 3
+        elif g and not gi:
             grp = 0
         elif g and gi and ret in ("metro", "wong"):
             grp = 1
-        elif not mkt:
-            grp = 2
         else:
-            grp = 3
+            grp = 2
         return (grp, ret, str(rec["sku_id"]))
 
     ordered = sorted(sku_records, key=_sort_key)
@@ -286,8 +325,17 @@ def plan_identity_updates(
             if ti_id not in lst:
                 lst.append(ti_id)
 
-    def _ensure_provisional_ti(prov_id: str, rec: dict[str, Any], ext: dict[str, Any], exact_key: str | None) -> None:
-        ti_dict = _make_ti_dict(prov_id, rec, ext, "provisional", exact_key)
+    def _ensure_provisional_ti(
+        prov_id: str,
+        rec: dict[str, Any],
+        ext: dict[str, Any],
+        exact_key: str | None,
+        *,
+        is_marketplace_only: bool = False,
+    ) -> None:
+        ti_dict = _make_ti_dict(
+            prov_id, rec, ext, "provisional", exact_key, is_marketplace_only=is_marketplace_only
+        )
         if prov_id not in ti_map:
             _register_ti(ti_dict)
         elif prov_id in stale_ti_ids or len(ti_active_skus.get(prov_id, set())) == 0:
@@ -299,6 +347,8 @@ def plan_identity_updates(
         ext: dict[str, Any],
         estado: str,
         exact_key: str | None,
+        *,
+        is_marketplace_only: bool = False,
     ) -> dict[str, Any]:
         raw_nq = ext.get("contenido_valor")
         safe_nq = float(raw_nq) if (raw_nq is not None and 0 < float(raw_nq) < 10_000_000) else None
@@ -326,6 +376,8 @@ def plan_identity_updates(
             "contenido_total": safe_ct,
             "contenido_unidad_base": (ext.get("contenido_unidad_base") or "")[:16] or None,
             "core_key": ext.get("core_key") or None,
+            "is_marketplace_only": bool(is_marketplace_only),
+            "es_marca_propia": bool(ext.get("es_marca_propia", False)),
         }
 
     def _make_decision(
@@ -385,12 +437,15 @@ def plan_identity_updates(
             rec.get("orig_unidades_pack"),
         )
 
-        prev_br = active_bridges.get((ret, sid))
+        prev_br = br_map.get((ret, sid))
+        channel = "marketplace" if mkt else "own"
 
         # Paso 0: huella igual + (misma versión o vínculo humano H) -> 0 trabajo, 0 escrituras (§ 7.5 / C2 / D3 / A5)
         if (
             prev_br is not None
             and prev_br.get("sku_fingerprint") == huella
+            and (prev_br.get("channel") or "own") == channel
+            and not (prev_br.get("match_method") == "PROVISIONAL" and prev_br.get("provisional_reason") is None)
             and (
                 prev_br.get("rule_version") == bundle.version
                 or prev_br.get("match_method") == "H"
@@ -400,17 +455,27 @@ def plan_identity_updates(
             continue
 
         # Extraer atributos v1
-        ext = extract_record_v1(rec.get("raw_name"), rec.get("brand"), rec.get("measurement_unit"), compiled)
+        ext = extract_record_v1(
+            rec.get("raw_name"),
+            rec.get("brand"),
+            rec.get("measurement_unit"),
+            compiled,
+            orig_attrs={
+                k: rec.get(k)
+                for k in ("orig_tipo_producto", "orig_contenido_neto", "orig_presentacion", "orig_unidades_pack")
+            },
+        )
         crit_sig = critical_signature(rec, ext)
         ek = build_exact_key(ext) if not mkt else None
 
+        prev_crit_sig = prev_br.get("critical_sig") if prev_br is not None else None
         # Verificar si el SKU ya existía y si sus atributos críticos realmente cambiaron (§ 7.5)
         if prev_br is not None:
-            prev_crit_sig = prev_br.get("critical_sig")
             # Si conocemos la firma crítica previa (guardada en evidence) y no cambió -> solo refrescar huella sin cerrar vínculo
             if (
                 prev_crit_sig
                 and prev_crit_sig == crit_sig
+                and (prev_br.get("channel") or "own") == channel
                 and (
                     prev_br.get("rule_version") == bundle.version
                     or prev_br.get("match_method") == "H"
@@ -432,6 +497,8 @@ def plan_identity_updates(
                     "sku_fingerprint": huella,
                     "rule_version": bundle.version,
                     "decision_id": did,
+                    "channel": "marketplace" if mkt else "own",
+                    "provisional_reason": prev_br.get("provisional_reason"),
                 })
                 continue
 
@@ -449,8 +516,7 @@ def plan_identity_updates(
                 _enqueue(ret, sid, prev_br["trade_item_id"], "cambio_sku_humano", 0.95, ev)
                 continue
 
-            # Cambio crítico en vínculo automático: cerrar SCD2 (valid_to = now) antes de reemparejar
-            plan.close_bridge_ids.append(int(prev_br["bridge_id"]))
+            # Remover temporalmente de ti_active_skus mientras se re-evalúa; solo se cerrará SCD2 si cambia la asignación o critical_sig
             if prev_br["trade_item_id"] in ti_active_skus:
                 ti_active_skus[prev_br["trade_item_id"]].discard((ret, sid))
 
@@ -460,6 +526,7 @@ def plan_identity_updates(
         level = "PROVISIONAL"
         outcome = "provisional"
         score = 0.0
+        conflict_reason: str | None = None
         evidence: dict[str, Any] = {
             "sku_fingerprint": huella,
             "critical_sig": crit_sig,
@@ -476,156 +543,232 @@ def plan_identity_updates(
             "gtin_interno": gtin_int,
         }
 
-        # 1. N1 (GTIN global) o N1b (GTIN interno solo Metro/Wong)
-        code_scope: tuple[str, bool, str, str] | None = None
-        if gtin and not gtin_int:
-            code_scope = (gtin, False, "global", "N1")
-        elif gtin and gtin_int and ret in ("metro", "wong"):
-            code_scope = (gtin, True, "cencosud", "N1b")
-
-        if code_scope is not None:
-            g_val, g_is_int, scope, lvl_name = code_scope
-            g_key = (g_val, g_is_int, scope)
-            existing_ti_id = gtin_map.get(g_key)
-            if existing_ti_id is not None:
-                # Si el Trade Item quedó sin otros SKUs activos o con versión de reglas obsoleta, refrescar en lugar de chocar contra sí mismo
-                if existing_ti_id in stale_ti_ids or len(ti_active_skus.get(existing_ti_id, set())) == 0:
-                    _refresh_ti(_make_ti_dict(existing_ti_id, rec, ext, "confirmado", ek))
-                    chosen_ti_id = existing_ti_id
-                    level = lvl_name
-                    outcome = "match"
-                    score = 1.0
-                else:
-                    cand_ti = ti_map[existing_ti_id]
-                    cand_ext = _trade_item_to_ext(cand_ti)
-                    side_b = {
-                        "retailer": "_canonical_",
-                        "sku_id": existing_ti_id,
-                        "mkt": False,
-                        "gtin": g_val,
-                        "gtin_interno": g_is_int,
-                    }
-                    g_cmp = compare_extracted_v1(side_a, ext, side_b, cand_ext, compiled)
-                    evidence["guards"] = {
-                        k: g_cmp[k]
-                        for k in ("g_marca", "g_contenido", "g_pack", "g_envase", "g_combo", "g_al_peso", "g_residuo")
-                    }
-                    if _has_critical_conflict(g_cmp, require_exact_residuo=False):
-                        # A3: código y atributos se contradicen -> provisional + cola de revisión
-                        prov_id = det_uuid(f"prov:{ret}:{sid}")
-                        _ensure_provisional_ti(prov_id, rec, ext, None)
-                        chosen_ti_id = prov_id
-                        level = "PROVISIONAL"
-                        outcome = "abstencion"
-                        score = 0.0
-                        evidence["conflict_candidate_ti"] = existing_ti_id
-                        _enqueue(ret, sid, existing_ti_id, "codigo_con_conflicto", 0.90, evidence)
-                    else:
-                        chosen_ti_id = existing_ti_id
-                        level = lvl_name
-                        outcome = "match"
-                        score = 1.0
-                        # Promover a confirmado si era provisional
-                        if cand_ti.get("estado") != "confirmado":
-                            cand_ti["estado"] = "confirmado"
-                            plan.updated_trade_items.append({"trade_item_id": existing_ti_id, "estado": "confirmado"})
-            else:
-                # Detectar colisión multi-GTIN global (dos códigos globales distintos con misma exact_key)
-                collision_cid: str | None = None
-                if not g_is_int and scope == "global" and ek is not None and not mkt:
-                    for cid in exact_index.get(ek, []):
-                        cand_gtins = ti_global_gtins.get(cid, set())
-                        if not cand_gtins or g_val in cand_gtins:
-                            continue
-                        cand_ext = _trade_item_to_ext(ti_map[cid])
-                        side_b = {"retailer": "_canonical_", "sku_id": cid, "mkt": False, "gtin": None, "gtin_interno": False}
-                        g_cmp = compare_extracted_v1(side_a, ext, side_b, cand_ext, compiled)
-                        if not _has_critical_conflict(g_cmp, require_exact_residuo=True):
-                            collision_cid = cid
-                            break
-
-                # Primer SKU con este código: crear Trade Item confirmado y registrar en trade_item_gtin
-                new_ti_id = det_uuid(f"gtin:{scope}:{g_val}")
-                if new_ti_id not in ti_map:
-                    _register_ti(_make_ti_dict(new_ti_id, rec, ext, "confirmado", ek))
-                elif new_ti_id in stale_ti_ids or len(ti_active_skus.get(new_ti_id, set())) == 0:
-                    _refresh_ti(_make_ti_dict(new_ti_id, rec, ext, "confirmado", ek))
-                gtin_map[g_key] = new_ti_id
-                if not g_is_int and scope == "global":
-                    ti_global_gtins.setdefault(new_ti_id, set()).add(g_val)
-                plan.new_gtins.append({
-                    "gtin": g_val,
-                    "gtin_interno": g_is_int,
-                    "retailer_scope": scope,
-                    "trade_item_id": new_ti_id,
-                    "first_seen_at": ts_iso,
-                })
-                chosen_ti_id = new_ti_id
-                level = lvl_name
-                outcome = "match"
-                score = 1.0
-                if collision_cid is not None:
-                    _enqueue(ret, sid, collision_cid, "colision_gtin_distinto", 0.85, evidence)
-
-        # 2. N2 (llave exacta determinística, sin código común, solo productos propios)
-        elif ek is not None and not mkt:
-            cands = exact_index.get(ek, [])
-            compatible_cands: list[str] = []
-            gtin_collision_cand: str | None = None
-            for cid in cands:
-                cand_ti = ti_map[cid]
-                # § 7.4: unir dos Trade Items con códigos globales distintos siempre va a revisión
-                cand_gtins = ti_global_gtins.get(cid, set())
-                if gtin and not gtin_int and cand_gtins and gtin not in cand_gtins:
-                    gtin_collision_cand = cid
-                    continue
-                cand_ext = _trade_item_to_ext(cand_ti)
-                side_b = {"retailer": "_canonical_", "sku_id": cid, "mkt": False, "gtin": None, "gtin_interno": False}
-                g_cmp = compare_extracted_v1(side_a, ext, side_b, cand_ext, compiled)
-                if not _has_critical_conflict(g_cmp, require_exact_residuo=True):
-                    compatible_cands.append(cid)
-
-            if gtin_collision_cand is not None:
-                prov_id = det_uuid(f"prov:{ret}:{sid}")
-                _ensure_provisional_ti(prov_id, rec, ext, None)
-                chosen_ti_id = prov_id
-                level = "PROVISIONAL"
-                outcome = "abstencion"
-                _enqueue(ret, sid, gtin_collision_cand, "colision_gtin_distinto", 0.85, evidence)
-            elif len(compatible_cands) == 1:
-                chosen_ti_id = compatible_cands[0]
-                level = "N2"
-                outcome = "match"
-                score = 0.99
-                if ti_map[chosen_ti_id].get("estado") != "confirmado":
-                    ti_map[chosen_ti_id]["estado"] = "confirmado"
-                    plan.updated_trade_items.append({"trade_item_id": chosen_ti_id, "estado": "confirmado"})
-            elif len(compatible_cands) > 1:
-                # § 7.1.2: si coincide con más de un Trade Item, va a revisión
-                prov_id = det_uuid(f"prov:{ret}:{sid}")
-                _ensure_provisional_ti(prov_id, rec, ext, None)
-                chosen_ti_id = prov_id
-                level = "PROVISIONAL"
-                outcome = "abstencion"
-                evidence["candidate_trade_items"] = compatible_cands[:5]
-                _enqueue(ret, sid, compatible_cands[0], "multiples_trade_items", 0.80, evidence)
-            else:
-                # Primer producto propio sin código con esta exact_key: nace provisional indexado por exact_key
-                prov_id = det_uuid(f"n2:{ek}:{ret}:{sid}")
-                _ensure_provisional_ti(prov_id, rec, ext, ek)
-                chosen_ti_id = prov_id
-                level = "PROVISIONAL"
-                outcome = "provisional"
-                score = 0.0
-
-        # 3. Resto: Trade Item provisional propio
-        else:
+        # 0. Aislamiento estricto de marketplace: nunca entra a N1/N2 ni contamina trade_item_gtin
+        if mkt:
             prov_id = det_uuid(f"prov:{ret}:{sid}")
-            _ensure_provisional_ti(prov_id, rec, ext, None)
+            _ensure_provisional_ti(prov_id, rec, ext, None, is_marketplace_only=True)
             chosen_ti_id = prov_id
             level = "PROVISIONAL"
             outcome = "provisional"
             score = 0.0
+        else:
+            # 1. N1 (GTIN global) o N1b (GTIN interno solo Metro/Wong)
+            code_scope: tuple[str, bool, str, str] | None = None
+            if gtin and not gtin_int:
+                code_scope = (gtin, False, "global", "N1")
+            elif gtin and gtin_int and ret in ("metro", "wong"):
+                code_scope = (gtin, True, "cencosud", "N1b")
+
+            if code_scope is not None:
+                g_val, g_is_int, scope, lvl_name = code_scope
+                g_key = (g_val, g_is_int, scope)
+                existing_ti_id = gtin_map.get(g_key)
+                if existing_ti_id is not None:
+                    # Si el Trade Item quedó sin otros SKUs activos o con versión de reglas obsoleta, refrescar en lugar de chocar contra sí mismo
+                    if existing_ti_id in stale_ti_ids or len(ti_active_skus.get(existing_ti_id, set())) == 0:
+                        _refresh_ti(_make_ti_dict(existing_ti_id, rec, ext, "confirmado", ek))
+                        chosen_ti_id = existing_ti_id
+                        level = lvl_name
+                        outcome = "match"
+                        score = 1.0
+                    else:
+                        cand_ti = ti_map[existing_ti_id]
+                        cand_ext = _trade_item_to_ext(cand_ti)
+                        side_b = {
+                            "retailer": "_canonical_",
+                            "sku_id": existing_ti_id,
+                            "mkt": False,
+                            "gtin": g_val,
+                            "gtin_interno": g_is_int,
+                        }
+                        g_cmp = compare_extracted_v1(side_a, ext, side_b, cand_ext, compiled)
+                        evidence["guards"] = {
+                            k: g_cmp[k]
+                            for k in ("g_marca", "g_contenido", "g_pack", "g_envase", "g_combo", "g_al_peso", "g_residuo")
+                        }
+                        if _has_critical_conflict(g_cmp, require_exact_residuo=False):
+                            # A3: código y atributos se contradicen -> provisional + cola de revisión
+                            prov_id = det_uuid(f"prov:{ret}:{sid}")
+                            _ensure_provisional_ti(prov_id, rec, ext, None)
+                            chosen_ti_id = prov_id
+                            level = "PROVISIONAL"
+                            outcome = "abstencion"
+                            score = 0.0
+                            conflict_reason = "codigo_con_conflicto"
+                            evidence["conflict_candidate_ti"] = existing_ti_id
+                            _enqueue(ret, sid, existing_ti_id, "codigo_con_conflicto", 0.90, evidence)
+                        else:
+                            chosen_ti_id = existing_ti_id
+                            level = lvl_name
+                            outcome = "match"
+                            score = 1.0
+                            # Promover a confirmado si era provisional
+                            if cand_ti.get("estado") != "confirmado":
+                                cand_ti["estado"] = "confirmado"
+                                plan.updated_trade_items.append({"trade_item_id": existing_ti_id, "estado": "confirmado"})
+                else:
+                    # Detectar colisión multi-GTIN global o TI N2 existente sin GTIN global al cual adjuntar este GTIN
+                    collision_cid: str | None = None
+                    unlinked_n2_cands: list[str] = []
+                    if not g_is_int and scope == "global" and ek is not None:
+                        for cid in exact_index.get(ek, []):
+                            if ti_map[cid].get("is_marketplace_only"):
+                                continue
+                            cand_gtins = ti_global_gtins.get(cid, set())
+                            if g_val in cand_gtins:
+                                continue
+                            cand_ext = _trade_item_to_ext(ti_map[cid])
+                            side_b = {"retailer": "_canonical_", "sku_id": cid, "mkt": False, "gtin": None, "gtin_interno": False}
+                            g_cmp = compare_extracted_v1(side_a, ext, side_b, cand_ext, compiled)
+                            if not _has_critical_conflict(g_cmp, require_exact_residuo=True):
+                                if cand_gtins:
+                                    if collision_cid is None:
+                                        collision_cid = cid
+                                else:
+                                    unlinked_n2_cands.append(cid)
+
+                    if collision_cid is None and len(unlinked_n2_cands) == 1:
+                        target_ti_id = unlinked_n2_cands[0]
+                        if ti_map[target_ti_id].get("estado") != "confirmado":
+                            ti_map[target_ti_id]["estado"] = "confirmado"
+                            plan.updated_trade_items.append({"trade_item_id": target_ti_id, "estado": "confirmado"})
+                    else:
+                        # Primer SKU con este código: crear Trade Item confirmado y registrar en trade_item_gtin
+                        target_ti_id = det_uuid(f"gtin:{scope}:{g_val}")
+                        if target_ti_id not in ti_map:
+                            _register_ti(_make_ti_dict(target_ti_id, rec, ext, "confirmado", ek))
+                        elif target_ti_id in stale_ti_ids or len(ti_active_skus.get(target_ti_id, set())) == 0:
+                            _refresh_ti(_make_ti_dict(target_ti_id, rec, ext, "confirmado", ek))
+                    gtin_map[g_key] = target_ti_id
+                    if not g_is_int and scope == "global":
+                        ti_global_gtins.setdefault(target_ti_id, set()).add(g_val)
+                    plan.new_gtins.append({
+                        "gtin": g_val,
+                        "gtin_interno": g_is_int,
+                        "retailer_scope": scope,
+                        "trade_item_id": target_ti_id,
+                        "first_seen_at": ts_iso,
+                    })
+                    chosen_ti_id = target_ti_id
+                    level = lvl_name
+                    outcome = "match"
+                    score = 1.0
+                    if collision_cid is not None:
+                        _enqueue(ret, sid, collision_cid, "colision_gtin_distinto", 0.85, evidence)
+
+            # 2. N2 (llave exacta determinística, sin código común, solo productos propios)
+            elif ek is not None:
+                cands = exact_index.get(ek, [])
+                compatible_cands: list[str] = []
+                gtin_collision_cand: str | None = None
+                for cid in cands:
+                    cand_ti = ti_map[cid]
+                    if cand_ti.get("is_marketplace_only"):
+                        continue
+                    # § 7.4: unir dos Trade Items con códigos globales distintos siempre va a revisión
+                    cand_gtins = ti_global_gtins.get(cid, set())
+                    if gtin and not gtin_int and cand_gtins and gtin not in cand_gtins:
+                        gtin_collision_cand = cid
+                        continue
+                    cand_ext = _trade_item_to_ext(cand_ti)
+                    side_b = {"retailer": "_canonical_", "sku_id": cid, "mkt": False, "gtin": None, "gtin_interno": False}
+                    g_cmp = compare_extracted_v1(side_a, ext, side_b, cand_ext, compiled)
+                    if not _has_critical_conflict(g_cmp, require_exact_residuo=True):
+                        compatible_cands.append(cid)
+
+                if gtin_collision_cand is not None:
+                    prov_id = det_uuid(f"prov:{ret}:{sid}")
+                    _ensure_provisional_ti(prov_id, rec, ext, None)
+                    chosen_ti_id = prov_id
+                    level = "PROVISIONAL"
+                    outcome = "abstencion"
+                    conflict_reason = "colision_gtin_distinto"
+                    _enqueue(ret, sid, gtin_collision_cand, "colision_gtin_distinto", 0.85, evidence)
+                elif len(compatible_cands) == 1:
+                    chosen_ti_id = compatible_cands[0]
+                    level = "N2"
+                    outcome = "match"
+                    score = 0.99
+                    if ti_map[chosen_ti_id].get("estado") != "confirmado":
+                        ti_map[chosen_ti_id]["estado"] = "confirmado"
+                        plan.updated_trade_items.append({"trade_item_id": chosen_ti_id, "estado": "confirmado"})
+                    # Promover SKU semilla PROVISIONAL -> N2 si estaba vinculado a este TI
+                    for nb in plan.new_bridges:
+                        if nb["trade_item_id"] == chosen_ti_id and nb["match_method"] == "PROVISIONAL":
+                            nb["match_method"] = "N2"
+                            nb["match_status"] = "confirmed"
+                            nb["confidence_score"] = 0.99
+                            nb["provisional_reason"] = None
+                            for nd in plan.new_decisions:
+                                if nd["decision_id"] == nb["decision_id"]:
+                                    nd["level"] = "N2"
+                                    nd["match_method"] = "N2"
+                                    nd["confidence_score"] = 0.99
+                                    if isinstance(nd.get("evidence"), dict):
+                                        nd["evidence"]["provisional_reason"] = None
+                            plan.decisions_provisional = max(0, plan.decisions_provisional - 1)
+                            plan.decisions_n2 += 1
+                    closed_set = set(plan.close_bridge_ids)
+                    for (s_ret, s_sid), s_br in br_map.items():
+                        if (
+                            s_br["trade_item_id"] == chosen_ti_id
+                            and s_br["match_method"] == "PROVISIONAL"
+                            and int(s_br["bridge_id"]) not in closed_set
+                            and (s_ret, s_sid) != (ret, sid)
+                        ):
+                            ev_prom: dict[str, Any] = {
+                                "promoted_from": "PROVISIONAL",
+                                "paired_with": f"{ret}:{sid}",
+                                "provisional_reason": None,
+                            }
+                            if s_br.get("sku_fingerprint"):
+                                ev_prom["sku_fingerprint"] = s_br["sku_fingerprint"]
+                            if s_br.get("critical_sig"):
+                                ev_prom["critical_sig"] = s_br["critical_sig"]
+                            p_did = _make_decision(
+                                s_ret,
+                                s_sid,
+                                chosen_ti_id,
+                                "N2",
+                                "match",
+                                0.99,
+                                ev_prom,
+                            )
+                            plan.promote_bridges.append({
+                                "bridge_id": int(s_br["bridge_id"]),
+                                "decision_id": p_did,
+                            })
+                            s_br["match_method"] = "N2"
+                            s_br["match_status"] = "confirmed"
+                            s_br["confidence_score"] = 0.99
+                            s_br["provisional_reason"] = None
+                elif len(compatible_cands) > 1:
+                    # § 7.1.2: si coincide con más de un Trade Item, va a revisión
+                    prov_id = det_uuid(f"prov:{ret}:{sid}")
+                    _ensure_provisional_ti(prov_id, rec, ext, None)
+                    chosen_ti_id = prov_id
+                    level = "PROVISIONAL"
+                    outcome = "abstencion"
+                    conflict_reason = "multiples_trade_items"
+                    evidence["candidate_trade_items"] = compatible_cands[:5]
+                    _enqueue(ret, sid, compatible_cands[0], "multiples_trade_items", 0.80, evidence)
+                else:
+                    # Primer producto propio sin código con esta exact_key: nace provisional indexado por exact_key
+                    prov_id = det_uuid(f"n2:{ek}:{ret}:{sid}")
+                    _ensure_provisional_ti(prov_id, rec, ext, ek)
+                    chosen_ti_id = prov_id
+                    level = "PROVISIONAL"
+                    outcome = "provisional"
+                    score = 0.0
+
+            # 3. Resto: Trade Item provisional propio
+            else:
+                prov_id = det_uuid(f"prov:{ret}:{sid}")
+                _ensure_provisional_ti(prov_id, rec, ext, None)
+                chosen_ti_id = prov_id
+                level = "PROVISIONAL"
+                outcome = "provisional"
+                score = 0.0
 
         assert chosen_ti_id is not None
 
@@ -633,6 +776,50 @@ def plan_identity_updates(
         peers = ti_active_skus.setdefault(chosen_ti_id, set())
         is_store_dup = any(p_ret == ret and p_sid != sid for p_ret, p_sid in peers)
         peers.add((ret, sid))
+
+        channel = "marketplace" if mkt else "own"
+        prov_reason = (
+            classify_provisional_reason(rec, ext, conflict_reason=conflict_reason)
+            if level == "PROVISIONAL"
+            else None
+        )
+        if prov_reason is not None:
+            evidence["provisional_reason"] = prov_reason
+
+        # Anti-tormenta SCD2: si los atributos críticos no cambiaron (ej. bump de rule_version) y la asignación es idéntica, refrescar sin cerrar
+        if (
+            prev_br is not None
+            and prev_crit_sig
+            and prev_crit_sig == crit_sig
+            and prev_br["trade_item_id"] == chosen_ti_id
+            and prev_br["match_method"] == level
+            and prev_br["match_status"] == ("confirmed" if level in ("N1", "N1b", "N2") else "provisional")
+            and bool(prev_br.get("is_store_duplicate", False)) == is_store_dup
+            and (prev_br.get("channel") or "own") == channel
+            and prev_br.get("provisional_reason") == prov_reason
+        ):
+            plan.decisions_fingerprint_refresh += 1
+            did = _make_decision(
+                ret,
+                sid,
+                chosen_ti_id,
+                level,
+                "fingerprint_refresh",
+                score,
+                {"sku_fingerprint": huella, "critical_sig": crit_sig, "reason": "rule_version_bump_same_assignment"},
+            )
+            plan.refresh_bridges.append({
+                "bridge_id": int(prev_br["bridge_id"]),
+                "sku_fingerprint": huella,
+                "rule_version": bundle.version,
+                "decision_id": did,
+                "channel": channel,
+                "provisional_reason": prov_reason,
+            })
+            continue
+
+        if prev_br is not None:
+            plan.close_bridge_ids.append(int(prev_br["bridge_id"]))
 
         if level == "N1":
             plan.decisions_n1 += 1
@@ -659,6 +846,8 @@ def plan_identity_updates(
             "decision_id": did,
             "sku_fingerprint": huella,
             "is_store_duplicate": is_store_dup,
+            "channel": channel,
+            "provisional_reason": prov_reason,
         })
 
     return plan
@@ -666,10 +855,22 @@ def plan_identity_updates(
 
 def load_pg_state(*, database: str | None = None, env: dict[str, str] | None = None) -> tuple[dict, dict, dict]:
     """Lee el estado vigente de PostgreSQL vía COPY TO STDOUT (rápido, sin psycopg)."""
+    has_br_004 = has_columns(
+        "bridge_sku_trade_item",
+        ["channel", "provisional_reason"],
+        database=database,
+        env=env,
+    )
+    br_extra = (
+        "b.channel, b.provisional_reason"
+        if has_br_004
+        else "'own'::text AS channel, NULL::text AS provisional_reason"
+    )
     br_rows = query_csv(
-        """
+        f"""
         SELECT b.bridge_id, b.retailer, b.sku_id, b.trade_item_id, b.match_method,
                b.confidence_score, b.match_status, b.rule_version, b.sku_fingerprint,
+               b.is_store_duplicate, {br_extra},
                d.evidence->>'critical_sig' AS critical_sig
         FROM bridge_sku_trade_item b
         LEFT JOIN match_decision d ON d.decision_id = b.decision_id
@@ -678,14 +879,30 @@ def load_pg_state(*, database: str | None = None, env: dict[str, str] | None = N
         database=database,
         env=env,
     )
-    active_bridges = {(r["retailer"], r["sku_id"]): r for r in br_rows}
+    active_bridges = {}
+    for r in br_rows:
+        parsed_br = dict(r)
+        parsed_br["is_store_duplicate"] = r.get("is_store_duplicate") in ("t", "true", True)
+        active_bridges[(r["retailer"], r["sku_id"])] = parsed_br
 
+    has_ti_004 = has_columns(
+        "dim_trade_item",
+        ["is_marketplace_only", "es_marca_propia"],
+        database=database,
+        env=env,
+    )
+    ti_extra = (
+        "is_marketplace_only, es_marca_propia"
+        if has_ti_004
+        else "false AS is_marketplace_only, false AS es_marca_propia"
+    )
     ti_rows = query_csv(
-        """
+        f"""
         SELECT trade_item_id, gtin, brand, marca_madre, commercial_description,
                net_quantity, net_quantity_unit, pack_units, presentation,
                product_type, variant, estado, rule_version, exact_key,
-               combo, al_peso, contenido_total, contenido_unidad_base, core_key
+               combo, al_peso, contenido_total, contenido_unidad_base, core_key,
+               {ti_extra}
         FROM dim_trade_item
         """,
         database=database,
@@ -696,6 +913,8 @@ def load_pg_state(*, database: str | None = None, env: dict[str, str] | None = N
         parsed: dict[str, Any] = dict(raw_ti)
         parsed["combo"] = raw_ti["combo"] == "t" or raw_ti["combo"] == "true"
         parsed["al_peso"] = raw_ti["al_peso"] == "t" or raw_ti["al_peso"] == "true"
+        parsed["is_marketplace_only"] = raw_ti.get("is_marketplace_only") in ("t", "true", True)
+        parsed["es_marca_propia"] = raw_ti.get("es_marca_propia") in ("t", "true", True)
         parsed["pack_units"] = int(raw_ti["pack_units"]) if raw_ti["pack_units"] is not None else 1
         parsed["contenido_total"] = float(raw_ti["contenido_total"]) if raw_ti["contenido_total"] is not None else None
         existing_tis[raw_ti["trade_item_id"]] = parsed
@@ -725,7 +944,12 @@ def apply_identity_plan(
     if (
         plan.skus_processed == 0
         and not plan.new_trade_items
+        and not plan.updated_trade_items
         and not plan.refreshed_trade_items
+        and not plan.new_gtins
+        and not plan.close_bridge_ids
+        and not plan.refresh_bridges
+        and not plan.promote_bridges
         and not plan.new_bridges
         and not plan.new_decisions
         and not plan.new_review_items
@@ -765,6 +989,8 @@ def apply_identity_plan(
                 t["pack_units"], t["presentation"], t["product_type"], t["variant"],
                 t["estado"], t["rule_version"], t["exact_key"], t["combo"], t["al_peso"],
                 t["contenido_total"], t["contenido_unidad_base"], t["core_key"],
+                bool(t.get("is_marketplace_only", False)),
+                bool(t.get("es_marca_propia", False)),
             ]
             for t in plan.new_trade_items
         ],
@@ -776,6 +1002,8 @@ def apply_identity_plan(
                 t["pack_units"], t["presentation"], t["product_type"], t["variant"],
                 t["estado"], t["rule_version"], t["exact_key"], t["combo"], t["al_peso"],
                 t["contenido_total"], t["contenido_unidad_base"], t["core_key"],
+                bool(t.get("is_marketplace_only", False)),
+                bool(t.get("es_marca_propia", False)),
             ]
             for t in plan.refreshed_trade_items
         ],
@@ -794,8 +1022,15 @@ def apply_identity_plan(
         ],
         "close_bridges": [[bid, plan.now_iso] for bid in plan.close_bridge_ids],
         "refresh_bridges": [
-            [rb["bridge_id"], rb["sku_fingerprint"], rb["rule_version"], rb["decision_id"]]
+            [
+                rb["bridge_id"], rb["sku_fingerprint"], rb["rule_version"], rb["decision_id"],
+                rb.get("channel") or "own", rb.get("provisional_reason"),
+            ]
             for rb in plan.refresh_bridges
+        ],
+        "promote_bridges": [
+            [pb["bridge_id"], pb["decision_id"]]
+            for pb in plan.promote_bridges
         ],
         "new_bridges": [
             [
@@ -803,6 +1038,7 @@ def apply_identity_plan(
                 b["match_method"], b["confidence_score"], b["match_status"],
                 b["model_version"], b["rule_version"], b["valid_from"],
                 b["decision_id"], b["sku_fingerprint"], b["is_store_duplicate"],
+                b.get("channel") or "own", b.get("provisional_reason"),
             ]
             for b in plan.new_bridges
         ],
@@ -850,30 +1086,26 @@ CREATE TEMP TABLE tmp_trade_items (
     commercial_description TEXT, net_quantity NUMERIC(12,4), net_quantity_unit VARCHAR(32),
     pack_units INTEGER, presentation VARCHAR(64), product_type VARCHAR(128), variant TEXT,
     estado VARCHAR(24), rule_version VARCHAR(80), exact_key TEXT, combo BOOLEAN, al_peso BOOLEAN,
-    contenido_total NUMERIC(14,4), contenido_unidad_base VARCHAR(16), core_key TEXT
+    contenido_total NUMERIC(14,4), contenido_unidad_base VARCHAR(16), core_key TEXT,
+    is_marketplace_only BOOLEAN, es_marca_propia BOOLEAN
 ) ON COMMIT DROP;
 \\copy tmp_trade_items FROM '{trade_items}' WITH (FORMAT csv, NULL '__PG_NULL__')
 INSERT INTO dim_trade_item (
     trade_item_id, gtin, brand, marca_madre, commercial_description, net_quantity,
     net_quantity_unit, pack_units, presentation, product_type, variant, estado,
-    rule_version, exact_key, combo, al_peso, contenido_total, contenido_unidad_base, core_key
+    rule_version, exact_key, combo, al_peso, contenido_total, contenido_unidad_base, core_key,
+    is_marketplace_only, es_marca_propia
 )
 SELECT * FROM tmp_trade_items
 ON CONFLICT (trade_item_id) DO NOTHING;
-
-CREATE TEMP TABLE tmp_ti_updates (trade_item_id UUID, estado VARCHAR(24)) ON COMMIT DROP;
-\\copy tmp_ti_updates FROM '{ti_updates}' WITH (FORMAT csv, NULL '__PG_NULL__')
-UPDATE dim_trade_item d
-SET estado = u.estado, updated_at = NOW()
-FROM tmp_ti_updates u
-WHERE d.trade_item_id = u.trade_item_id AND d.estado <> u.estado;
 
 CREATE TEMP TABLE tmp_ti_refresh (
     trade_item_id UUID, gtin VARCHAR(14), brand VARCHAR(128), marca_madre VARCHAR(128),
     commercial_description TEXT, net_quantity NUMERIC(12,4), net_quantity_unit VARCHAR(32),
     pack_units INTEGER, presentation VARCHAR(64), product_type VARCHAR(128), variant TEXT,
     estado VARCHAR(24), rule_version VARCHAR(80), exact_key TEXT, combo BOOLEAN, al_peso BOOLEAN,
-    contenido_total NUMERIC(14,4), contenido_unidad_base VARCHAR(16), core_key TEXT
+    contenido_total NUMERIC(14,4), contenido_unidad_base VARCHAR(16), core_key TEXT,
+    is_marketplace_only BOOLEAN, es_marca_propia BOOLEAN
 ) ON COMMIT DROP;
 \\copy tmp_ti_refresh FROM '{ti_refresh}' WITH (FORMAT csv, NULL '__PG_NULL__')
 UPDATE dim_trade_item d
@@ -887,7 +1119,7 @@ SET gtin = COALESCE(r.gtin, d.gtin),
     presentation = r.presentation,
     product_type = r.product_type,
     variant = r.variant,
-    estado = r.estado,
+    estado = CASE WHEN d.estado = 'confirmado' THEN 'confirmado' ELSE r.estado END,
     rule_version = r.rule_version,
     exact_key = r.exact_key,
     combo = r.combo,
@@ -895,9 +1127,18 @@ SET gtin = COALESCE(r.gtin, d.gtin),
     contenido_total = r.contenido_total,
     contenido_unidad_base = r.contenido_unidad_base,
     core_key = r.core_key,
+    is_marketplace_only = r.is_marketplace_only,
+    es_marca_propia = r.es_marca_propia,
     updated_at = NOW()
 FROM tmp_ti_refresh r
 WHERE d.trade_item_id = r.trade_item_id;
+
+CREATE TEMP TABLE tmp_ti_updates (trade_item_id UUID, estado VARCHAR(24)) ON COMMIT DROP;
+\\copy tmp_ti_updates FROM '{ti_updates}' WITH (FORMAT csv, NULL '__PG_NULL__')
+UPDATE dim_trade_item d
+SET estado = u.estado, updated_at = NOW()
+FROM tmp_ti_updates u
+WHERE d.trade_item_id = u.trade_item_id AND d.estado <> u.estado;
 
 CREATE TEMP TABLE tmp_gtins (
     gtin VARCHAR(14), gtin_interno BOOLEAN, retailer_scope VARCHAR(32),
@@ -926,32 +1167,55 @@ CREATE TEMP TABLE tmp_close_bridges (bridge_id BIGINT, valid_to TIMESTAMPTZ) ON 
 UPDATE bridge_sku_trade_item b
 SET valid_to = c.valid_to
 FROM tmp_close_bridges c
-WHERE b.bridge_id = c.bridge_id AND b.valid_to IS NULL;
+WHERE b.bridge_id = c.bridge_id AND b.valid_to IS NULL AND b.match_method <> 'H';
 
 CREATE TEMP TABLE tmp_refresh_bridges (
-    bridge_id BIGINT, sku_fingerprint VARCHAR(64), rule_version VARCHAR(80), decision_id UUID
+    bridge_id BIGINT, sku_fingerprint VARCHAR(64), rule_version VARCHAR(80), decision_id UUID,
+    channel VARCHAR(16), provisional_reason VARCHAR(40)
 ) ON COMMIT DROP;
 \\copy tmp_refresh_bridges FROM '{refresh_bridges}' WITH (FORMAT csv, NULL '__PG_NULL__')
 UPDATE bridge_sku_trade_item b
 SET sku_fingerprint = r.sku_fingerprint,
     rule_version = r.rule_version,
-    decision_id = r.decision_id
+    decision_id = r.decision_id,
+    channel = r.channel,
+    provisional_reason = CASE WHEN b.match_method = 'H' THEN b.provisional_reason ELSE r.provisional_reason END
 FROM tmp_refresh_bridges r
 WHERE b.bridge_id = r.bridge_id AND b.valid_to IS NULL;
+
+CREATE TEMP TABLE tmp_promote_bridges (bridge_id BIGINT, decision_id UUID) ON COMMIT DROP;
+\\copy tmp_promote_bridges FROM '{promote_bridges}' WITH (FORMAT csv, NULL '__PG_NULL__')
+UPDATE bridge_sku_trade_item b
+SET match_method = 'N2',
+    match_status = 'confirmed',
+    confidence_score = 0.99,
+    provisional_reason = NULL,
+    decision_id = p.decision_id
+FROM tmp_promote_bridges p
+WHERE b.bridge_id = p.bridge_id AND b.valid_to IS NULL AND b.match_method = 'PROVISIONAL';
 
 CREATE TEMP TABLE tmp_new_bridges (
     retailer VARCHAR(32), market_id VARCHAR(32), sku_id VARCHAR(64), trade_item_id UUID,
     match_method VARCHAR(32), confidence_score NUMERIC(5,4), match_status VARCHAR(32),
     model_version VARCHAR(64), rule_version VARCHAR(80), valid_from TIMESTAMPTZ,
-    decision_id UUID, sku_fingerprint VARCHAR(64), is_store_duplicate BOOLEAN
+    decision_id UUID, sku_fingerprint VARCHAR(64), is_store_duplicate BOOLEAN,
+    channel VARCHAR(16), provisional_reason VARCHAR(40)
 ) ON COMMIT DROP;
 \\copy tmp_new_bridges FROM '{new_bridges}' WITH (FORMAT csv, NULL '__PG_NULL__')
 INSERT INTO bridge_sku_trade_item (
     retailer, market_id, sku_id, trade_item_id, match_method, confidence_score,
     match_status, model_version, rule_version, valid_from, decision_id,
-    sku_fingerprint, is_store_duplicate
+    sku_fingerprint, is_store_duplicate, channel, provisional_reason
 )
-SELECT * FROM tmp_new_bridges;
+SELECT n.*
+FROM tmp_new_bridges n
+WHERE NOT EXISTS (
+    SELECT 1 FROM bridge_sku_trade_item x
+    WHERE x.retailer = n.retailer
+      AND x.market_id = n.market_id
+      AND x.sku_id = n.sku_id
+      AND x.valid_to IS NULL
+);
 
 CREATE TEMP TABLE tmp_review_queue (
     retailer VARCHAR(32), sku_id VARCHAR(64), candidate_trade_item_id UUID,
@@ -979,14 +1243,38 @@ def export_identity_parquet(
     out_dir = Path(out_dir)
     out_dir.mkdir(parents=True, exist_ok=True)
 
+    has_ti_004 = has_columns(
+        "dim_trade_item",
+        ["is_marketplace_only", "es_marca_propia"],
+        database=database,
+        env=env,
+    )
+    ti_extra = (
+        "is_marketplace_only, es_marca_propia"
+        if has_ti_004
+        else "false AS is_marketplace_only, false AS es_marca_propia"
+    )
+    has_br_004 = has_columns(
+        "bridge_sku_trade_item",
+        ["channel", "provisional_reason"],
+        database=database,
+        env=env,
+    )
+    br_extra = (
+        "channel, provisional_reason"
+        if has_br_004
+        else "'own'::text AS channel, NULL::text AS provisional_reason"
+    )
+
     exports = {
         "dim_trade_item.parquet": (
-            """
+            f"""
             SELECT trade_item_id::text, brand, marca_madre, commercial_description,
                    pack_units, presentation, product_type, variant, estado,
                    rule_version, exact_key, combo, al_peso,
                    contenido_total::double precision AS contenido_total,
-                   contenido_unidad_base, core_key
+                   contenido_unidad_base, core_key,
+                   {ti_extra}
             FROM dim_trade_item
             ORDER BY trade_item_id
             """,
@@ -996,6 +1284,7 @@ def export_identity_parquet(
                 "product_type": pl.String, "variant": pl.String, "estado": pl.String,
                 "rule_version": pl.String, "exact_key": pl.String, "combo": pl.Boolean, "al_peso": pl.Boolean,
                 "contenido_total": pl.Float64, "contenido_unidad_base": pl.String, "core_key": pl.String,
+                "is_marketplace_only": pl.Boolean, "es_marca_propia": pl.Boolean,
             },
         ),
         "trade_item_gtin.parquet": (
@@ -1010,11 +1299,11 @@ def export_identity_parquet(
             },
         ),
         "bridge_sku_trade_item_vigente.parquet": (
-            """
+            f"""
             SELECT bridge_id, retailer, market_id, sku_id, trade_item_id::text,
                    match_method, confidence_score::double precision AS confidence_score,
                    match_status, rule_version, decision_id::text, sku_fingerprint,
-                   is_store_duplicate, valid_from::text
+                   is_store_duplicate, {br_extra}, valid_from::text
             FROM bridge_sku_trade_item
             WHERE valid_to IS NULL
             ORDER BY retailer, sku_id
@@ -1024,7 +1313,8 @@ def export_identity_parquet(
                 "sku_id": pl.String, "trade_item_id": pl.String, "match_method": pl.String,
                 "confidence_score": pl.Float64, "match_status": pl.String, "rule_version": pl.String,
                 "decision_id": pl.String, "sku_fingerprint": pl.String,
-                "is_store_duplicate": pl.Boolean, "valid_from": pl.String,
+                "is_store_duplicate": pl.Boolean, "channel": pl.String,
+                "provisional_reason": pl.String, "valid_from": pl.String,
             },
         ),
     }
@@ -1058,7 +1348,7 @@ def export_identity_parquet(
 
 
 def load_catalog_with_fichas(repo: Path) -> list[dict[str, Any]]:
-    """Une el catálogo vigente (`productos`) con `fichas.parquet` y detecta marketplace desde `precios`."""
+    """Une el catálogo vigente (`productos`) con `fichas.parquet` y detecta marketplace/departamento."""
     repo = Path(repo).resolve()
     prod_dir = repo / "data" / "tablas" / "productos"
     precios_dir = repo / "data" / "tablas" / "precios"
@@ -1075,26 +1365,40 @@ def load_catalog_with_fichas(repo: Path) -> list[dict[str, Any]]:
     precios_pqs = sorted(precios_dir.glob("dt=*.parquet")) if precios_dir.exists() else []
     con = duckdb.connect()
     try:
+        prod_cols = {
+            r[0]
+            for r in con.sql(f"DESCRIBE SELECT * FROM read_parquet([{prod_sql}], union_by_name=true)").fetchall()
+        }
+        has_prod_mkt = "es_marketplace" in prod_cols
+        has_prod_dept = "departamento" in prod_cols
+        p_mkt_select = "es_marketplace" if has_prod_mkt else "CAST(NULL AS BOOLEAN) AS es_marketplace"
+        p_dept_select = "departamento" if has_prod_dept else "CAST(NULL AS VARCHAR) AS departamento"
+
         if precios_pqs:
             pr_sql = ", ".join(f"'{p.as_posix()}'" for p in precios_pqs)
             mkt_cte = f"""
             mkt_flags AS (
-                SELECT retailer, sku_id, bool_or(coalesce(es_marketplace, false)) AS mkt
+                SELECT retailer, sku_id,
+                       arg_max(es_marketplace, dt) AS mkt,
+                       arg_max(departamento, dt) AS departamento
                 FROM read_parquet([{pr_sql}], union_by_name=true)
                 GROUP BY retailer, sku_id
             ),
             """
             mkt_join = "LEFT JOIN mkt_flags m USING (retailer, sku_id)"
-            mkt_col = "coalesce(m.mkt, false) AS mkt"
+            mkt_col = "coalesce(p.es_marketplace, m.mkt, false) AS mkt"
+            dept_col = "coalesce(p.departamento, m.departamento) AS departamento"
         else:
             mkt_cte = ""
             mkt_join = ""
-            mkt_col = "false AS mkt"
+            mkt_col = "coalesce(p.es_marketplace, false) AS mkt"
+            dept_col = "p.departamento AS departamento"
 
         sql = f"""
         WITH {mkt_cte}
         prods AS (
-            SELECT retailer, sku_id, raw_name, brand, category_path, gtin, gtin_interno, measurement_unit
+            SELECT retailer, sku_id, raw_name, brand, category_path, gtin, gtin_interno, measurement_unit,
+                   {p_mkt_select}, {p_dept_select}
             FROM (
                 SELECT *, ROW_NUMBER() OVER (PARTITION BY retailer, sku_id ORDER BY last_seen DESC) AS rn
                 FROM read_parquet([{prod_sql}], union_by_name=true)
@@ -1103,7 +1407,7 @@ def load_catalog_with_fichas(repo: Path) -> list[dict[str, Any]]:
         )
         SELECT p.retailer, p.sku_id, p.raw_name, p.brand, p.category_path,
                p.gtin, coalesce(p.gtin_interno, false) AS gtin_interno,
-               p.measurement_unit, {mkt_col},
+               p.measurement_unit, {mkt_col}, {dept_col},
                f.huella, f.orig_tipo_producto, f.orig_contenido_neto,
                f.orig_presentacion, f.orig_unidades_pack
         FROM prods p
@@ -1151,6 +1455,54 @@ COMMIT;
     return int(lines[-1]) if lines else 0
 
 
+def dismiss_marketplace_queue(
+    *,
+    database: str | None = None,
+    env: dict[str, str] | None = None,
+) -> int:
+    """Descarta pendientes en match_review_queue que involucren marketplace en cualquiera de los lados."""
+    if not (
+        has_columns("bridge_sku_trade_item", ["channel"], database=database, env=env)
+        and has_columns("dim_trade_item", ["is_marketplace_only"], database=database, env=env)
+    ):
+        raise PostgresError(
+            "La base de datos no tiene las columnas de la migración 004 "
+            "(bridge_sku_trade_item.channel / dim_trade_item.is_marketplace_only). "
+            "Ejecute primero `make identidad-migrate` y luego `make identidad`."
+        )
+    sql = """
+BEGIN;
+SELECT pg_advisory_xact_lock(918273645);
+WITH updated AS (
+    UPDATE match_review_queue q
+    SET status = 'dismissed',
+        resolved_at = now(),
+        evidence = q.evidence || jsonb_build_object('dismissed_reason', 'marketplace_excluded')
+    WHERE q.status = 'pending'
+      AND (
+          EXISTS (
+              SELECT 1 FROM bridge_sku_trade_item b
+              WHERE b.valid_to IS NULL
+                AND b.retailer = q.retailer
+                AND b.sku_id = q.sku_id
+                AND b.channel = 'marketplace'
+          )
+          OR EXISTS (
+              SELECT 1 FROM dim_trade_item ti
+              WHERE ti.trade_item_id = q.candidate_trade_item_id
+                AND ti.is_marketplace_only = TRUE
+          )
+      )
+    RETURNING q.queue_id
+)
+SELECT COUNT(*) FROM updated;
+COMMIT;
+"""
+    out = run_sql(sql, database=database, env=env, tuples_only=True)
+    lines = [ln.strip() for ln in out.splitlines() if ln.strip().isdigit()]
+    return int(lines[-1]) if lines else 0
+
+
 def run_identity_sync(
     repo: Path,
     *,
@@ -1181,7 +1533,20 @@ def run_identity_sync(
         apply_identity_plan(plan, database=database, env=env)
         id_dir = repo / "data" / "tablas" / "identidad"
         parquet_ready = (id_dir / "bridge_sku_trade_item_vigente.parquet").exists() and (id_dir / "dim_trade_item.parquet").exists()
-        if export_parquet and (plan.skus_processed > 0 or not parquet_ready):
+        has_plan_writes = any([
+            plan.skus_processed > 0,
+            plan.new_trade_items,
+            plan.updated_trade_items,
+            plan.refreshed_trade_items,
+            plan.new_gtins,
+            plan.close_bridge_ids,
+            plan.refresh_bridges,
+            plan.promote_bridges,
+            plan.new_bridges,
+            plan.new_decisions,
+            plan.new_review_items,
+        ])
+        if export_parquet and (has_plan_writes or not parquet_ready):
             exported = export_identity_parquet(
                 id_dir,
                 database=database,
@@ -1217,6 +1582,7 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--backup", action="store_true", help="Generar respaldo pg_dump en data/backups/")
     parser.add_argument("--if-configured", action="store_true", help="Con --backup, omitir sin error si PGDATABASE no está definido")
     parser.add_argument("--dismiss-stale-human-queue", action="store_true", help="Descartar falsos cambio_sku_humano con huella idéntica al bridge H")
+    parser.add_argument("--dismiss-marketplace-queue", action="store_true", help="Descartar pendientes de match_review_queue que involucren marketplace")
     parser.add_argument("--database", default=None, help="Nombre de base PostgreSQL (opcional, usa PGDATABASE)")
     args = parser.parse_args(argv)
 
@@ -1242,6 +1608,11 @@ def main(argv: list[str] | None = None) -> int:
     if args.dismiss_stale_human_queue:
         n_dismissed = dismiss_unchanged_human_queue(database=args.database)
         print(f"Falsos cambio_sku_humano descartados: {n_dismissed}")
+        return 0
+
+    if args.dismiss_marketplace_queue:
+        n_mkt = dismiss_marketplace_queue(database=args.database)
+        print(f"Pendientes marketplace descartados: {n_mkt}")
         return 0
 
     st = run_identity_sync(repo, dry_run=args.dry_run, database=args.database)

@@ -117,3 +117,72 @@ def test_equivalentes_familias_ampliadas_y_por_unidad():
     assert classify_trade_item(_ti("Mantequilla Chocomaní THE BUTTER FACTORY Frasco 200g", 200.0, "g"), rules) is None
     assert classify_trade_item(_ti("Lentejas Burger Sanúa 400g", 400.0, "g"), rules) is None
     assert classify_trade_item(_ti("Pack Alimento Húmedo FELIX Gatito Megamix 85g x15un", 85.0, "g"), rules) is None
+
+
+def test_load_trade_item_departments_empty_and_modal(tmp_path):
+    import polars as pl
+    from scripts.matching.equivalentes import load_trade_item_departments
+
+    # Empty parquets -> {}
+    assert load_trade_item_departments(tmp_path, bridge_rows=[{"trade_item_id": 1, "retailer": "tottus", "sku_id": "1"}]) == {}
+
+    prod_dir = tmp_path / "data" / "productos"
+    prod_dir.mkdir(parents=True)
+    pl.DataFrame(
+        {
+            "retailer": ["tottus", "plazavea", "metro", "wong"],
+            "sku_id": ["t1", "p1", "m1", "w1"],
+            "departamento": ["Alimentos y bebidas", "Abarrotes", "Mascotas", "Abarrotes"],
+            "category_path": ["", "", "", ""],
+        }
+    ).write_parquet(prod_dir / "productos_2026-12-01.parquet")
+
+    # Tie between "Abarrotes" (2) and others -> Abarrotes; tie 1-1 -> alphabetical
+    res = load_trade_item_departments(
+        tmp_path,
+        bridge_rows=[
+            {"trade_item_id": 10, "retailer": "tottus", "sku_id": "t1"},
+            {"trade_item_id": 10, "retailer": "plazavea", "sku_id": "p1"},
+            {"trade_item_id": 10, "retailer": "wong", "sku_id": "w1"},
+            {"trade_item_id": 20, "retailer": "tottus", "sku_id": "t1"},
+            {"trade_item_id": 20, "retailer": "metro", "sku_id": "m1"},
+        ],
+    )
+    assert res[10] == "abarrotes"
+    assert res[20] == "alimentos y bebidas"
+
+
+def test_department_filtering_tottus():
+    from scripts.matching.equivalentes import ComparisonRules, classify_trade_item
+
+    rules = ComparisonRules(
+        version="test",
+        content_hash="0" * 64,
+        tipos=[
+            {
+                "type_id": "snack_test",
+                "category_id": "snacks",
+                "comparison_unit": "kg",
+                "allowed_units": ["g"],
+                "allowed_departments": ["Alimentos y bebidas", "Abarrotes"],
+                "excluded_departments": ["Mascotas"],
+                "include_any": [r"\bpapas\b"],
+                "exclude_any": [],
+                "traits": [{"trait_id": "clasico", "label": "Clásico", "match_any": [r"\bpapas\b"]}],
+                "size_buckets": [{"bucket_id": "100_200g", "label": "100-200g", "min_val": 100, "max_val": 200}],
+            }
+        ],
+    )
+    ti_ok = {
+        "commercial_description": "Papas Fritas 150g",
+        "product_type": "",
+        "departamento": "Alimentos y bebidas",
+        "combo": False,
+        "al_peso": False,
+        "pack_units": 1,
+        "contenido_total": 150.0,
+        "contenido_unidad_base": "g",
+    }
+    ti_bad = {**ti_ok, "departamento": "Mascotas"}
+    assert classify_trade_item(ti_ok, rules) is not None
+    assert classify_trade_item(ti_bad, rules) is None

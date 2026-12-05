@@ -9,6 +9,7 @@ from __future__ import annotations
 import argparse
 import json
 import math
+import random
 from collections import Counter, defaultdict
 from datetime import datetime, timezone, timedelta
 from pathlib import Path
@@ -23,6 +24,113 @@ from scripts.matching.identidad import _trade_item_to_ext, critical_signature, d
 
 LIMA_TZ = timezone(timedelta(hours=-5))
 ML_MODEL_SEMVER = "ml-v2.0.0"
+EXPLORE_BANDS = ("b1_ge_85", "b2_70_85", "b3_50_70", "b4_lt_50")
+_EXPLORE_REMAINDER_ORDER = ("b3_50_70", "b2_70_85", "b4_lt_50", "b1_ge_85")
+
+
+def _candidate_norm_score(cand: dict[str, Any]) -> float:
+    """Normaliza el puntaje de un candidato a [0.0, 1.0] para estratificación."""
+    if cand.get("ml_score") is not None:
+        return max(0.0, min(1.0, float(cand["ml_score"])))
+    val = float(cand.get("fs_score", 0.0))
+    if 0.0 <= val <= 1.0:
+        return val
+    return 1.0 / (1.0 + math.exp(-max(-20.0, min(20.0, val))))
+
+
+def _assign_score_band(norm_score: float) -> str:
+    """Asigna una banda de puntaje para muestreo de exploración."""
+    if norm_score >= 0.85:
+        return "b1_ge_85"
+    if norm_score >= 0.70:
+        return "b2_70_85"
+    if norm_score >= 0.50:
+        return "b3_50_70"
+    return "b4_lt_50"
+
+
+def _annotate_sampling(cand: dict[str, Any], stratum: str, prob: float) -> dict[str, Any]:
+    ev = cand.setdefault("evidence", {})
+    ev["sampling_stratum"] = stratum
+    ev["sampling_prob"] = round(float(prob), 6)
+    return cand
+
+
+def _select_candidates_with_exploration(
+    candidates: list[dict[str, Any]],
+    limit: int,
+    explore_frac: float = 0.0,
+    explore_seed: int = 42,
+) -> list[dict[str, Any]]:
+    """Selecciona hasta `limit` candidatos combinando explotación top-N y exploración estratificada."""
+    if not (0.0 <= explore_frac <= 1.0):
+        raise ValueError(f"explore_frac debe estar en [0.0, 1.0], recibido: {explore_frac}")
+
+    ordered = sorted(
+        candidates,
+        key=lambda x: (
+            x.get("priority", 0.0),
+            x.get("fs_score", 0.0),
+            x.get("retailer", ""),
+            x.get("sku_id", ""),
+            x.get("candidate_trade_item_id", ""),
+        ),
+        reverse=True,
+    )
+
+    if limit <= 0 or len(ordered) <= limit:
+        return [
+            _annotate_sampling(c, f"census_{_assign_score_band(_candidate_norm_score(c))}", 1.0)
+            for c in ordered
+        ]
+
+    if explore_frac == 0.0:
+        return [_annotate_sampling(c, "exploit_top", 1.0) for c in ordered[:limit]]
+
+    n_explore = max(0, min(limit, int(round(limit * explore_frac))))
+    n_exploit = limit - n_explore
+    exploit_selected = [_annotate_sampling(c, "exploit_top", 1.0) for c in ordered[:n_exploit]]
+    remaining_pool = ordered[n_exploit:]
+
+    pools: dict[str, list[dict[str, Any]]] = {b: [] for b in EXPLORE_BANDS}
+    for cand in remaining_pool:
+        band = _assign_score_band(_candidate_norm_score(cand))
+        pools[band].append(cand)
+
+    quotas: dict[str, int] = {b: 0 for b in EXPLORE_BANDS}
+    rem = n_explore
+    while rem > 0:
+        eligible = [b for b in EXPLORE_BANDS if quotas[b] < len(pools[b])]
+        if not eligible:
+            break
+        base = rem // len(eligible)
+        if base > 0:
+            for b in eligible:
+                add = min(base, len(pools[b]) - quotas[b])
+                quotas[b] += add
+                rem -= add
+        else:
+            for b in _EXPLORE_REMAINDER_ORDER:
+                if rem <= 0:
+                    break
+                if quotas[b] < len(pools[b]):
+                    quotas[b] += 1
+                    rem -= 1
+            break
+
+    rng = random.Random(explore_seed)
+    explore_selected: list[dict[str, Any]] = []
+    for b in EXPLORE_BANDS:
+        q_b = quotas[b]
+        if q_b <= 0:
+            continue
+        pool_b = pools[b]
+        sampled = rng.sample(pool_b, q_b)
+        prob = round(q_b / len(pool_b), 6)
+        for cand in sampled:
+            explore_selected.append(_annotate_sampling(cand, f"explore_{b}", prob))
+
+    return exploit_selected + explore_selected
 
 
 def _load_ml_scorer_lazy(scorer: str, model_path: Path | None, repo: Path) -> Any:
@@ -98,6 +206,8 @@ def generate_probabilistic_candidates(
     pending_pairs: set[tuple[str, str, str]] | None = None,
     scorer: str = "fs",
     ml_scorer: Any | None = None,
+    explore_frac: float = 0.0,
+    explore_seed: int = 42,
 ) -> list[dict[str, Any]]:
     """Genera candidatos probabilísticos ordenados por prioridad, sin conflictos críticos (A3)
     y excluyendo marketplace y pares ya descartados por humanos.
@@ -136,6 +246,7 @@ def generate_probabilistic_candidates(
     # Construir índices de blocking sobre Trade Items existentes (solo con al menos 1 SKU propio no-marketplace)
     ti_ext_map: dict[str, dict[str, Any]] = {}
     by_brand: dict[str, list[str]] = defaultdict(list)
+    by_brand_unit: dict[tuple[str, str], list[str]] = defaultdict(list)
     by_tok: dict[str, list[str]] = defaultdict(list)
 
     for ti_id, ti in existing_trade_items.items():
@@ -146,10 +257,18 @@ def generate_probabilistic_candidates(
         ext_ti = _trade_item_to_ext(ti)
         ext_ti["canon"] = f"{ext_ti.get('marca_norm') or ''} {ext_ti.get('core_key') or ''}".strip()
         ti_ext_map[ti_id] = ext_ti
+        ti_unit_key = ext_ti.get("contenido_unidad_base") or (
+            "u" if ext_ti.get("contenido_estado") == "desconocido" and (ext_ti.get("unidades") or 0) >= 1 else ""
+        )
+        brands_for_ti: set[str] = set()
         if ext_ti.get("marca_norm"):
-            by_brand[ext_ti["marca_norm"]].append(ti_id)
-        if ext_ti.get("marca_madre") and ext_ti["marca_madre"] != ext_ti.get("marca_norm"):
-            by_brand[ext_ti["marca_madre"]].append(ti_id)
+            brands_for_ti.add(str(ext_ti["marca_norm"]))
+        if ext_ti.get("marca_madre"):
+            brands_for_ti.add(str(ext_ti["marca_madre"]))
+        for b_key in brands_for_ti:
+            by_brand[b_key].append(ti_id)
+            if ti_unit_key:
+                by_brand_unit[(b_key, ti_unit_key)].append(ti_id)
         for tok in ext_ti.get("core_tokens") or []:
             by_tok[tok].append(ti_id)
 
@@ -173,16 +292,32 @@ def generate_probabilistic_candidates(
             continue
         own_ti = bridge["trade_item_id"]
 
-        ext = extract_record_v1(rec.get("raw_name"), rec.get("brand"), rec.get("measurement_unit"), compiled)
+        ext = extract_record_v1(
+            rec.get("raw_name"),
+            rec.get("brand"),
+            rec.get("measurement_unit"),
+            compiled,
+            orig_attrs={
+                k: rec.get(k)
+                for k in ("orig_tipo_producto", "orig_contenido_neto", "orig_presentacion", "orig_unidades_pack")
+            },
+        )
         if ext.get("combo") or ext.get("al_peso"):
+            continue
+        if ext.get("es_marca_propia") and ret not in ("metro", "wong"):
             continue
 
         # Blocking léxico
         cand_tis: set[str] = set()
-        if ext.get("marca_norm"):
-            cand_tis.update(by_brand.get(ext["marca_norm"], ()))
-        if ext.get("marca_madre"):
-            cand_tis.update(by_brand.get(ext["marca_madre"], ()))
+        sku_unit_key = ext.get("contenido_unidad_base") or (
+            "u" if ext.get("contenido_estado") == "desconocido" and (ext.get("unidades") or 0) >= 1 else ""
+        )
+        sku_brands = {b for b in (ext.get("marca_norm"), ext.get("marca_madre")) if b}
+        for b_key in sku_brands:
+            if sku_unit_key:
+                cand_tis.update(by_brand_unit.get((b_key, sku_unit_key), ()))
+            else:
+                cand_tis.update(by_brand.get(b_key, ()))
         tok_hits: Counter[str] = Counter()
         for tok in ext.get("core_tokens") or []:
             for tid in by_tok.get(tok, ()):
@@ -190,12 +325,21 @@ def generate_probabilistic_candidates(
         for tid, cnt in tok_hits.items():
             if cnt >= 2:
                 cand_tis.add(tid)
-            elif cnt == 1 and ext.get("contenido_estado") == "ok":
+            elif cnt == 1:
                 ec = ti_ext_map[tid]
                 if (
-                    ec.get("contenido_estado") == "ok"
+                    ext.get("contenido_estado") == "ok"
+                    and ec.get("contenido_estado") == "ok"
                     and ec.get("contenido_unidad_base") == ext.get("contenido_unidad_base")
-                    and ec.get("contenido_total") == ext.get("contenido_total")
+                    and abs(float(ec["contenido_total"]) - float(ext["contenido_total"]))
+                    <= 0.01 * max(float(ec["contenido_total"]), float(ext["contenido_total"]), 1.0)
+                ):
+                    cand_tis.add(tid)
+                elif (
+                    ext.get("contenido_estado") == "desconocido"
+                    and ec.get("contenido_estado") == "desconocido"
+                    and ext.get("unidades") == ec.get("unidades")
+                    and int(ext.get("unidades") or 0) >= 2
                 ):
                     cand_tis.add(tid)
 
@@ -345,10 +489,12 @@ def generate_probabilistic_candidates(
         sku_scored.sort(key=lambda x: (x["fs_score"], x["tfidf"]), reverse=True)
         all_candidates.extend(sku_scored[:top_k_per_sku])
 
-    all_candidates.sort(key=lambda x: (x["priority"], x["fs_score"], x["retailer"], x["sku_id"]), reverse=True)
-    if limit and len(all_candidates) > limit:
-        all_candidates = all_candidates[:limit]
-    return all_candidates
+    return _select_candidates_with_exploration(
+        all_candidates,
+        limit=limit,
+        explore_frac=explore_frac,
+        explore_seed=explore_seed,
+    )
 
 
 def enqueue_probabilistic_candidates(
@@ -364,6 +510,8 @@ def enqueue_probabilistic_candidates(
     env: dict[str, str] | None = None,
     scorer: str = "fs",
     model_path: Path | None = None,
+    explore_frac: float = 0.0,
+    explore_seed: int = 42,
 ) -> dict[str, Any]:
     """Corre el blocking + scorer (`fs`, `catboost` o `xgboost`) y encola candidatos en match_review_queue."""
     repo = Path(repo).resolve()
@@ -430,6 +578,8 @@ def enqueue_probabilistic_candidates(
         min_score=min_score,
         scorer=scorer,
         ml_scorer=ml_scorer,
+        explore_frac=explore_frac,
+        explore_seed=explore_seed,
     )
 
     now_iso = datetime.now(LIMA_TZ).isoformat()
@@ -522,6 +672,8 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--dry-run", action="store_true", help="Mostrar conteos sin escribir a Postgres")
     parser.add_argument("--scorer", choices=("fs", "catboost", "xgboost"), default="fs", help="Motor de scoring (default: fs)")
     parser.add_argument("--model-path", default=None, help="Ruta opcional al bundle ML (default: models/{scorer}_v2)")
+    parser.add_argument("--explore-frac", type=float, default=0.0, help="Fracción de exploración estratificada en [0.0, 1.0]")
+    parser.add_argument("--explore-seed", type=int, default=42, help="Semilla determinista para muestreo de exploración")
     args = parser.parse_args(argv)
 
     ret = None if args.retailer.lower() == "all" else args.retailer.lower()
@@ -535,6 +687,8 @@ def main(argv: list[str] | None = None) -> int:
         dry_run=args.dry_run,
         scorer=args.scorer,
         model_path=Path(args.model_path) if args.model_path else None,
+        explore_frac=args.explore_frac,
+        explore_seed=args.explore_seed,
     )
     prefix = "[DRY-RUN] " if res["dry_run"] else ""
     cap_msg = " [EN TOPE, OMITIDO]" if res.get("skipped_at_cap") else ""

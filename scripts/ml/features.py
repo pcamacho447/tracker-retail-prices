@@ -52,6 +52,26 @@ FORBIDDEN_FEATURES: frozenset[str] = frozenset(
         "zona",
         "pi",
         "division",
+        "selling_price",
+        "list_price",
+        "price_ratio",
+        "sku_id",
+        "trade_item_id",
+        "candidate_trade_item_id",
+        "own_trade_item_id",
+        "sku_fingerprint",
+        "critical_sig",
+        "priority",
+        "ml_score",
+        "fs_score",
+        "queue_id",
+        "review_id",
+        "decision_id",
+        "product_url",
+        "final_decision",
+        "outcome",
+        "model_version",
+        "rule_version",
     }
 )
 
@@ -282,6 +302,84 @@ def assert_no_split_leakage(
             seen_keys[key] = split_name
 
 
+def _row_entity_tokens(row: dict[str, Any]) -> set[str]:
+    tokens: set[str] = set()
+    for side_key in ("a", "b"):
+        side = row.get(side_key)
+        if isinstance(side, dict):
+            ret = str(side.get("retailer") or "").strip().lower()
+            sid = str(side.get("sku_id") or "").strip()
+            if ret and sid:
+                tokens.add(f"sku:{ret}:{sid}")
+            gtin = str(side.get("gtin") or "").strip()
+            if gtin:
+                tokens.add(f"gtin:{gtin}")
+            ti_id = str(side.get("trade_item_id") or "").strip()
+            if ti_id:
+                tokens.add(f"ti:{ti_id}")
+    for direct_ti in ("trade_item_id", "candidate_trade_item_id", "own_trade_item_id"):
+        val = str(row.get(direct_ti) or "").strip()
+        if val:
+            tokens.add(f"ti:{val}")
+    return tokens
+
+
+def build_entity_groups(rows: list[dict[str, Any]]) -> list[str]:
+    """Agrupa filas por componente conexa (Union-Find) sobre SKU, GTIN y trade_item_id."""
+    if not rows:
+        return []
+    parent = list(range(len(rows)))
+
+    def find(x: int) -> int:
+        while parent[x] != x:
+            parent[x] = parent[parent[x]]
+            x = parent[x]
+        return x
+
+    def union(a: int, b: int) -> None:
+        ra, rb = find(a), find(b)
+        if ra != rb:
+            if ra < rb:
+                parent[rb] = ra
+            else:
+                parent[ra] = rb
+
+    token_owner: dict[str, int] = {}
+    for idx, row in enumerate(rows):
+        for tok in _row_entity_tokens(row):
+            prev = token_owner.get(tok)
+            if prev is None:
+                token_owner[tok] = idx
+            else:
+                union(prev, idx)
+
+    return [f"grp_{find(i)}" for i in range(len(rows))]
+
+
+def assert_no_entity_leakage(
+    splits: dict[str, list[dict[str, Any]]],
+    forbidden_entities: set[str] | None = None,
+) -> None:
+    """Verifica 0 solapamiento de entidades (SKU, GTIN, trade_item_id) entre splits."""
+    seen_entities: dict[str, str] = {}
+    for split_name, rows in splits.items():
+        for row in rows:
+            toks = _row_entity_tokens(row)
+            if forbidden_entities:
+                overlap = sorted(toks & forbidden_entities)
+                if overlap:
+                    raise ValueError(
+                        f"Entity leakage contra conjunto prohibido en '{split_name}': {overlap[0]}"
+                    )
+            for tok in toks:
+                prev_split = seen_entities.get(tok)
+                if prev_split is not None and prev_split != split_name:
+                    raise ValueError(
+                        f"Entity leakage detectado: {tok} aparece en '{prev_split}' y '{split_name}'"
+                    )
+                seen_entities[tok] = split_name
+
+
 def assert_oof_fold_integrity(fold_assignments: list[int], n_samples: int, n_splits: int) -> None:
     """Verifica que los folds OOF cubran exactamente todas las filas con todos los folds activos."""
     if len(fold_assignments) != n_samples:
@@ -358,7 +456,9 @@ def load_split_datasets(
             guards = compare_extracted_v1(side_a, ext_a, side_b, ext_b, compiled)
             rasgo = r_v0[it["item_id"]]
             tfidf_v = float(rasgo["tfidf"])
-            jw_v = float(rasgo["jw"])
+            text_a = build_pair_text(side_a.get("raw_name"), side_a.get("brand"), ext_a)
+            text_b = build_pair_text(side_b.get("raw_name"), side_b.get("brand"), ext_b)
+            jw_v = jaro_winkler_similarity(text_a, text_b)
 
             feats = extract_pair_features(
                 side_a=side_a,

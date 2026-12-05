@@ -226,3 +226,29 @@ def test_calibration_and_n3_degrade_cleanly_on_edge_cases() -> None:
     assert res_empty["verdict_97"] == "EVIDENCIA INSUFICIENTE"
     res_low = search_n3_threshold([0.9, 0.8, 0.7], [0, 0, 1])
     assert res_low["verdict_97"] == "NO CUMPLE"
+
+
+@pytest.mark.ml
+def test_gbdt_inner_cv_never_uses_x_cal_in_eval_set() -> None:
+    import inspect
+    from scripts.ml import train_matcher
+
+    src = inspect.getsource(train_matcher.run_benchmark_pipeline)
+    assert "fit_calibrators_on_calibracion" not in src
+    assert "_fit_gbdt_with_inner_cv" in src
+    assert "_fit_calibrators_oof_with_preds" in src
+    assert "eval_set=[(X_cal" not in src
+    assert "eval_set=(X_cal" not in src
+
+
+@pytest.mark.ml
+def test_fit_calibrators_oof_with_preds_returns_oof_predictions() -> None:
+    from scripts.ml.train_matcher import _fit_calibrators_oof_with_preds
+
+    y = [0, 1] * 20
+    raw = [0.2 if yi == 0 else 0.8 for yi in y]
+    groups = [f"g_{i // 2}" for i in range(len(y))]
+    method, cal, metrics, oof_probs = _fit_calibrators_oof_with_preds(y, raw, groups=groups)
+    assert method in ("identity", "platt", "isotonic")
+    assert len(oof_probs) == len(y)
+    assert method in metrics

@@ -63,3 +63,17 @@ def test_github_actions_ci_workflow() -> None:
         "pytest -q -m pg_integration",
     ):
         assert token in ci_text, f"Falta '{token}' en .github/workflows/ci.yml"
+
+
+def test_subdirectory_readmes_are_gitignored() -> None:
+    for rel in (
+        "docs/README.md",
+        "config/catalog/README.md",
+        "state/seeds/README.md",
+    ):
+        proc = subprocess.run(
+            ["git", "check-ignore", "-q", rel],
+            cwd=ROOT_DIR,
+            check=False,
+        )
+        assert proc.returncode == 0, f"{rel} debe estar ignorado por .gitignore"

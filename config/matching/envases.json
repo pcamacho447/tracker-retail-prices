@@ -19,7 +19,8 @@
   },
   "compatibles": [
     ["botella", "frasco"],
-    ["pote", "frasco"]
+    ["pote", "frasco"],
+    ["lata", "pote"]
   ],
   "genericos": [
     "envase",

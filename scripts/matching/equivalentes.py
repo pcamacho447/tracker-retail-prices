@@ -6,6 +6,7 @@ import argparse
 import hashlib
 import json
 import re
+from collections import Counter
 from dataclasses import dataclass
 from datetime import datetime, timezone, timedelta
 from pathlib import Path
@@ -13,9 +14,10 @@ from typing import Any
 
 import polars as pl
 
-from scripts.matching.db import execute_transaction_with_csv, query_csv
+from scripts.matching.db import execute_transaction_with_csv, has_columns, query_csv
 from scripts.matching.extractor import norm_text
 from scripts.matching.identidad import det_uuid
+from scripts.matching.plausibilidad import derive_departamento
 
 LIMA_TZ = timezone(timedelta(hours=-5))
 DEFAULT_COMPARACION_PATH = Path(__file__).resolve().parent.parent.parent / "config" / "matching" / "comparacion.json"
@@ -39,6 +41,8 @@ def load_comparison_rules(path: Path = DEFAULT_COMPARACION_PATH) -> ComparisonRu
         t_copy = dict(t)
         t_copy["_include_re"] = [re.compile(pat) for pat in t.get("include_any", [])]
         t_copy["_exclude_re"] = [re.compile(pat) for pat in t.get("exclude_any", [])]
+        t_copy["_allowed_depts"] = frozenset(norm_text(d) for d in (t.get("allowed_departments") or []) if d)
+        t_copy["_excluded_depts"] = frozenset(norm_text(d) for d in (t.get("excluded_departments") or []) if d)
         c_traits = []
         for tr in t.get("traits", []):
             tr_copy = dict(tr)
@@ -93,11 +97,27 @@ def classify_trade_item(
 
     desc = norm_text(ti.get("commercial_description"))
     ptype = norm_text(ti.get("product_type"))
-    text = f"{desc} {ptype}".strip()
-    if not text:
+    dept = norm_text(ti.get("departamento") or "")
+    if not desc and not ptype:
         return None
 
     for tdef in rules.tipos:
+        match_source = str(tdef.get("match_source") or "description_and_product_type")
+        text = desc if match_source == "description_only" else f"{desc} {ptype}".strip()
+        if not text:
+            continue
+
+        allowed_depts = tdef.get("_allowed_depts")
+        if allowed_depts is None:
+            allowed_depts = frozenset(norm_text(d) for d in (tdef.get("allowed_departments") or []) if d)
+        excluded_depts = tdef.get("_excluded_depts")
+        if excluded_depts is None:
+            excluded_depts = frozenset(norm_text(d) for d in (tdef.get("excluded_departments") or []) if d)
+        if dept:
+            if allowed_depts and not any(d in dept for d in allowed_depts):
+                continue
+            if excluded_depts and any(d in dept for d in excluded_depts):
+                continue
         allowed = tdef.get("allowed_units", [])
         # Seleccionar unidad según la regla (ej. papel higiénico usa pack_units aunque tenga metraje 'm')
         if cont_val is not None and cont_unit in allowed:
@@ -140,9 +160,15 @@ def classify_trade_item(
             )
             chosen_trait = (str(def_tid), def_label)
 
-        # Rango de tamaño
+        # Rango de tamaño (respetando min/max_pack_units si están definidos)
         chosen_bucket: dict[str, Any] | None = None
         for b in tdef.get("size_buckets", []):
+            min_pu = b.get("min_pack_units")
+            max_pu = b.get("max_pack_units")
+            if min_pu is not None and (pack_val is None or pack_val < float(min_pu)):
+                continue
+            if max_pu is not None and pack_val is not None and pack_val > float(max_pu):
+                continue
             if float(b["min_val"]) <= val <= float(b["max_val"]):
                 chosen_bucket = b
                 break
@@ -174,6 +200,75 @@ def classify_trade_item(
     return None
 
 
+def load_trade_item_departments(
+    repo: Path,
+    *,
+    database: str | None = None,
+    env: dict[str, str] | None = None,
+    bridge_rows: list[dict[str, Any]] | None = None,
+) -> dict[int, str]:
+    """Calcula el departamento modal determinístico por trade_item_id desde Parquets."""
+    repo = Path(repo).resolve()
+    prod_parquets = sorted((repo / "data" / "productos").glob("*.parquet"))
+    precio_parquets = sorted((repo / "data" / "precios").glob("*.parquet"))
+    if not prod_parquets and not precio_parquets:
+        return {}
+
+    if bridge_rows is None:
+        bridge_rows = query_csv(
+            """
+            SELECT trade_item_id::bigint AS trade_item_id,
+                   retailer,
+                   sku_id
+            FROM bridge_retailer_sku_trade_item
+            WHERE is_active
+            """,
+            database=database,
+            env=env,
+        )
+    if not bridge_rows:
+        return {}
+
+    sku_dept: dict[tuple[str, str], str] = {}
+
+    def _ingest_parquet(path: Path) -> None:
+        schema = pl.read_parquet_schema(path)
+        cols = [c for c in ("retailer", "sku_id", "departamento", "category_path") if c in schema]
+        if "retailer" not in cols or "sku_id" not in cols:
+            return
+        df = pl.read_parquet(path, columns=cols)
+        for row in df.iter_rows(named=True):
+            key = (str(row["retailer"]), str(row["sku_id"]))
+            if key in sku_dept:
+                continue
+            dept = derive_departamento(
+                str(row["retailer"]),
+                row.get("category_path"),
+                row.get("departamento"),
+            )
+            if dept:
+                sku_dept[key] = dept
+
+    for p in reversed(prod_parquets):
+        _ingest_parquet(p)
+    if precio_parquets:
+        _ingest_parquet(precio_parquets[-1])
+
+    counts_by_ti: dict[int, Counter[str]] = {}
+    for br in bridge_rows:
+        ti_id = int(br["trade_item_id"])
+        key = (str(br["retailer"]), str(br["sku_id"]))
+        dept = sku_dept.get(key)
+        if not dept:
+            continue
+        counts_by_ti.setdefault(ti_id, Counter())[dept] += 1
+
+    return {
+        ti_id: min(cnt.items(), key=lambda kv: (-kv[1], kv[0]))[0]
+        for ti_id, cnt in counts_by_ti.items()
+    }
+
+
 def sync_comparison_groups(
     repo: Path,
     *,
@@ -188,8 +283,11 @@ def sync_comparison_groups(
     repo = Path(repo).resolve()
     cg_rules = rules if rules is not None else load_comparison_rules()
 
+    has_mkt_col = has_columns("dim_trade_item", ["is_marketplace_only"], database=database, env=env)
+    where_clause = "WHERE NOT is_marketplace_only" if has_mkt_col else ""
+
     ti_rows = query_csv(
-        """
+        f"""
         SELECT trade_item_id::text AS trade_item_id,
                commercial_description,
                product_type,
@@ -199,19 +297,28 @@ def sync_comparison_groups(
                contenido_total::double precision AS contenido_total,
                contenido_unidad_base
         FROM dim_trade_item
+        {where_clause}
         ORDER BY trade_item_id
         """,
         database=database,
         env=env,
     )
 
+    dept_by_ti = load_trade_item_departments(repo, database=database, env=env)
+
     groups_by_id: dict[str, dict[str, Any]] = {}
     bridges: list[tuple[str, str]] = []
+    ti_with_dept = 0
     for r in ti_rows:
+        ti_id_int = int(r["trade_item_id"])
+        dept = dept_by_ti.get(ti_id_int)
+        if dept:
+            ti_with_dept += 1
         ti: dict[str, Any] = {
             "trade_item_id": r["trade_item_id"],
             "commercial_description": r["commercial_description"],
             "product_type": r["product_type"],
+            "departamento": dept,
             "combo": r["combo"] in ("t", "true", True),
             "al_peso": r["al_peso"] in ("t", "true", True),
             "pack_units": int(r["pack_units"]) if r["pack_units"] is not None else None,
@@ -330,6 +437,7 @@ COMMIT;
         "groups_active": len(groups_by_id),
         "trade_items_assigned": len(bridges),
         "trade_items_total": len(ti_rows),
+        "trade_items_with_department": ti_with_dept,
     }
 
 

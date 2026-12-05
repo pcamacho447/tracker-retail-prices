@@ -214,7 +214,7 @@ def test_equivalentes_includes_gram_measured_pasta_dental_and_desodorante(tmp_pa
     finally:
         hcon.close()
 
-    assert rows == [("ti_deo", 240.0), ("ti_pd", 80.0)]
+    assert rows == [("ti_deo", 240.0), ("ti_pd", 104.0)]
 
 
 def test_canasta_no_double_weighting_and_no_fake_100pct_savings() -> None:

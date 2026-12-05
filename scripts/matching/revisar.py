@@ -17,9 +17,10 @@ from collections.abc import Callable
 import duckdb
 
 from scripts.matching import load_rules
-from scripts.matching.db import execute_transaction_with_csv, query_csv
+from scripts.matching.db import execute_transaction_with_csv, has_columns, query_csv
 from scripts.matching.extractor import CompiledRules, extract_record_v1
 from scripts.matching.identidad import DEFAULT_MARKET_ID, critical_signature, det_uuid, export_identity_parquet
+from scripts.matching.prioridad_cola import filter_and_rank_queue, format_queue_summary, load_queue_signals
 
 LIMA_TZ = timezone(timedelta(hours=-5))
 
@@ -65,7 +66,7 @@ def fetch_pending_queue(
     motivo: str | None = None,
     reason: str | None = None,
     retailer: str | None = None,
-    limit: int = 50,
+    limit: int | None = 50,
     database: str | None = None,
     env: dict[str, str] | None = None,
 ) -> list[dict[str, Any]]:
@@ -86,7 +87,13 @@ def fetch_pending_queue(
         clauses.append(f"q.retailer = '{r_low}'")
 
     where_sql = " AND ".join(clauses)
-    lim = max(1, min(int(limit), 500))
+    limit_sql = f"LIMIT {max(1, min(int(limit), 5000))}" if limit is not None else ""
+
+    # Detectar si migración 004 ya está aplicada en la BD destino
+    has_004 = has_columns("bridge_sku_trade_item", ["channel"], database=database, env=env)
+    own_ch_expr = "b_own.channel" if has_004 else "'own'"
+    cand_mkt_expr = "COALESCE(ti.is_marketplace_only, false)" if has_004 else "false"
+    cand_own_filter = "AND b3.channel = 'own'" if has_004 else ""
 
     sql = f"""
     SELECT
@@ -100,6 +107,15 @@ def fetch_pending_queue(
         b_own.bridge_id AS own_bridge_id,
         b_own.trade_item_id::text AS own_trade_item_id,
         b_own.sku_fingerprint AS own_fingerprint,
+        {own_ch_expr} AS own_channel,
+        {cand_mkt_expr} AS cand_is_marketplace,
+        (
+            SELECT COALESCE(string_agg(DISTINCT b3.retailer, ',' ORDER BY b3.retailer), '')
+            FROM bridge_sku_trade_item b3
+            WHERE b3.trade_item_id = q.candidate_trade_item_id
+              AND b3.valid_to IS NULL
+              {cand_own_filter}
+        ) AS cand_own_retailers,
         ti.commercial_description AS cand_description,
         ti.brand AS cand_brand,
         ti.pack_units AS cand_pack_units,
@@ -123,7 +139,7 @@ def fetch_pending_queue(
     ) rep ON TRUE
     WHERE {where_sql}
     ORDER BY q.priority DESC, q.created_at ASC, q.queue_id ASC
-    LIMIT {lim}
+    {limit_sql}
     """
     raw_rows = query_csv(sql, database=database, env=env)
     rows: list[dict[str, Any]] = []
@@ -148,12 +164,18 @@ def render_review_card(
     """Formatea la pantalla lado a lado para la revisión humana."""
     ev = item.get("evidence") or {}
     guards = ev.get("guards") or {}
+    ml_score = ev.get("ml_score")
     fs_score = ev.get("fs_score")
-    score_str = f"{fs_score:.2f}" if isinstance(fs_score, int | float) else "—"
+    if isinstance(ml_score, int | float):
+        score_label = f"ML={ml_score:.3f}"
+    elif isinstance(fs_score, int | float):
+        score_label = f"FS={fs_score:.2f}"
+    else:
+        score_label = "FS=—"
 
     lines = [
         "=" * 92,
-        f"Revisión humana {index}/{total}  |  queue_id={item['queue_id']}  |  motivo={item['reason']}  |  prioridad={item.get('priority')}  |  FS={score_str}",
+        f"Revisión humana {index}/{total}  |  queue_id={item['queue_id']}  |  motivo={item['reason']}  |  prioridad={item.get('priority')}  |  {score_label}",
         "-" * 92,
         f"[A · SKU pendiente]  {item['retailer']} ({item['sku_id']})",
         f"  Nombre : {sku_info.get('raw_name') or '(sin nombre)'}",
@@ -162,6 +184,17 @@ def render_review_card(
     ]
     if show_links and sku_info.get("product_url"):
         lines.append(f"  URL    : {sku_info['product_url']}")
+    imp = item.get("impact")
+    if isinstance(imp, dict):
+        canal_lbl = "mkt" if imp.get("es_marketplace_any") else "propio"
+        inei_lbl = imp.get("inei_type_id") or imp.get("inei_tier") or "—"
+        n_ti = int(imp.get("n_tiendas_propias_cand") or 0)
+        p_med = imp.get("precio_med")
+        p_str = f"S/{p_med:.2f}" if isinstance(p_med, int | float) else "S/—"
+        lines.append(
+            f"  Impacto: Score={imp.get('impact_score', 0):.1f} | Canal={canal_lbl} | INEI={inei_lbl} | "
+            f"Tiendas={n_ti}->{n_ti + 1} | Rot={imp.get('dias_obs', 0)}d · {int(round(float(imp.get('tasa_cambio_precio', 0)) * 100))}% cambios · {p_str}"
+        )
 
     lines.append("-" * 92)
     cand_ret = item.get("cand_rep_retailer") or "trade_item"
@@ -392,7 +425,21 @@ CREATE TEMP TABLE tmp_nb (
 INSERT INTO bridge_sku_trade_item (
     retailer, market_id, sku_id, trade_item_id, match_method, confidence_score, match_status,
     model_version, rule_version, valid_from, verified_at, decision_id, sku_fingerprint, is_store_duplicate
-) SELECT * FROM tmp_nb;
+)
+SELECT
+    nb.retailer, nb.market_id, nb.sku_id, nb.trade_item_id, nb.match_method, nb.confidence_score, nb.match_status,
+    nb.model_version, nb.rule_version, nb.valid_from, nb.verified_at, nb.decision_id, nb.sku_fingerprint,
+    CASE
+        WHEN nb.match_method = 'H' THEN EXISTS (
+            SELECT 1 FROM bridge_sku_trade_item x
+            WHERE x.trade_item_id = nb.trade_item_id
+              AND x.retailer = nb.retailer
+              AND x.sku_id <> nb.sku_id
+              AND x.valid_to IS NULL
+        )
+        ELSE nb.is_store_duplicate
+    END
+FROM tmp_nb nb;
 
 CREATE TEMP TABLE tmp_cti (trade_item_id UUID, estado VARCHAR(24)) ON COMMIT DROP;
 \\copy tmp_cti FROM '{confirm_ti}' WITH (FORMAT csv, NULL '__PG_NULL__')
@@ -433,20 +480,49 @@ def run_review_session(
     reason: str | None = None,
     retailer: str | None = None,
     limit: int = 50,
+    exclude_marketplace: bool = True,
+    solo_activos: bool = True,
+    solo_inei: bool = False,
+    solo_equivalentes: bool = False,
+    solo_residuo: bool = False,
+    min_tiendas_cand: int = 0,
+    min_dias_obs: int = 0,
+    departamento: str | None = None,
+    ventana_dias: int = 14,
+    orden: str = "impacto",
+    resumen: bool = False,
     input_fn: Callable[[str], str] = input,
     database: str | None = None,
     env: dict[str, str] | None = None,
-) -> dict[str, int]:
+) -> dict[str, Any]:
     """Ejecuta la sesión interactiva de revisión humana en terminal."""
     repo = Path(repo).resolve()
     rules = load_rules()
     eff_motivo = reason or motivo
-    queue = fetch_pending_queue(motivo=eff_motivo, retailer=retailer, limit=limit, database=database, env=env)
+    raw_queue = fetch_pending_queue(motivo=eff_motivo, retailer=retailer, limit=None, database=database, env=env)
+    prod_map = _load_product_info_map(repo)
+    signals = load_queue_signals(repo, ventana_dias=ventana_dias)
+    queue, stats = filter_and_rank_queue(
+        raw_queue,
+        prod_map,
+        signals,
+        exclude_marketplace=exclude_marketplace,
+        solo_activos=solo_activos,
+        solo_inei=solo_inei,
+        solo_equivalentes=solo_equivalentes,
+        solo_residuo=solo_residuo,
+        min_tiendas_cand=min_tiendas_cand,
+        min_dias_obs=min_dias_obs,
+        departamento=departamento,
+        orden=orden,
+        limit=limit,
+    )
+    if resumen:
+        print(format_queue_summary(stats))
+        return {"reviewed": 0, "MATCH": 0, "NON_MATCH": 0, "UNCERTAIN": 0, "skipped": 0, "summary": stats}
     if not queue:
         print("No hay casos pendientes en match_review_queue con esos filtros.")
         return {"reviewed": 0, "MATCH": 0, "NON_MATCH": 0, "UNCERTAIN": 0, "skipped": 0}
-
-    prod_map = _load_product_info_map(repo)
     counts = {"reviewed": 0, "MATCH": 0, "NON_MATCH": 0, "UNCERTAIN": 0, "skipped": 0}
     total = len(queue)
     resolved_skus: set[tuple[str, str]] = set()
@@ -536,9 +612,36 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--motivo", "--reason", dest="motivo", default=None, help="Filtrar por motivo (abstencion_n3, codigo_con_conflicto, multiples_trade_items, cambio_sku_humano)")
     parser.add_argument("--retailer", default=None, help="Filtrar por tienda (tottus, plazavea, metro, wong)")
     parser.add_argument("--limite", type=int, default=50, help="Máximo de casos a mostrar en la sesión")
+    parser.add_argument("--incluir-marketplace", action="store_true", help="Incluir SKUs marketplace (excluidos por defecto)")
+    parser.add_argument("--incluir-inactivos", action="store_true", help="Incluir SKUs sin observaciones recientes en precios")
+    parser.add_argument("--solo-inei", action="store_true", help="Restringir a productos de Canasta INEI")
+    parser.add_argument("--solo-equivalentes", action="store_true", help="Restringir a productos cubiertos por comparacion.json")
+    parser.add_argument("--solo-residuo", action="store_true", help="Restringir a codigo_con_conflicto con solo g_residuo='c'")
+    parser.add_argument("--min-tiendas-cand", type=int, default=0, help="Mínimo de tiendas propias ya presentes en el Trade Item candidato")
+    parser.add_argument("--min-dias-obs", type=int, default=0, help="Mínimo de días observados en ventana reciente")
+    parser.add_argument("--departamento", default=None, help="Filtrar por departamento (subcadena case-insensitive)")
+    parser.add_argument("--ventana-dias", type=int, default=14, help="Ventana de días para métricas de rotación")
+    parser.add_argument("--orden", choices=["impacto", "inei", "b4", "rotacion", "original"], default="impacto", help="Criterio de ordenamiento")
+    parser.add_argument("--resumen", action="store_true", help="Imprimir resumen agregado de la cola sin iniciar sesión interactiva")
     args = parser.parse_args(argv)
 
-    run_review_session(Path(args.repo), motivo=args.motivo, retailer=args.retailer, limit=args.limite)
+    run_review_session(
+        Path(args.repo),
+        motivo=args.motivo,
+        retailer=args.retailer,
+        limit=args.limite,
+        exclude_marketplace=not args.incluir_marketplace,
+        solo_activos=not args.incluir_inactivos,
+        solo_inei=args.solo_inei,
+        solo_equivalentes=args.solo_equivalentes,
+        solo_residuo=args.solo_residuo,
+        min_tiendas_cand=args.min_tiendas_cand,
+        min_dias_obs=args.min_dias_obs,
+        departamento=args.departamento,
+        ventana_dias=args.ventana_dias,
+        orden=args.orden,
+        resumen=args.resumen,
+    )
     return 0
 
 

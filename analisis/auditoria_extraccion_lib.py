@@ -820,7 +820,7 @@ _MG_SUPPLEMENT_RE = re.compile(
 _MULTIPACK_RE = re.compile(
     r"\b(\d{2,3})\s*(?:sobres?|bolsitas?|sachets?|unidades?|un|unid\.?|und\.?|"
     r"tabs?|caps(?:ulas?)?|c[aá]ps(?:ulas?)?)\b"
-    r"|\bx\s*\d{1,3}(?:\s*(?:un|unid\.?|und\.?|sobres?|bolsitas?))?\b"
+    r"|\bx\s*\d{1,3}(?!\s*(?:ml|l|g|gr|kg|mg|oz|cc)\b)(?:\s*(?:un|unid\.?|und\.?|sobres?|bolsitas?))?\b"
     r"|\b(?:two\s*pack|six\s*pack|multipack|pack)\b",
     re.IGNORECASE,
 )
@@ -895,6 +895,7 @@ def classify_unit_price_anomaly(
     medida_base: str | None,
     factor_base: float | None,
     unidades: int | None,
+    contenido_es: str | None = None,
 ) -> tuple[str, str]:
     """Classifies an extreme unit-price row deterministically into root causes."""
     name = (raw_name or "").strip()
@@ -914,10 +915,17 @@ def classify_unit_price_anomaly(
 
     multipack_match = _MULTIPACK_RE.search(name)
     if multipack_match and fb is not None and fb <= 0.1:
-        return (
-            "bug_parser_multipack",
-            f"Multipack ({multipack_match.group(0)}) parseado con unidades={unit_count} y factor_base={fb} por unidad.",
+        already_multiplied = unit_count > 1 and contenido_es == "unidad"
+        is_gift_or_perfume_pack = (
+            multipack_match.group(0).lower() == "pack"
+            and unit_count == 1
+            and bool(re.search(r"\b(?:gift\s+pack|edt|edp|colonia|perfume)\b", name, re.IGNORECASE))
         )
+        if not already_multiplied and not is_gift_or_perfume_pack:
+            return (
+                "bug_parser_multipack",
+                f"Multipack ({multipack_match.group(0)}) parseado con unidades={unit_count} y factor_base={fb} por unidad.",
+            )
 
     small_factor = fb is None or fb <= 0.01
     if (
@@ -952,6 +960,9 @@ def classify_absolute_high_price(
     category_path: str | None,
     selling_price: float,
     es_marketplace: bool | None,
+    retailer: str = "",
+    brand: str | None = None,
+    orig_tipo_producto: str | None = None,
 ) -> tuple[str, str]:
     """Classifies high absolute selling prices across marketplace and own-channel rows."""
     name = (raw_name or "").strip()
@@ -968,10 +979,27 @@ def classify_absolute_high_price(
             f"Precio elevado de vendedor marketplace (S/ {selling_price:.2f}).",
         )
 
-    if _GROCERY_HYGIENE_TAXO_RE.search(taxo) and _BIG_NON_GROCERY_ITEM_RE.search(name):
+    from scripts.matching import load_rules
+    from scripts.matching.plausibilidad import CompiledTaxonomyRules, classify_taxonomy_plausibility
+
+    taxo_res = classify_taxonomy_plausibility(
+        retailer=retailer,
+        raw_name=name,
+        brand=brand,
+        category_path=category_path,
+        departamento=departamento,
+        orig_tipo_producto=orig_tipo_producto,
+        rules=CompiledTaxonomyRules(load_rules().plausibilidad_taxonomia),
+    )
+    if taxo_res.clase_taxonomia == "mal_categorizado_retailer":
         return (
             "mal_categorizado",
-            f"Producto duradero/hogar ubicado dentro de '{departamento or category_path}'.",
+            taxo_res.motivo_taxonomia or f"Producto duradero/hogar ubicado dentro de '{departamento or category_path}'.",
+        )
+    if taxo_res.clase_taxonomia == "durable_electrobelleza_salud":
+        return (
+            "electrobelleza_legitima",
+            taxo_res.motivo_taxonomia or f"Artículo de electrobelleza/salud compatible con S/ {selling_price:.2f}.",
         )
 
     if _LUXURY_OR_ELECTRO_ITEM_RE.search(name) or _LUXURY_OR_ELECTRO_TAXO_RE.search(taxo):
@@ -1501,6 +1529,7 @@ def _query_precio_unitario(
         "resumen_por_causa_retailer": resumen_causa_retailer,
         "extremos": extremos,
         "equivalentes_outliers": equivalentes_outliers,
+        "n_equivalentes_outlier_grupos": len({r["group_code"] for r in equivalentes_outliers}),
         "sensibilidad": {
             "por_medida_base": por_medida_base,
             "n_excluidos_total": excluded_total,
@@ -2041,6 +2070,10 @@ def _build_cifras(
     ):
         cifras[f"pu_causa_{causa}"] = precio_unitario["resumen_por_causa"].get(causa, 0)
     cifras["pu_equivalentes_outliers"] = len(precio_unitario["equivalentes_outliers"])
+    cifras["pu_equivalentes_outlier_grupos"] = precio_unitario.get(
+        "n_equivalentes_outlier_grupos",
+        len({r["group_code"] for r in precio_unitario["equivalentes_outliers"]}),
+    )
     cifras["pu_sensibilidad_n_excluidos_total"] = precio_unitario["sensibilidad"][
         "n_excluidos_total"
     ]
@@ -2707,7 +2740,7 @@ def build_today_review_list(
         )
         register(key, "P1", "SALTO_TEMPORAL", causa)
 
-    # P1.3: Active-today BRECHA_MISMO_PRODUCTO > 2.0x (up to 25 rows)
+    # P1.3: Active-today BRECHA_MISMO_PRODUCTO > 2.0x
     brechas_seen: set[tuple[str, str]] = set()
     for gap in dyn.get("brechas_mismo_producto", []):
         if gap.get("ratio_max_min", 0.0) <= 2.0:
@@ -2716,16 +2749,12 @@ def build_today_review_list(
             key = (det["retailer"], det["sku_id"])
             if key not in active_meta or key in brechas_seen:
                 continue
-            if len(brechas_seen) >= 25:
-                break
             brechas_seen.add(key)
             causa = (
                 f"brecha_{gap.get('ratio_max_min')}x en {gap.get('trade_item_id')} "
                 f"(min={gap.get('precio_min')} vs max={gap.get('precio_max')})"
             )
             register(key, "P1", "BRECHA_MISMO_PRODUCTO", causa)
-        if len(brechas_seen) >= 25:
-            break
 
     alert_rows = [
         _make_review_row(
@@ -2834,3 +2863,132 @@ def write_review_list_md(
         lines.append("| " + " | ".join(cells) + " |")
 
     out_path.write_text("\n".join(lines) + "\n", encoding="utf-8")
+
+
+def compare_audit_snapshots(
+    baseline: dict[str, Any],
+    current: dict[str, Any],
+    *,
+    con: duckdb.DuckDBPyConnection | None = None,
+    target_dt: str | None = None,
+    baseline_sha256: str | None = None,
+) -> dict[str, Any]:
+    """Compares baseline vs post-fix audit payloads deterministically."""
+    b_pu = baseline.get("duckdb_forensics", {}).get("precio_unitario", {})
+    c_pu = current.get("duckdb_forensics", {}).get("precio_unitario", {})
+
+    b_cifras = baseline.get("duckdb_forensics", {}).get("cifras", {}) or {}
+    c_cifras = current.get("duckdb_forensics", {}).get("cifras", {}) or {}
+    all_causes = sorted(set(UNIT_PRICE_ERROR_CAUSES) | {"formato_pequeno_legitimo", "precio_unitario_revision"})
+    delta_causes: dict[str, dict[str, Any]] = {}
+    for cause in all_causes:
+        bef = int(b_cifras.get(f"pu_causa_{cause}", 0))
+        aft = int(c_cifras.get(f"pu_causa_{cause}", 0))
+        delta_causes[cause] = {
+            "before": bef,
+            "after": aft,
+            "delta": aft - bef,
+            "pct_change": round(((aft - bef) / bef) * 100.0, 2) if bef else None,
+        }
+
+    b_conf = sum(int(b_cifras.get(f"pu_causa_{c}", 0)) for c in UNIT_PRICE_ERROR_CAUSES)
+    c_conf = sum(int(c_cifras.get(f"pu_causa_{c}", 0)) for c in UNIT_PRICE_ERROR_CAUSES)
+    delta_causes["total_errores_confirmados"] = {
+        "before": b_conf,
+        "after": c_conf,
+        "delta": c_conf - b_conf,
+        "pct_change": round(((c_conf - b_conf) / b_conf) * 100.0, 2) if b_conf else None,
+    }
+
+    b_med = b_pu.get("sensibilidad", {}).get("por_medida_base", {})
+    c_med = c_pu.get("sensibilidad", {}).get("por_medida_base", {})
+    delta_sens: dict[str, Any] = {}
+    for med in ("kg", "L", "u"):
+        b_ant = b_med.get(med, {}).get("antes", {})
+        c_ant = c_med.get(med, {}).get("antes", {})
+        delta_sens[med] = {
+            "before": b_ant,
+            "after": c_ant,
+            "delta": {
+                k: (round(float(c_ant[k]) - float(b_ant[k]), 4) if k in b_ant and k in c_ant and b_ant[k] is not None and c_ant[k] is not None else None)
+                for k in ("n", "p50", "p95", "p99", "max")
+            },
+        }
+
+    b_ext = {
+        (str(r["retailer"]), str(r["sku_id"])): r
+        for r in b_pu.get("extremos", [])
+    }
+    c_ext = {
+        (str(r["retailer"]), str(r["sku_id"])): r
+        for r in c_pu.get("extremos", [])
+    }
+
+    sku_transitions_58: list[dict[str, Any]] = []
+    b_58_keys = {k for k, r in b_ext.items() if r.get("causa_code") in UNIT_PRICE_ERROR_CAUSES}
+    for key in sorted(b_58_keys):
+        b_row = b_ext[key]
+        c_row = c_ext.get(key)
+        ficha_info: dict[str, Any] = {}
+        if con is not None:
+            dt_filter = target_dt or current.get("target_dt") or baseline.get("target_dt")
+            row_db = con.execute(
+                """
+                SELECT f.estado_ficha, f.contenido_estado, f.unidades, f.medida_base, f.factor_base, pu.precio_por_unidad_base
+                FROM fichas f
+                LEFT JOIN precio_unitario pu
+                  ON pu.retailer = f.retailer AND pu.sku_id = f.sku_id AND pu.dt = CAST(? AS DATE)
+                WHERE f.retailer = ? AND f.sku_id = ?
+                """,
+                [dt_filter, key[0], key[1]],
+            ).fetchone()
+            if row_db is not None:
+                ficha_info = {
+                    "estado_ficha": row_db[0],
+                    "contenido_estado": row_db[1],
+                    "unidades": row_db[2],
+                    "medida_base_after": row_db[3],
+                    "factor_base_after": row_db[4],
+                    "ppu_after": row_db[5],
+                }
+        if c_row is None:
+            if ficha_info.get("estado_ficha") == "ambiguo" or ficha_info.get("factor_base_after") is None:
+                status = "RESUELTO_CUARENTENADO"
+            else:
+                status = "RESUELTO_RECALCULADO"
+        elif c_row.get("causa_code") == b_row.get("causa_code"):
+            status = "SOBREVIVE_MISMA_CAUSA"
+        else:
+            status = "RECLASIFICADO"
+
+        sku_transitions_58.append({
+            "retailer": key[0],
+            "sku_id": key[1],
+            "raw_name": b_row.get("raw_name"),
+            "causa_before": b_row.get("causa_code"),
+            "causa_after": c_row.get("causa_code") if c_row else None,
+            "ppu_before": b_row.get("precio_por_unidad_base"),
+            "status": status,
+            **ficha_info,
+        })
+
+    entraron = [
+        {"retailer": k[0], "sku_id": k[1], "causa_after": c_ext[k].get("causa_code"), "ppu_after": c_ext[k].get("precio_por_unidad_base")}
+        for k in sorted(set(c_ext) - set(b_ext))
+    ]
+    salieron = [
+        {"retailer": k[0], "sku_id": k[1], "causa_before": b_ext[k].get("causa_code"), "ppu_before": b_ext[k].get("precio_por_unidad_base")}
+        for k in sorted(set(b_ext) - set(c_ext) - b_58_keys)
+    ]
+
+    return {
+        "target_dt": target_dt or current.get("target_dt"),
+        "baseline_sha256": baseline_sha256,
+        "delta_resumen_por_causa": delta_causes,
+        "delta_sensibilidad_medida_base": delta_sens,
+        "sku_transitions_58": sku_transitions_58,
+        "collateral_changes": {
+            "entraron": entraron,
+            "salieron": salieron,
+        },
+    }

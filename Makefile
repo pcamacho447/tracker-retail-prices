@@ -1,4 +1,4 @@
-.PHONY: verify verify-rust verify-py gate release daily daily-dry-run install-timer tablas subido historial kpis kpis-backfill tercera-revision fichas fichas-dry-run identidad-migrate identidad identidad-dry-run identidad-backup identidad-verify-recovery identidad-candidatos revisar-cola auditar-conflictos equivalentes analisis reporte-semanal demo ml-setup ml-train ml-eval verify-ml
+.PHONY: verify verify-rust verify-py gate release daily daily-dry-run install-timer tablas subido historial kpis kpis-backfill tercera-revision fichas fichas-dry-run identidad-migrate identidad identidad-dry-run identidad-backup identidad-verify-recovery identidad-candidatos revisar-cola revisar-cola-resumen auditar-provisionales identidad-dismiss-mkt-queue auditar-conflictos equivalentes analisis reporte-semanal demo ml-setup ml-train ml-eval verify-ml ml-export-human ml-recalibrate
 
 PYTHON ?= $(if $(wildcard .venv/bin/python),.venv/bin/python,python3)
 
@@ -100,15 +100,26 @@ identidad-verify-recovery:
 	set -a; [ -f $(HOME)/.config/retail-intel-pe/env ] && . $(HOME)/.config/retail-intel-pe/env; set +a; .venv/bin/python -m scripts.matching.verify_recovery
 
 MAX_PENDING ?= 500
+EXPLORE_FRAC ?= 0.0
+EXPLORE_SEED ?= 42
 
 identidad-candidatos:
-	set -a; [ -f $(HOME)/.config/retail-intel-pe/env ] && . $(HOME)/.config/retail-intel-pe/env; set +a; .venv/bin/python -m scripts.matching.probabilistico --retailer $(if $(RETAILER),$(RETAILER),all) --max-pending $(MAX_PENDING)
+	set -a; [ -f $(HOME)/.config/retail-intel-pe/env ] && . $(HOME)/.config/retail-intel-pe/env; set +a; .venv/bin/python -m scripts.matching.probabilistico --retailer $(if $(RETAILER),$(RETAILER),all) --max-pending $(MAX_PENDING) --explore-frac $(EXPLORE_FRAC) --explore-seed $(EXPLORE_SEED)
 
 RETAILER ?=
 REASON ?=
 
 revisar-cola:
-	set -a; [ -f $(HOME)/.config/retail-intel-pe/env ] && . $(HOME)/.config/retail-intel-pe/env; set +a; .venv/bin/python -m scripts.matching.revisar $(if $(RETAILER),--retailer $(RETAILER)) $(if $(REASON),--reason $(REASON))
+	set -a; [ -f $(HOME)/.config/retail-intel-pe/env ] && . $(HOME)/.config/retail-intel-pe/env; set +a; .venv/bin/python -m scripts.matching.revisar $(if $(RETAILER),--retailer $(RETAILER)) $(if $(REASON),--reason $(REASON)) $(if $(SOLO_INEI),--solo-inei) $(if $(SOLO_EQUIV),--solo-equivalentes) $(if $(SOLO_RESIDUO),--solo-residuo) $(if $(ORDEN),--orden $(ORDEN)) $(if $(MIN_TIENDAS),--min-tiendas-cand $(MIN_TIENDAS)) $(if $(DEPTO),--departamento "$(DEPTO)") $(if $(INCLUIR_MKT),--incluir-marketplace) $(if $(LIMITE),--limite $(LIMITE))
+
+revisar-cola-resumen:
+	set -a; [ -f $(HOME)/.config/retail-intel-pe/env ] && . $(HOME)/.config/retail-intel-pe/env; set +a; .venv/bin/python -m scripts.matching.revisar --resumen $(if $(RETAILER),--retailer $(RETAILER)) $(if $(REASON),--reason $(REASON))
+
+auditar-provisionales:
+	set -a; [ -f $(HOME)/.config/retail-intel-pe/env ] && . $(HOME)/.config/retail-intel-pe/env; set +a; .venv/bin/python -m scripts.matching.auditar_provisionales
+
+identidad-dismiss-mkt-queue:
+	set -a; [ -f $(HOME)/.config/retail-intel-pe/env ] && . $(HOME)/.config/retail-intel-pe/env; set +a; .venv/bin/python -m scripts.matching.identidad --dismiss-marketplace-queue
 
 auditar-conflictos:
 	set -a; [ -f $(HOME)/.config/retail-intel-pe/env ] && . $(HOME)/.config/retail-intel-pe/env; set +a; .venv/bin/python -m scripts.matching.auditar_conflictos $(if $(RETAILER),--retailer $(RETAILER))
@@ -147,7 +158,13 @@ ml-eval:
 	$(VENV_ML)/bin/python -m scripts.ml.train_matcher --fixtures tests/fixtures/matching --models-dir models --docs-dir docs/referencia --seed 42 --eval-only
 
 verify-ml:
-	$(VENV_ML)/bin/pytest -m ml -q tests/test_ml_pipeline.py
+	$(VENV_ML)/bin/pytest -m ml -q tests/test_ml_pipeline.py tests/test_ml_recalibration_and_export.py
+
+ml-export-human:
+	set -a; [ -f $(HOME)/.config/retail-intel-pe/env ] && . $(HOME)/.config/retail-intel-pe/env; set +a; .venv/bin/python -m scripts.ml.export_human_labels --out data/ml/human_labels/latest.jsonl
+
+ml-recalibrate:
+	$(VENV_ML)/bin/python -m scripts.ml.recalibrate_matcher --base-model models/catboost_v2 --fixtures tests/fixtures/matching --human-labels data/ml/human_labels/latest.jsonl --out-dir models/catboost_v2.1 --strict-gates
 
 
 

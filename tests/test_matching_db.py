@@ -105,3 +105,25 @@ def test_package_period_includes_latest_pg_dump_and_hashes_it(tmp_path):
     assert "backups/retail_intel_2026-11-25.dump" in sums
     assert verify_package(pkg) == []
 
+
+
+def test_has_columns_validates_identifiers_and_queries_pg_attribute(monkeypatch):
+    from scripts.matching.db import has_columns
+
+    with pytest.raises(ValueError, match="tabla"):
+        has_columns("bad-table; DROP TABLE x", ["col"])
+    with pytest.raises(ValueError, match="columna"):
+        has_columns("dim_trade_item", ["good_col", "bad col"])
+
+    captured = {}
+
+    def fake_query_csv(sql, *, database=None, env=None):
+        captured["sql"] = sql
+        return [{"cnt": "2"}]
+
+    monkeypatch.setattr("scripts.matching.db.query_csv", fake_query_csv)
+    assert has_columns("dim_trade_item", ["is_marketplace_only", "es_marca_propia"]) is True
+    assert "to_regclass('dim_trade_item')" in captured["sql"]
+
+    monkeypatch.setattr("scripts.matching.db.query_csv", lambda *a, **k: [{"cnt": "1"}])
+    assert has_columns("dim_trade_item", ["is_marketplace_only", "es_marca_propia"]) is False

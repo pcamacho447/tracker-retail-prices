@@ -136,11 +136,238 @@ def fit_calibrators_on_calibracion(
     return best_name, candidates[best_name][0], {"isotonic": iso_metrics, "platt": platt_metrics}
 
 
+def _make_stratified_group_folds(
+    y: list[int] | np.ndarray,
+    groups: list[str] | None = None,
+    n_splits: int = 5,
+) -> list[tuple[np.ndarray, np.ndarray]]:
+    """Genera folds estratificados por grupo asegurando ambas clases en train y val."""
+    from sklearn.model_selection import StratifiedGroupKFold, StratifiedKFold
+
+    yt = np.asarray(y, dtype=np.int64)
+    n_pos = int(np.sum(yt == 1))
+    n_neg = int(np.sum(yt == 0))
+    if len(yt) < 4 or n_pos < 2 or n_neg < 2:
+        return []
+
+    max_k = min(n_splits, n_pos, n_neg)
+    if groups is not None:
+        n_groups = len(set(groups))
+        max_k = min(max_k, n_groups)
+        for k in range(max_k, 1, -1):
+            splitter = StratifiedGroupKFold(n_splits=k)
+            folds = list(splitter.split(np.zeros(len(yt)), yt, groups))
+            if all(len(np.unique(yt[tr])) == 2 and len(np.unique(yt[va])) == 2 for tr, va in folds):
+                return folds
+        return []
+
+    for k in range(max_k, 1, -1):
+        splitter = StratifiedKFold(n_splits=k, shuffle=True, random_state=42)
+        folds = list(splitter.split(np.zeros(len(yt)), yt))
+        if all(len(np.unique(yt[tr])) == 2 and len(np.unique(yt[va])) == 2 for tr, va in folds):
+            return folds
+    return []
+
+
+def _fit_gbdt_with_inner_cv(
+    family: str,
+    X_tr: pd.DataFrame,
+    y_train: list[int],
+    w_train: list[float],
+    groups_train: list[str] | None,
+    *,
+    cat_cols: list[str] | None = None,
+    seed: int = 42,
+    n_splits: int = 5,
+) -> Any:
+    """Entrena XGBoost/CatBoost usando CV interno en `entrenamiento` para elegir iteraciones; nunca usa `X_cal`."""
+    y_arr = np.asarray(y_train, dtype=np.int64)
+    w_arr = np.asarray(w_train, dtype=np.float64)
+    folds = _make_stratified_group_folds(y_arr, groups_train, n_splits=n_splits)
+
+    if family == "xgboost":
+        from xgboost import XGBClassifier
+
+        fold_iters: list[int] = []
+        for tr_idx, va_idx in folds:
+            cv_clf = XGBClassifier(
+                n_estimators=400,
+                max_depth=4,
+                learning_rate=0.05,
+                subsample=0.85,
+                colsample_bytree=0.85,
+                reg_lambda=1.0,
+                enable_categorical=True,
+                eval_metric="logloss",
+                early_stopping_rounds=25,
+                random_state=seed,
+                n_jobs=4,
+            )
+            cv_clf.fit(
+                X_tr.iloc[tr_idx],
+                y_arr[tr_idx],
+                sample_weight=w_arr[tr_idx],
+                eval_set=[(X_tr.iloc[va_idx], y_arr[va_idx])],
+                verbose=False,
+            )
+            best_it = getattr(cv_clf, "best_iteration", None)
+            fold_iters.append(int(best_it) + 1 if best_it is not None else 400)
+
+        best_n_estimators = max(10, int(np.median(fold_iters))) if fold_iters else 150
+        clf = XGBClassifier(
+            n_estimators=best_n_estimators,
+            max_depth=4,
+            learning_rate=0.05,
+            subsample=0.85,
+            colsample_bytree=0.85,
+            reg_lambda=1.0,
+            enable_categorical=True,
+            eval_metric="logloss",
+            random_state=seed,
+            n_jobs=4,
+        )
+        clf.fit(X_tr, y_arr, sample_weight=w_arr, verbose=False)
+        return clf
+
+    from catboost import CatBoostClassifier
+
+    fold_iters = []
+    for tr_idx, va_idx in folds:
+        cv_clf = CatBoostClassifier(
+            iterations=500,
+            depth=5,
+            learning_rate=0.05,
+            l2_leaf_reg=3.0,
+            loss_function="Logloss",
+            eval_metric="Logloss",
+            random_seed=seed,
+            thread_count=4,
+            verbose=False,
+        )
+        cv_clf.fit(
+            X_tr.iloc[tr_idx],
+            y_arr[tr_idx],
+            sample_weight=w_arr[tr_idx],
+            cat_features=cat_cols or [],
+            eval_set=(X_tr.iloc[va_idx], y_arr[va_idx]),
+            early_stopping_rounds=30,
+            verbose=False,
+        )
+        best_it = cv_clf.get_best_iteration()
+        fold_iters.append(int(best_it) + 1 if best_it is not None and best_it >= 0 else 500)
+
+    best_iterations = max(10, int(np.median(fold_iters))) if fold_iters else 200
+    clf = CatBoostClassifier(
+        iterations=best_iterations,
+        depth=5,
+        learning_rate=0.05,
+        l2_leaf_reg=3.0,
+        loss_function="Logloss",
+        eval_metric="Logloss",
+        random_seed=seed,
+        thread_count=4,
+        verbose=False,
+    )
+    clf.fit(X_tr, y_arr, sample_weight=w_arr, cat_features=cat_cols or [], verbose=False)
+    return clf
+
+
+def _fit_calibrators_oof_with_preds(
+    y_cal: list[int],
+    raw_probs_cal: list[float],
+    *,
+    groups: list[str] | None = None,
+    sample_weights: list[float] | None = None,
+    n_splits: int = 5,
+    allow_isotonic: bool = True,
+) -> tuple[str, ProbabilityCalibrator, dict[str, dict[str, Any]], list[float]]:
+    """Evalúa `identity`, `platt` (y `isotonic` si n>=500) out-of-fold por grupo y devuelve también predicciones OOF."""
+    yt = np.asarray(y_cal, dtype=np.int64)
+    yp = np.clip(np.asarray(raw_probs_cal, dtype=np.float64), 1e-6, 1.0 - 1e-6)
+    sw = np.asarray(sample_weights, dtype=np.float64) if sample_weights is not None else np.ones(len(yt), dtype=np.float64)
+
+    ident = ProbabilityCalibrator("identity", {})
+    ident_probs = [float(v) for v in yp]
+    ident_metrics = evaluate_binary_predictions(y_cal, ident_probs)
+
+    folds = _make_stratified_group_folds(yt, groups, n_splits=n_splits)
+    if not folds or len(y_cal) < 10:
+        return "identity", ident, {"identity": ident_metrics}, ident_probs
+
+    def _fit_platt(p_tr: np.ndarray, y_tr: np.ndarray, w_tr: np.ndarray) -> ProbabilityCalibrator:
+        logits = np.log(p_tr / (1.0 - p_tr)).reshape(-1, 1)
+        lr = LogisticRegression(C=1.0, max_iter=1000, random_state=42)
+        lr.fit(logits, y_tr, sample_weight=w_tr)
+        return ProbabilityCalibrator("platt", {"coef": float(lr.coef_[0][0]), "intercept": float(lr.intercept_[0])})
+
+    def _fit_iso(p_tr: np.ndarray, y_tr: np.ndarray, w_tr: np.ndarray) -> ProbabilityCalibrator:
+        iso = IsotonicRegression(out_of_bounds="clip")
+        iso.fit(p_tr, y_tr, sample_weight=w_tr)
+        return ProbabilityCalibrator(
+            "isotonic",
+            {"x_thresholds": [float(x) for x in iso.X_thresholds_], "y_thresholds": [float(y) for y in iso.y_thresholds_]},
+        )
+
+    oof_platt = np.zeros(len(yt), dtype=np.float64)
+    oof_iso = np.zeros(len(yt), dtype=np.float64)
+    use_iso = allow_isotonic and len(y_cal) >= 500
+    for tr_idx, va_idx in folds:
+        cal_p = _fit_platt(yp[tr_idx], yt[tr_idx], sw[tr_idx])
+        oof_platt[va_idx] = cal_p.transform(yp[va_idx])
+        if use_iso:
+            cal_i = _fit_iso(yp[tr_idx], yt[tr_idx], sw[tr_idx])
+            oof_iso[va_idx] = cal_i.transform(yp[va_idx])
+
+    oof_platt_list = [float(v) for v in oof_platt]
+    metrics: dict[str, dict[str, Any]] = {
+        "identity": ident_metrics,
+        "platt": evaluate_binary_predictions(y_cal, oof_platt_list),
+    }
+    candidates: dict[str, ProbabilityCalibrator] = {
+        "identity": ident,
+        "platt": _fit_platt(yp, yt, sw),
+    }
+    oof_by_method: dict[str, list[float]] = {
+        "identity": ident_probs,
+        "platt": oof_platt_list,
+    }
+    if use_iso:
+        oof_iso_list = [float(v) for v in oof_iso]
+        metrics["isotonic"] = evaluate_binary_predictions(y_cal, oof_iso_list)
+        candidates["isotonic"] = _fit_iso(yp, yt, sw)
+        oof_by_method["isotonic"] = oof_iso_list
+
+    best_name = min(candidates.keys(), key=lambda k: (metrics[k]["logloss"], metrics[k]["brier"]))
+    return best_name, candidates[best_name], metrics, oof_by_method[best_name]
+
+
+def fit_calibrators_oof(
+    y_cal: list[int],
+    raw_probs_cal: list[float],
+    *,
+    groups: list[str] | None = None,
+    sample_weights: list[float] | None = None,
+    n_splits: int = 5,
+    allow_isotonic: bool = True,
+) -> tuple[str, ProbabilityCalibrator, dict[str, dict[str, Any]]]:
+    """Selecciona calibrador por OOF StratifiedGroupKFold LogLoss/Brier para evitar sobreajuste in-sample."""
+    best_name, best_cal, metrics, _ = _fit_calibrators_oof_with_preds(
+        y_cal,
+        raw_probs_cal,
+        groups=groups,
+        sample_weights=sample_weights,
+        n_splits=n_splits,
+        allow_isotonic=allow_isotonic,
+    )
+    return best_name, best_cal, metrics
+
+
 def search_n3_threshold(
     probs: list[float],
     labels: list[int],
     *,
     min_support: int = 10,
+    require_wilson_lower: float | None = None,
 ) -> dict[str, Any]:
     """Busca el menor umbral t en [0, 1] con precisión >= 97% (sin auto-activar N3)."""
     if not probs or not labels:
@@ -163,7 +390,7 @@ def search_n3_threshold(
         k = sum(1 for y in above_y if y == 1)
         prec = k / n if n > 0 else 0.0
         lo, hi = wilson(k, n)
-        if prec >= 0.97:
+        if prec >= 0.97 and (require_wilson_lower is None or lo >= require_wilson_lower):
             best = {
                 "threshold": float(t),
                 "n_above": n,
@@ -547,49 +774,47 @@ def run_benchmark_pipeline(
         X_cal = build_feature_dataframe(cal_rows, feat_cols, CATEGORICAL_FEATURES, vocab, for_catboost=is_cb)
         X_te = build_feature_dataframe(test_rows, feat_cols, CATEGORICAL_FEATURES, vocab, for_catboost=is_cb)
 
+        groups_train = [str(r.get("entity_group") or r.get("sku_id") or i) for i, r in enumerate(train_rows)]
+        groups_cal = [str(r.get("entity_group") or r.get("sku_id") or i) for i, r in enumerate(cal_rows)]
+
         if family == "xgboost":
-            clf = XGBClassifier(
-                n_estimators=400,
-                max_depth=4,
-                learning_rate=0.05,
-                subsample=0.85,
-                colsample_bytree=0.85,
-                reg_lambda=1.0,
-                enable_categorical=True,
-                eval_metric="logloss",
-                early_stopping_rounds=25,
-                random_state=seed,
-                n_jobs=4,
+            clf = _fit_gbdt_with_inner_cv(
+                "xgboost",
+                X_tr,
+                y_train,
+                w_train,
+                groups_train,
+                seed=seed,
             )
-            clf.fit(X_tr, y_train, sample_weight=w_train, eval_set=[(X_cal, np.asarray(y_cal))], verbose=False)
         else:
             cat_cols = [c for c in feat_cols if c in set(CATEGORICAL_FEATURES)]
-            clf = CatBoostClassifier(
-                iterations=500,
-                depth=5,
-                learning_rate=0.05,
-                l2_leaf_reg=3.0,
-                loss_function="Logloss",
-                eval_metric="Logloss",
-                random_seed=seed,
-                thread_count=4,
-                verbose=False,
+            clf = _fit_gbdt_with_inner_cv(
+                "catboost",
+                X_tr,
+                y_train,
+                w_train,
+                groups_train,
+                cat_cols=cat_cols,
+                seed=seed,
             )
-            clf.fit(X_tr, y_train, sample_weight=w_train, cat_features=cat_cols, eval_set=(X_cal, np.asarray(y_cal)), early_stopping_rounds=30, verbose=False)
 
         trained_models[name] = clf
         raw_cal = [float(p) for p in clf.predict_proba(X_cal)[:, 1]]
         raw_te = [float(p) for p in clf.predict_proba(X_te)[:, 1]]
         raw_cal_probs_by_model[name] = raw_cal
         raw_cal_metrics = evaluate_binary_predictions(y_cal, raw_cal)
-        cal_method, cal_obj, cal_cmp = fit_calibrators_on_calibracion(y_cal, raw_cal)
+        cal_method, cal_obj, cal_cmp, oof_cal_probs = _fit_calibrators_oof_with_preds(
+            y_cal,
+            raw_cal,
+            groups=groups_cal,
+        )
         calibrators[name] = (cal_method, cal_obj, cal_cmp)
-        cal_probs_by_model[name] = [float(p) for p in cal_obj.transform(raw_cal)]
+        cal_probs_by_model[name] = oof_cal_probs
         test_probs_by_model[name] = [float(p) for p in cal_obj.transform(raw_te)]
         calibration_summary[name] = {
             "selected_method": cal_method,
             "raw": raw_cal_metrics,
-            "calibrated": evaluate_binary_predictions(y_cal, cal_probs_by_model[name]),
+            "calibrated": evaluate_binary_predictions(y_cal, oof_cal_probs),
             "candidates": cal_cmp,
         }
 

@@ -308,7 +308,15 @@ def open_history(repo: Path) -> tuple[Path | None, list[str]]:
                 else "CAST(NULL AS VARCHAR) AS promo_tipo, CAST(NULL AS INTEGER) AS promo_unidades, CAST(NULL AS DOUBLE) AS precio_efectivo_promo"
             )
             pu_cols = {str(r[0]) for r in con.execute("DESCRIBE precios").fetchall()}
+            fichas_cols = {str(r[0]) for r in con.execute("DESCRIBE fichas").fetchall()}
             pu_mkt_clause = "WHERE NOT COALESCE(p.es_marketplace, false)" if "es_marketplace" in pu_cols else ""
+            taxo_cols = (
+                "coalesce(f.clase_taxonomia, 'fmcg_valido') AS clase_taxonomia, "
+                "coalesce(f.es_fmcg_core, true) AS es_fmcg_core, "
+                "f.motivo_taxonomia"
+                if {"clase_taxonomia", "es_fmcg_core", "motivo_taxonomia"} <= fichas_cols
+                else "'fmcg_valido' AS clase_taxonomia, true AS es_fmcg_core, CAST(NULL AS VARCHAR) AS motivo_taxonomia"
+            )
             con.execute(
                 f"""
                 CREATE VIEW precio_unitario AS
@@ -337,6 +345,7 @@ def open_history(repo: Path) -> tuple[Path | None, list[str]]:
                         WHEN f.factor_base IS NULL OR f.factor_base <= 0 THEN NULL
                         ELSE ROUND(p.selling_price / f.factor_base, 4)
                     END AS precio_por_unidad_base,
+                    {taxo_cols},
                     {promo_pu_cols}
                 FROM precios p
                 LEFT JOIN fichas f USING (retailer, sku_id)
@@ -344,6 +353,9 @@ def open_history(repo: Path) -> tuple[Path | None, list[str]]:
                 {pu_mkt_clause}
                 """
             )
+            if productos_files:
+                from scripts.analisis.plausibilidad import define_plausibilidad_views
+                define_plausibilidad_views(con)
 
         if precios_files and productos_files and not has_identidad:
             fallback_promo_join = (
@@ -356,6 +368,8 @@ def open_history(repo: Path) -> tuple[Path | None, list[str]]:
                 if has_promo_lookup
                 else "CAST(NULL AS VARCHAR) AS promo_tipo, CAST(NULL AS INTEGER) AS promo_unidades, CAST(NULL AS DOUBLE) AS precio_efectivo_promo,"
             )
+            mp_cols = {str(r[0]) for r in con.execute("DESCRIBE precios").fetchall()}
+            mp_mkt_clause = "AND NOT coalesce(p.es_marketplace, false)" if "es_marketplace" in mp_cols else ""
             con.execute(
                 f"""
                 CREATE VIEW mismo_producto AS
@@ -389,6 +403,7 @@ def open_history(repo: Path) -> tuple[Path | None, list[str]]:
                     {fallback_promo_join}
                     WHERE pr.gtin IS NOT NULL
                       AND p.selling_price IS NOT NULL
+                      {mp_mkt_clause}
                       AND (
                           coalesce(pr.gtin_interno, false) = false
                           OR p.retailer IN ('metro', 'wong')
@@ -510,9 +525,11 @@ def open_history(repo: Path) -> tuple[Path | None, list[str]]:
                                 WHEN cg.comparison_unit = 'L' THEN
                                     CASE
                                         WHEN pu.medida_base = 'L' AND pu.precio_por_unidad_base IS NOT NULL THEN pu.precio_por_unidad_base
-                                        WHEN (cg.group_code LIKE 'pasta_dental:%' OR cg.group_code LIKE 'desodorante:%') AND pu.medida_base = 'kg' AND pu.precio_por_unidad_base IS NOT NULL THEN pu.precio_por_unidad_base
+                                        WHEN cg.group_code LIKE 'pasta_dental:%' AND pu.medida_base = 'kg' AND pu.precio_por_unidad_base IS NOT NULL THEN ROUND(pu.precio_por_unidad_base * 1.30, 4)
+                                        WHEN cg.group_code LIKE 'desodorante:%' AND pu.medida_base = 'kg' AND pu.precio_por_unidad_base IS NOT NULL THEN pu.precio_por_unidad_base
                                         WHEN ti.contenido_total IS NOT NULL AND ti.contenido_total > 0 AND ti.contenido_unidad_base = 'ml' THEN ROUND(pu.selling_price / (ti.contenido_total / 1000.0), 4)
-                                        WHEN (cg.group_code LIKE 'pasta_dental:%' OR cg.group_code LIKE 'desodorante:%') AND ti.contenido_total IS NOT NULL AND ti.contenido_total > 0 AND ti.contenido_unidad_base = 'g' THEN ROUND(pu.selling_price / (ti.contenido_total / 1000.0), 4)
+                                        WHEN cg.group_code LIKE 'pasta_dental:%' AND ti.contenido_total IS NOT NULL AND ti.contenido_total > 0 AND ti.contenido_unidad_base = 'g' THEN ROUND(pu.selling_price / ((ti.contenido_total / 1.30) / 1000.0), 4)
+                                        WHEN cg.group_code LIKE 'desodorante:%' AND ti.contenido_total IS NOT NULL AND ti.contenido_total > 0 AND ti.contenido_unidad_base = 'g' THEN ROUND(pu.selling_price / (ti.contenido_total / 1000.0), 4)
                                         ELSE NULL
                                     END
                                 ELSE NULL
@@ -523,6 +540,7 @@ def open_history(repo: Path) -> tuple[Path | None, list[str]]:
                         JOIN bridge_trade_item_comparison_group bcg ON bcg.trade_item_id = b.trade_item_id
                         JOIN dim_comparison_group cg ON cg.comparison_group_id = bcg.comparison_group_id
                         WHERE NOT coalesce(pu.es_marketplace, false)
+                          AND coalesce(pu.estado_ficha, '') <> 'ambiguo'
                     ),
                     base AS (
                         SELECT * FROM raw_base WHERE precio_por_unidad_base IS NOT NULL

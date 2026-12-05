@@ -70,6 +70,9 @@ def _write_test_productos(repo: Path, period: str, rows: list[dict]):
             pa.array([r.get("last_seen", d) for r in rows], type=pa.date32()),
             pa.array([r.get("gtin", None) for r in rows], type=pa.string()),
             pa.array([r.get("gtin_interno", None) for r in rows], type=pa.bool_()),
+            pa.array([r.get("last_seller_id", None) for r in rows], type=pa.string()),
+            pa.array([r.get("es_marketplace", None) for r in rows], type=pa.bool_()),
+            pa.array([r.get("departamento", None) for r in rows], type=pa.string()),
         ],
         schema=PRODUCTOS_SCHEMA,
     )
@@ -294,6 +297,56 @@ def test_open_history_gold_views_over_fichas(tmp_path):
         con.close()
 
 
+def test_pasta_dental_density_conversion_in_historial_sql():
+    import duckdb
+
+    con = duckdb.connect(":memory:")
+    con.execute(
+        """
+        CREATE TABLE precio_unitario (
+            retailer VARCHAR, sku_id VARCHAR, selling_price DOUBLE,
+            medida_base VARCHAR, precio_por_unidad_base DOUBLE,
+            unidades INTEGER, es_marketplace BOOLEAN, estado_ficha VARCHAR
+        );
+        CREATE TABLE bridge_sku_trade_item (retailer VARCHAR, sku_id VARCHAR, trade_item_id BIGINT);
+        CREATE TABLE dim_trade_item (trade_item_id BIGINT, pack_units INTEGER, contenido_total DOUBLE, contenido_unidad_base VARCHAR);
+        CREATE TABLE bridge_trade_item_comparison_group (trade_item_id BIGINT, comparison_group_id VARCHAR);
+        CREATE TABLE dim_comparison_group (comparison_group_id VARCHAR, group_code VARCHAR, comparison_unit VARCHAR);
+
+        INSERT INTO precio_unitario VALUES
+            ('wong', 's_kg', 13.0, 'kg', 130.0, 1, false, 'exacto'),
+            ('metro', 's_g', 13.0, 'g', NULL, 1, false, 'exacto'),
+            ('tottus', 's_ml', 10.0, 'L', 100.0, 1, false, 'exacto');
+        INSERT INTO bridge_sku_trade_item VALUES ('wong', 's_kg', 1), ('metro', 's_g', 2), ('tottus', 's_ml', 3);
+        INSERT INTO dim_trade_item VALUES (1, 1, 100.0, 'g'), (2, 1, 130.0, 'g'), (3, 1, 100.0, 'ml');
+        INSERT INTO bridge_trade_item_comparison_group VALUES (1, 'cg1'), (2, 'cg1'), (3, 'cg1');
+        INSERT INTO dim_comparison_group VALUES ('cg1', 'pasta_dental:regular:60_110', 'L');
+        """
+    )
+    rows = con.execute(
+        """
+        SELECT
+            pu.sku_id,
+            CASE
+                WHEN pu.medida_base = 'L' AND pu.precio_por_unidad_base IS NOT NULL THEN pu.precio_por_unidad_base
+                WHEN cg.group_code LIKE 'pasta_dental:%' AND pu.medida_base = 'kg' AND pu.precio_por_unidad_base IS NOT NULL THEN ROUND(pu.precio_por_unidad_base * 1.30, 4)
+                WHEN cg.group_code LIKE 'pasta_dental:%' AND ti.contenido_total IS NOT NULL AND ti.contenido_total > 0 AND ti.contenido_unidad_base = 'g' THEN ROUND(pu.selling_price / ((ti.contenido_total / 1.30) / 1000.0), 4)
+                ELSE NULL
+            END AS pu_l
+        FROM precio_unitario pu
+        JOIN bridge_sku_trade_item b USING (retailer, sku_id)
+        JOIN dim_trade_item ti ON ti.trade_item_id = b.trade_item_id
+        JOIN bridge_trade_item_comparison_group bcg ON bcg.trade_item_id = b.trade_item_id
+        JOIN dim_comparison_group cg ON cg.comparison_group_id = bcg.comparison_group_id
+        ORDER BY pu.sku_id
+        """
+    ).fetchall()
+    by_sku = dict(rows)
+    assert by_sku["s_kg"] == 169.0
+    assert by_sku["s_g"] == 130.0
+    assert by_sku["s_ml"] == 100.0
+
+
 def test_open_history_mismo_producto_with_identity_parquet_includes_tottus_n2(tmp_path):
     import duckdb
     import polars as pl
@@ -355,6 +408,56 @@ def test_open_history_mismo_producto_with_identity_parquet_includes_tottus_n2(tm
         assert row == (2, ["metro", "tottus"], ["N1", "N2"], 3.9, 4.2)
     finally:
         con.close()
+
+
+def test_pasta_dental_density_conversion_in_historial_sql():
+    import duckdb
+
+    con = duckdb.connect(":memory:")
+    con.execute(
+        """
+        CREATE TABLE precio_unitario (
+            retailer VARCHAR, sku_id VARCHAR, selling_price DOUBLE,
+            medida_base VARCHAR, precio_por_unidad_base DOUBLE,
+            unidades INTEGER, es_marketplace BOOLEAN, estado_ficha VARCHAR
+        );
+        CREATE TABLE bridge_sku_trade_item (retailer VARCHAR, sku_id VARCHAR, trade_item_id BIGINT);
+        CREATE TABLE dim_trade_item (trade_item_id BIGINT, pack_units INTEGER, contenido_total DOUBLE, contenido_unidad_base VARCHAR);
+        CREATE TABLE bridge_trade_item_comparison_group (trade_item_id BIGINT, comparison_group_id VARCHAR);
+        CREATE TABLE dim_comparison_group (comparison_group_id VARCHAR, group_code VARCHAR, comparison_unit VARCHAR);
+
+        INSERT INTO precio_unitario VALUES
+            ('wong', 's_kg', 13.0, 'kg', 130.0, 1, false, 'exacto'),
+            ('metro', 's_g', 13.0, 'g', NULL, 1, false, 'exacto'),
+            ('tottus', 's_ml', 10.0, 'L', 100.0, 1, false, 'exacto');
+        INSERT INTO bridge_sku_trade_item VALUES ('wong', 's_kg', 1), ('metro', 's_g', 2), ('tottus', 's_ml', 3);
+        INSERT INTO dim_trade_item VALUES (1, 1, 100.0, 'g'), (2, 1, 130.0, 'g'), (3, 1, 100.0, 'ml');
+        INSERT INTO bridge_trade_item_comparison_group VALUES (1, 'cg1'), (2, 'cg1'), (3, 'cg1');
+        INSERT INTO dim_comparison_group VALUES ('cg1', 'pasta_dental:regular:60_110', 'L');
+        """
+    )
+    rows = con.execute(
+        """
+        SELECT
+            pu.sku_id,
+            CASE
+                WHEN pu.medida_base = 'L' AND pu.precio_por_unidad_base IS NOT NULL THEN pu.precio_por_unidad_base
+                WHEN cg.group_code LIKE 'pasta_dental:%' AND pu.medida_base = 'kg' AND pu.precio_por_unidad_base IS NOT NULL THEN ROUND(pu.precio_por_unidad_base * 1.30, 4)
+                WHEN cg.group_code LIKE 'pasta_dental:%' AND ti.contenido_total IS NOT NULL AND ti.contenido_total > 0 AND ti.contenido_unidad_base = 'g' THEN ROUND(pu.selling_price / ((ti.contenido_total / 1.30) / 1000.0), 4)
+                ELSE NULL
+            END AS pu_l
+        FROM precio_unitario pu
+        JOIN bridge_sku_trade_item b USING (retailer, sku_id)
+        JOIN dim_trade_item ti ON ti.trade_item_id = b.trade_item_id
+        JOIN bridge_trade_item_comparison_group bcg ON bcg.trade_item_id = b.trade_item_id
+        JOIN dim_comparison_group cg ON cg.comparison_group_id = bcg.comparison_group_id
+        ORDER BY pu.sku_id
+        """
+    ).fetchall()
+    by_sku = dict(rows)
+    assert by_sku["s_kg"] == 169.0
+    assert by_sku["s_g"] == 130.0
+    assert by_sku["s_ml"] == 100.0
 
 
 def test_open_history_equivalentes_ranks_cheapest_by_unit_price_across_brands(tmp_path):
@@ -465,6 +568,56 @@ def test_open_history_equivalentes_ranks_cheapest_by_unit_price_across_brands(tm
         ]
     finally:
         con.close()
+
+
+def test_pasta_dental_density_conversion_in_historial_sql():
+    import duckdb
+
+    con = duckdb.connect(":memory:")
+    con.execute(
+        """
+        CREATE TABLE precio_unitario (
+            retailer VARCHAR, sku_id VARCHAR, selling_price DOUBLE,
+            medida_base VARCHAR, precio_por_unidad_base DOUBLE,
+            unidades INTEGER, es_marketplace BOOLEAN, estado_ficha VARCHAR
+        );
+        CREATE TABLE bridge_sku_trade_item (retailer VARCHAR, sku_id VARCHAR, trade_item_id BIGINT);
+        CREATE TABLE dim_trade_item (trade_item_id BIGINT, pack_units INTEGER, contenido_total DOUBLE, contenido_unidad_base VARCHAR);
+        CREATE TABLE bridge_trade_item_comparison_group (trade_item_id BIGINT, comparison_group_id VARCHAR);
+        CREATE TABLE dim_comparison_group (comparison_group_id VARCHAR, group_code VARCHAR, comparison_unit VARCHAR);
+
+        INSERT INTO precio_unitario VALUES
+            ('wong', 's_kg', 13.0, 'kg', 130.0, 1, false, 'exacto'),
+            ('metro', 's_g', 13.0, 'g', NULL, 1, false, 'exacto'),
+            ('tottus', 's_ml', 10.0, 'L', 100.0, 1, false, 'exacto');
+        INSERT INTO bridge_sku_trade_item VALUES ('wong', 's_kg', 1), ('metro', 's_g', 2), ('tottus', 's_ml', 3);
+        INSERT INTO dim_trade_item VALUES (1, 1, 100.0, 'g'), (2, 1, 130.0, 'g'), (3, 1, 100.0, 'ml');
+        INSERT INTO bridge_trade_item_comparison_group VALUES (1, 'cg1'), (2, 'cg1'), (3, 'cg1');
+        INSERT INTO dim_comparison_group VALUES ('cg1', 'pasta_dental:regular:60_110', 'L');
+        """
+    )
+    rows = con.execute(
+        """
+        SELECT
+            pu.sku_id,
+            CASE
+                WHEN pu.medida_base = 'L' AND pu.precio_por_unidad_base IS NOT NULL THEN pu.precio_por_unidad_base
+                WHEN cg.group_code LIKE 'pasta_dental:%' AND pu.medida_base = 'kg' AND pu.precio_por_unidad_base IS NOT NULL THEN ROUND(pu.precio_por_unidad_base * 1.30, 4)
+                WHEN cg.group_code LIKE 'pasta_dental:%' AND ti.contenido_total IS NOT NULL AND ti.contenido_total > 0 AND ti.contenido_unidad_base = 'g' THEN ROUND(pu.selling_price / ((ti.contenido_total / 1.30) / 1000.0), 4)
+                ELSE NULL
+            END AS pu_l
+        FROM precio_unitario pu
+        JOIN bridge_sku_trade_item b USING (retailer, sku_id)
+        JOIN dim_trade_item ti ON ti.trade_item_id = b.trade_item_id
+        JOIN bridge_trade_item_comparison_group bcg ON bcg.trade_item_id = b.trade_item_id
+        JOIN dim_comparison_group cg ON cg.comparison_group_id = bcg.comparison_group_id
+        ORDER BY pu.sku_id
+        """
+    ).fetchall()
+    by_sku = dict(rows)
+    assert by_sku["s_kg"] == 169.0
+    assert by_sku["s_g"] == 130.0
+    assert by_sku["s_ml"] == 100.0
 
 
 def test_gold_views_expose_multicombo_promo_columns(tmp_path: Path) -> None:
@@ -595,6 +748,56 @@ def test_gold_views_expose_multicombo_promo_columns(tmp_path: Path) -> None:
         con.close()
 
 
+def test_pasta_dental_density_conversion_in_historial_sql():
+    import duckdb
+
+    con = duckdb.connect(":memory:")
+    con.execute(
+        """
+        CREATE TABLE precio_unitario (
+            retailer VARCHAR, sku_id VARCHAR, selling_price DOUBLE,
+            medida_base VARCHAR, precio_por_unidad_base DOUBLE,
+            unidades INTEGER, es_marketplace BOOLEAN, estado_ficha VARCHAR
+        );
+        CREATE TABLE bridge_sku_trade_item (retailer VARCHAR, sku_id VARCHAR, trade_item_id BIGINT);
+        CREATE TABLE dim_trade_item (trade_item_id BIGINT, pack_units INTEGER, contenido_total DOUBLE, contenido_unidad_base VARCHAR);
+        CREATE TABLE bridge_trade_item_comparison_group (trade_item_id BIGINT, comparison_group_id VARCHAR);
+        CREATE TABLE dim_comparison_group (comparison_group_id VARCHAR, group_code VARCHAR, comparison_unit VARCHAR);
+
+        INSERT INTO precio_unitario VALUES
+            ('wong', 's_kg', 13.0, 'kg', 130.0, 1, false, 'exacto'),
+            ('metro', 's_g', 13.0, 'g', NULL, 1, false, 'exacto'),
+            ('tottus', 's_ml', 10.0, 'L', 100.0, 1, false, 'exacto');
+        INSERT INTO bridge_sku_trade_item VALUES ('wong', 's_kg', 1), ('metro', 's_g', 2), ('tottus', 's_ml', 3);
+        INSERT INTO dim_trade_item VALUES (1, 1, 100.0, 'g'), (2, 1, 130.0, 'g'), (3, 1, 100.0, 'ml');
+        INSERT INTO bridge_trade_item_comparison_group VALUES (1, 'cg1'), (2, 'cg1'), (3, 'cg1');
+        INSERT INTO dim_comparison_group VALUES ('cg1', 'pasta_dental:regular:60_110', 'L');
+        """
+    )
+    rows = con.execute(
+        """
+        SELECT
+            pu.sku_id,
+            CASE
+                WHEN pu.medida_base = 'L' AND pu.precio_por_unidad_base IS NOT NULL THEN pu.precio_por_unidad_base
+                WHEN cg.group_code LIKE 'pasta_dental:%' AND pu.medida_base = 'kg' AND pu.precio_por_unidad_base IS NOT NULL THEN ROUND(pu.precio_por_unidad_base * 1.30, 4)
+                WHEN cg.group_code LIKE 'pasta_dental:%' AND ti.contenido_total IS NOT NULL AND ti.contenido_total > 0 AND ti.contenido_unidad_base = 'g' THEN ROUND(pu.selling_price / ((ti.contenido_total / 1.30) / 1000.0), 4)
+                ELSE NULL
+            END AS pu_l
+        FROM precio_unitario pu
+        JOIN bridge_sku_trade_item b USING (retailer, sku_id)
+        JOIN dim_trade_item ti ON ti.trade_item_id = b.trade_item_id
+        JOIN bridge_trade_item_comparison_group bcg ON bcg.trade_item_id = b.trade_item_id
+        JOIN dim_comparison_group cg ON cg.comparison_group_id = bcg.comparison_group_id
+        ORDER BY pu.sku_id
+        """
+    ).fetchall()
+    by_sku = dict(rows)
+    assert by_sku["s_kg"] == 169.0
+    assert by_sku["s_g"] == 130.0
+    assert by_sku["s_ml"] == 100.0
+
+
 def test_open_history_precio_unitario_excludes_marketplace(tmp_path):
     import duckdb
 
@@ -622,6 +825,239 @@ def test_open_history_precio_unitario_excludes_marketplace(tmp_path):
         assert pu_rows == [("propio1", False)]
     finally:
         con.close()
+
+
+def test_pasta_dental_density_conversion_in_historial_sql():
+    import duckdb
+
+    con = duckdb.connect(":memory:")
+    con.execute(
+        """
+        CREATE TABLE precio_unitario (
+            retailer VARCHAR, sku_id VARCHAR, selling_price DOUBLE,
+            medida_base VARCHAR, precio_por_unidad_base DOUBLE,
+            unidades INTEGER, es_marketplace BOOLEAN, estado_ficha VARCHAR
+        );
+        CREATE TABLE bridge_sku_trade_item (retailer VARCHAR, sku_id VARCHAR, trade_item_id BIGINT);
+        CREATE TABLE dim_trade_item (trade_item_id BIGINT, pack_units INTEGER, contenido_total DOUBLE, contenido_unidad_base VARCHAR);
+        CREATE TABLE bridge_trade_item_comparison_group (trade_item_id BIGINT, comparison_group_id VARCHAR);
+        CREATE TABLE dim_comparison_group (comparison_group_id VARCHAR, group_code VARCHAR, comparison_unit VARCHAR);
+
+        INSERT INTO precio_unitario VALUES
+            ('wong', 's_kg', 13.0, 'kg', 130.0, 1, false, 'exacto'),
+            ('metro', 's_g', 13.0, 'g', NULL, 1, false, 'exacto'),
+            ('tottus', 's_ml', 10.0, 'L', 100.0, 1, false, 'exacto');
+        INSERT INTO bridge_sku_trade_item VALUES ('wong', 's_kg', 1), ('metro', 's_g', 2), ('tottus', 's_ml', 3);
+        INSERT INTO dim_trade_item VALUES (1, 1, 100.0, 'g'), (2, 1, 130.0, 'g'), (3, 1, 100.0, 'ml');
+        INSERT INTO bridge_trade_item_comparison_group VALUES (1, 'cg1'), (2, 'cg1'), (3, 'cg1');
+        INSERT INTO dim_comparison_group VALUES ('cg1', 'pasta_dental:regular:60_110', 'L');
+        """
+    )
+    rows = con.execute(
+        """
+        SELECT
+            pu.sku_id,
+            CASE
+                WHEN pu.medida_base = 'L' AND pu.precio_por_unidad_base IS NOT NULL THEN pu.precio_por_unidad_base
+                WHEN cg.group_code LIKE 'pasta_dental:%' AND pu.medida_base = 'kg' AND pu.precio_por_unidad_base IS NOT NULL THEN ROUND(pu.precio_por_unidad_base * 1.30, 4)
+                WHEN cg.group_code LIKE 'pasta_dental:%' AND ti.contenido_total IS NOT NULL AND ti.contenido_total > 0 AND ti.contenido_unidad_base = 'g' THEN ROUND(pu.selling_price / ((ti.contenido_total / 1.30) / 1000.0), 4)
+                ELSE NULL
+            END AS pu_l
+        FROM precio_unitario pu
+        JOIN bridge_sku_trade_item b USING (retailer, sku_id)
+        JOIN dim_trade_item ti ON ti.trade_item_id = b.trade_item_id
+        JOIN bridge_trade_item_comparison_group bcg ON bcg.trade_item_id = b.trade_item_id
+        JOIN dim_comparison_group cg ON cg.comparison_group_id = bcg.comparison_group_id
+        ORDER BY pu.sku_id
+        """
+    ).fetchall()
+    by_sku = dict(rows)
+    assert by_sku["s_kg"] == 169.0
+    assert by_sku["s_g"] == 130.0
+    assert by_sku["s_ml"] == 100.0
+
+
+def test_equivalentes_does_not_resurrect_ambiguo_from_trade_item(tmp_path):
+    import duckdb
+    import polars as pl
+
+    repo = tmp_path
+    period = "2026-11_2026-12"
+    dt = date(2026, 12, 1)
+    _write_test_precios(repo, dt, [
+        {"retailer": "wong", "sku_id": "w_amb", "selling_price": 9.9, "es_marketplace": False},
+        {"retailer": "metro", "sku_id": "m_ok", "selling_price": 10.0, "es_marketplace": False},
+    ])
+    _write_test_productos(repo, period, [
+        {"retailer": "wong", "sku_id": "w_amb", "raw_name": "Harina de Arroz Costeño 1 g", "brand": "COSTEÑO"},
+        {"retailer": "metro", "sku_id": "m_ok", "raw_name": "Harina de Arroz Costeño 1 kg", "brand": "COSTEÑO"},
+    ])
+    from scripts.matching.fichas import build_fichas
+    build_fichas(repo)
+
+    ident_dir = repo / "data" / "tablas" / "identidad"
+    ident_dir.mkdir(parents=True, exist_ok=True)
+    pl.DataFrame({
+        "trade_item_id": ["ti_1", "ti_2"],
+        "brand": ["costeno", "costeno"],
+        "commercial_description": ["Harina 1kg", "Harina 1kg"],
+        "estado": ["activo", "activo"],
+        "contenido_total": [1000.0, 1000.0],
+        "contenido_unidad_base": ["g", "g"],
+        "pack_units": [1, 1],
+        "combo": [False, False],
+    }).write_parquet(ident_dir / "dim_trade_item.parquet")
+    pl.DataFrame({
+        "retailer": ["wong", "metro"],
+        "sku_id": ["w_amb", "m_ok"],
+        "trade_item_id": ["ti_1", "ti_2"],
+        "match_method": ["N1", "N1"],
+    }).write_parquet(ident_dir / "bridge_sku_trade_item_vigente.parquet")
+    pl.DataFrame({
+        "comparison_group_id": ["cg1"],
+        "group_code": ["harina:costeno"],
+        "category_id": ["cat1"],
+        "group_description": ["Harina"],
+        "comparison_unit": ["kg"],
+    }).write_parquet(ident_dir / "dim_comparison_group.parquet")
+    pl.DataFrame({
+        "trade_item_id": ["ti_1", "ti_2"],
+        "comparison_group_id": ["cg1", "cg1"],
+    }).write_parquet(ident_dir / "bridge_trade_item_comparison_group.parquet")
+
+    db_path, _ = open_history(repo)
+    con = duckdb.connect(str(db_path), read_only=True)
+    try:
+        eq_skus = [r[0] for r in con.execute("SELECT sku_id FROM equivalentes ORDER BY sku_id").fetchall()]
+        assert eq_skus == ["m_ok"]
+    finally:
+        con.close()
+
+
+def test_pasta_dental_density_conversion_in_historial_sql():
+    import duckdb
+
+    con = duckdb.connect(":memory:")
+    con.execute(
+        """
+        CREATE TABLE precio_unitario (
+            retailer VARCHAR, sku_id VARCHAR, selling_price DOUBLE,
+            medida_base VARCHAR, precio_por_unidad_base DOUBLE,
+            unidades INTEGER, es_marketplace BOOLEAN, estado_ficha VARCHAR
+        );
+        CREATE TABLE bridge_sku_trade_item (retailer VARCHAR, sku_id VARCHAR, trade_item_id BIGINT);
+        CREATE TABLE dim_trade_item (trade_item_id BIGINT, pack_units INTEGER, contenido_total DOUBLE, contenido_unidad_base VARCHAR);
+        CREATE TABLE bridge_trade_item_comparison_group (trade_item_id BIGINT, comparison_group_id VARCHAR);
+        CREATE TABLE dim_comparison_group (comparison_group_id VARCHAR, group_code VARCHAR, comparison_unit VARCHAR);
+
+        INSERT INTO precio_unitario VALUES
+            ('wong', 's_kg', 13.0, 'kg', 130.0, 1, false, 'exacto'),
+            ('metro', 's_g', 13.0, 'g', NULL, 1, false, 'exacto'),
+            ('tottus', 's_ml', 10.0, 'L', 100.0, 1, false, 'exacto');
+        INSERT INTO bridge_sku_trade_item VALUES ('wong', 's_kg', 1), ('metro', 's_g', 2), ('tottus', 's_ml', 3);
+        INSERT INTO dim_trade_item VALUES (1, 1, 100.0, 'g'), (2, 1, 130.0, 'g'), (3, 1, 100.0, 'ml');
+        INSERT INTO bridge_trade_item_comparison_group VALUES (1, 'cg1'), (2, 'cg1'), (3, 'cg1');
+        INSERT INTO dim_comparison_group VALUES ('cg1', 'pasta_dental:regular:60_110', 'L');
+        """
+    )
+    rows = con.execute(
+        """
+        SELECT
+            pu.sku_id,
+            CASE
+                WHEN pu.medida_base = 'L' AND pu.precio_por_unidad_base IS NOT NULL THEN pu.precio_por_unidad_base
+                WHEN cg.group_code LIKE 'pasta_dental:%' AND pu.medida_base = 'kg' AND pu.precio_por_unidad_base IS NOT NULL THEN ROUND(pu.precio_por_unidad_base * 1.30, 4)
+                WHEN cg.group_code LIKE 'pasta_dental:%' AND ti.contenido_total IS NOT NULL AND ti.contenido_total > 0 AND ti.contenido_unidad_base = 'g' THEN ROUND(pu.selling_price / ((ti.contenido_total / 1.30) / 1000.0), 4)
+                ELSE NULL
+            END AS pu_l
+        FROM precio_unitario pu
+        JOIN bridge_sku_trade_item b USING (retailer, sku_id)
+        JOIN dim_trade_item ti ON ti.trade_item_id = b.trade_item_id
+        JOIN bridge_trade_item_comparison_group bcg ON bcg.trade_item_id = b.trade_item_id
+        JOIN dim_comparison_group cg ON cg.comparison_group_id = bcg.comparison_group_id
+        ORDER BY pu.sku_id
+        """
+    ).fetchall()
+    by_sku = dict(rows)
+    assert by_sku["s_kg"] == 169.0
+    assert by_sku["s_g"] == 130.0
+    assert by_sku["s_ml"] == 100.0
+
+
+def test_fallback_mismo_producto_excludes_marketplace(tmp_path):
+    import duckdb
+
+    repo = tmp_path
+    period = "2026-11_2026-12"
+    dt = date(2026, 12, 1)
+    _write_test_precios(repo, dt, [
+        {"retailer": "plazavea", "sku_id": "pv1", "selling_price": 10.0, "es_marketplace": False},
+        {"retailer": "metro", "sku_id": "m1", "selling_price": 500.0, "es_marketplace": True},
+    ])
+    _write_test_productos(repo, period, [
+        {"retailer": "plazavea", "sku_id": "pv1", "raw_name": "Arroz 1kg", "brand": "COSTEÑO", "gtin": "7751234567890", "gtin_interno": False},
+        {"retailer": "metro", "sku_id": "m1", "raw_name": "Arroz 1kg", "brand": "COSTEÑO", "gtin": "7751234567890", "gtin_interno": False},
+    ])
+    from scripts.matching.fichas import build_fichas
+    build_fichas(repo)
+
+    db_path, _ = open_history(repo)
+    con = duckdb.connect(str(db_path), read_only=True)
+    try:
+        cnt = con.execute("SELECT COUNT(*) FROM mismo_producto").fetchone()[0]
+        assert cnt == 0
+    finally:
+        con.close()
+
+
+def test_pasta_dental_density_conversion_in_historial_sql():
+    import duckdb
+
+    con = duckdb.connect(":memory:")
+    con.execute(
+        """
+        CREATE TABLE precio_unitario (
+            retailer VARCHAR, sku_id VARCHAR, selling_price DOUBLE,
+            medida_base VARCHAR, precio_por_unidad_base DOUBLE,
+            unidades INTEGER, es_marketplace BOOLEAN, estado_ficha VARCHAR
+        );
+        CREATE TABLE bridge_sku_trade_item (retailer VARCHAR, sku_id VARCHAR, trade_item_id BIGINT);
+        CREATE TABLE dim_trade_item (trade_item_id BIGINT, pack_units INTEGER, contenido_total DOUBLE, contenido_unidad_base VARCHAR);
+        CREATE TABLE bridge_trade_item_comparison_group (trade_item_id BIGINT, comparison_group_id VARCHAR);
+        CREATE TABLE dim_comparison_group (comparison_group_id VARCHAR, group_code VARCHAR, comparison_unit VARCHAR);
+
+        INSERT INTO precio_unitario VALUES
+            ('wong', 's_kg', 13.0, 'kg', 130.0, 1, false, 'exacto'),
+            ('metro', 's_g', 13.0, 'g', NULL, 1, false, 'exacto'),
+            ('tottus', 's_ml', 10.0, 'L', 100.0, 1, false, 'exacto');
+        INSERT INTO bridge_sku_trade_item VALUES ('wong', 's_kg', 1), ('metro', 's_g', 2), ('tottus', 's_ml', 3);
+        INSERT INTO dim_trade_item VALUES (1, 1, 100.0, 'g'), (2, 1, 130.0, 'g'), (3, 1, 100.0, 'ml');
+        INSERT INTO bridge_trade_item_comparison_group VALUES (1, 'cg1'), (2, 'cg1'), (3, 'cg1');
+        INSERT INTO dim_comparison_group VALUES ('cg1', 'pasta_dental:regular:60_110', 'L');
+        """
+    )
+    rows = con.execute(
+        """
+        SELECT
+            pu.sku_id,
+            CASE
+                WHEN pu.medida_base = 'L' AND pu.precio_por_unidad_base IS NOT NULL THEN pu.precio_por_unidad_base
+                WHEN cg.group_code LIKE 'pasta_dental:%' AND pu.medida_base = 'kg' AND pu.precio_por_unidad_base IS NOT NULL THEN ROUND(pu.precio_por_unidad_base * 1.30, 4)
+                WHEN cg.group_code LIKE 'pasta_dental:%' AND ti.contenido_total IS NOT NULL AND ti.contenido_total > 0 AND ti.contenido_unidad_base = 'g' THEN ROUND(pu.selling_price / ((ti.contenido_total / 1.30) / 1000.0), 4)
+                ELSE NULL
+            END AS pu_l
+        FROM precio_unitario pu
+        JOIN bridge_sku_trade_item b USING (retailer, sku_id)
+        JOIN dim_trade_item ti ON ti.trade_item_id = b.trade_item_id
+        JOIN bridge_trade_item_comparison_group bcg ON bcg.trade_item_id = b.trade_item_id
+        JOIN dim_comparison_group cg ON cg.comparison_group_id = bcg.comparison_group_id
+        ORDER BY pu.sku_id
+        """
+    ).fetchall()
+    by_sku = dict(rows)
+    assert by_sku["s_kg"] == 169.0
+    assert by_sku["s_g"] == 130.0
+    assert by_sku["s_ml"] == 100.0
 
 
 

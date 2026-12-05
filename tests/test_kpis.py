@@ -126,6 +126,9 @@ def _make_dummy_env(repo: Path) -> None:
         "last_seen": [date(2026, 11, 15), date(2026, 11, 16), date(2026, 11, 16)],
         "gtin": ["07750123456789", None, "07759999999999"],
         "gtin_interno": [False, None, False],
+        "last_seller_id": ["1", "1", "1"],
+        "es_marketplace": [False, False, False],
+        "departamento": ["Abarrotes", "Abarrotes", "Abarrotes"],
     }
     pq.write_table(
         pa.Table.from_pydict(prod_data, schema=PRODUCTOS_SCHEMA),

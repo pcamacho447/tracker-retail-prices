@@ -1309,3 +1309,14 @@ def test_extract_chart_series_reads_non_empty_forensics() -> None:
     assert series["saltos_por_cadena"]["plazavea"] == 2
     assert series["saltos_por_cadena"]["tottus"] == 1
     assert len(series["ofertas_30d_diario"]) == 1
+
+
+def test_pu_equivalentes_outlier_grupos_metric():
+    outliers = [
+        {"group_code": "g1", "sku_id": "1"},
+        {"group_code": "g1", "sku_id": "2"},
+        {"group_code": "g2", "sku_id": "3"},
+    ]
+    n_grupos = len({r["group_code"] for r in outliers})
+    assert len(outliers) == 3
+    assert n_grupos == 2

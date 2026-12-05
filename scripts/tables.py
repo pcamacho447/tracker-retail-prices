@@ -106,6 +106,9 @@ PRODUCTOS_SCHEMA: pa.Schema = pa.schema([
     pa.field("last_seen", pa.date32()),
     pa.field("gtin", pa.string()),
     pa.field("gtin_interno", pa.bool_()),
+    pa.field("last_seller_id", pa.string()),
+    pa.field("es_marketplace", pa.bool_()),
+    pa.field("departamento", pa.string()),
 ])
 
 
@@ -383,7 +386,9 @@ def build_day_tables(repo: Path, dt: date) -> dict[str, int]:
             category_path,
             measurement_unit,
             CAST(unit_multiplier AS DOUBLE) as unit_multiplier,
-            product_url
+            product_url,
+            CAST(seller_id AS VARCHAR) as last_seller_id,
+            query_term
         FROM (
             SELECT
                 retailer,
@@ -396,6 +401,8 @@ def build_day_tables(repo: Path, dt: date) -> dict[str, int]:
                 measurement_unit,
                 unit_multiplier,
                 product_url,
+                seller_id,
+                query_term,
                 ROW_NUMBER() OVER (
                     PARTITION BY retailer, sku_id
                     ORDER BY scraped_at DESC
@@ -407,10 +414,25 @@ def build_day_tables(repo: Path, dt: date) -> dict[str, int]:
     )
 
     if prod_target.exists():
+        existing_cols = set(pq.read_schema(prod_target).names)
+        e_gtin_expr = "gtin" if "gtin" in existing_cols else "CAST(NULL AS VARCHAR) AS gtin"
+        e_gtin_int_expr = "gtin_interno" if "gtin_interno" in existing_cols else "CAST(NULL AS BOOLEAN) AS gtin_interno"
+        e_seller_expr = "last_seller_id" if "last_seller_id" in existing_cols else "CAST(NULL AS VARCHAR) AS last_seller_id"
+        e_mkt_expr = "es_marketplace" if "es_marketplace" in existing_cols else "CAST(NULL AS BOOLEAN) AS es_marketplace"
+        e_dept_expr = "departamento" if "departamento" in existing_cols else "CAST(NULL AS VARCHAR) AS departamento"
         con.execute(
             f"""
             CREATE TEMP TABLE existing_prod AS
-            SELECT * FROM read_parquet('{prod_target}')
+            SELECT
+                retailer, sku_id, product_id, ean, raw_name, brand,
+                category_path, measurement_unit, unit_multiplier, product_url,
+                first_seen, last_seen,
+                {e_gtin_expr},
+                {e_gtin_int_expr},
+                {e_seller_expr},
+                {e_mkt_expr},
+                {e_dept_expr}
+            FROM read_parquet('{prod_target}')
             """
         )
         merge_sql = f"""
@@ -476,7 +498,23 @@ def build_day_tables(repo: Path, dt: date) -> dict[str, int]:
                 WHEN d.sku_id IS NULL THEN e.last_seen
                 WHEN CAST('{dt}' AS DATE) > e.last_seen THEN CAST('{dt}' AS DATE)
                 ELSE e.last_seen
-            END AS last_seen
+            END AS last_seen,
+            CASE
+                WHEN d.sku_id IS NULL THEN e.last_seller_id
+                WHEN e.sku_id IS NULL THEN d.last_seller_id
+                WHEN CAST('{dt}' AS DATE) >= e.last_seen THEN COALESCE(d.last_seller_id, e.last_seller_id)
+                ELSE e.last_seller_id
+            END AS last_seller_id,
+            CASE
+                WHEN d.sku_id IS NULL THEN FALSE
+                WHEN e.sku_id IS NULL THEN TRUE
+                WHEN CAST('{dt}' AS DATE) >= e.last_seen THEN TRUE
+                ELSE FALSE
+            END AS _use_day_attrs,
+            d.last_seller_id AS _day_seller_id,
+            d.query_term AS _day_query_term,
+            e.es_marketplace AS _prev_es_marketplace,
+            e.departamento AS _prev_departamento
         FROM existing_prod e
         FULL OUTER JOIN day_prod d
             ON e.retailer = d.retailer AND e.sku_id = d.sku_id
@@ -497,7 +535,13 @@ def build_day_tables(repo: Path, dt: date) -> dict[str, int]:
             unit_multiplier,
             product_url,
             CAST('{dt}' AS DATE) AS first_seen,
-            CAST('{dt}' AS DATE) AS last_seen
+            CAST('{dt}' AS DATE) AS last_seen,
+            last_seller_id,
+            TRUE AS _use_day_attrs,
+            last_seller_id AS _day_seller_id,
+            query_term AS _day_query_term,
+            CAST(NULL AS BOOLEAN) AS _prev_es_marketplace,
+            CAST(NULL AS VARCHAR) AS _prev_departamento
         FROM day_prod
         ORDER BY retailer, sku_id
         """
@@ -509,9 +553,42 @@ def build_day_tables(repo: Path, dt: date) -> dict[str, int]:
         (g[1] == "2") if g is not None else None
         for g in gtin_list
     ]
+    rets_list = prod_reader["retailer"].to_pylist()
+    cpaths_list = prod_reader["category_path"].to_pylist()
+    use_day_list = prod_reader["_use_day_attrs"].to_pylist()
+    day_sid_list = prod_reader["_day_seller_id"].to_pylist()
+    day_qterm_list = prod_reader["_day_query_term"].to_pylist()
+    prev_mkt_list = prod_reader["_prev_es_marketplace"].to_pylist()
+    prev_dept_list = prod_reader["_prev_departamento"].to_pylist()
+
+    es_mkt_list: list[bool | None] = []
+    dept_list: list[str | None] = []
+    for ret, cpath, use_day, day_sid, day_qt, prev_mkt, prev_dept in zip(
+        rets_list, cpaths_list, use_day_list, day_sid_list, day_qterm_list, prev_mkt_list, prev_dept_list,
+        strict=True,
+    ):
+        if use_day:
+            if day_sid is not None:
+                es_mkt_list.append(bool(day_sid != OWN_SELLERS.get(ret)))
+            else:
+                es_mkt_list.append(prev_mkt)
+            dept_list.append(department_of(ret, cpath, day_qt) or prev_dept)
+        else:
+            es_mkt_list.append(prev_mkt)
+            dept_list.append(prev_dept)
+
+    prod_base = prod_reader.drop_columns([
+        "_use_day_attrs", "_day_seller_id", "_day_query_term", "_prev_es_marketplace", "_prev_departamento",
+    ])
+    # Reordenar: last_seller_id va después de gtin_interno en PRODUCTOS_SCHEMA
+    last_sid_col = prod_base["last_seller_id"]
+    prod_base = prod_base.drop_columns(["last_seller_id"])
     prod_table = (
-        prod_reader.append_column("gtin", pa.array(gtin_list, type=pa.string()))
+        prod_base.append_column("gtin", pa.array(gtin_list, type=pa.string()))
         .append_column("gtin_interno", pa.array(gtin_interno_list, type=pa.bool_()))
+        .append_column("last_seller_id", last_sid_col)
+        .append_column("es_marketplace", pa.array(es_mkt_list, type=pa.bool_()))
+        .append_column("departamento", pa.array(dept_list, type=pa.string()))
         .cast(PRODUCTOS_SCHEMA)
     )
     pq.write_table(prod_table, tmp_prod, compression="zstd")
@@ -657,6 +734,13 @@ def package_period(repo: Path, period: str) -> Path:
                 gtin_list = prod_table["gtin"].to_pylist()
                 gtin_interno_list = [(g[1] == "2") if g is not None else None for g in gtin_list]
                 prod_table = prod_table.append_column("gtin_interno", pa.array(gtin_interno_list, type=pa.bool_()))
+            n_prod = len(prod_table)
+            if "last_seller_id" not in prod_table.column_names:
+                prod_table = prod_table.append_column("last_seller_id", pa.nulls(n_prod, type=pa.string()))
+            if "es_marketplace" not in prod_table.column_names:
+                prod_table = prod_table.append_column("es_marketplace", pa.nulls(n_prod, type=pa.bool_()))
+            if "departamento" not in prod_table.column_names:
+                prod_table = prod_table.append_column("departamento", pa.nulls(n_prod, type=pa.string()))
             prod_table = prod_table.cast(PRODUCTOS_SCHEMA)
             pq.write_table(prod_table, dst_prod, compression="zstd")
         else:
@@ -679,6 +763,9 @@ def package_period(repo: Path, period: str) -> Path:
                 pa.array([], type=pa.date32()),
                 pa.array([], type=pa.string()),
                 pa.array([], type=pa.bool_()),
+                pa.array([], type=pa.string()),
+                pa.array([], type=pa.bool_()),
+                pa.array([], type=pa.string()),
             ],
             schema=PRODUCTOS_SCHEMA,
         )

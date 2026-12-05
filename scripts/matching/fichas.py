@@ -15,6 +15,7 @@ import polars as pl
 
 from scripts.matching import RulesBundle, load_rules
 from scripts.matching.extractor import CompiledRules, extract_record_v1
+from scripts.matching.plausibilidad import CompiledTaxonomyRules, classify_taxonomy_plausibility
 
 LIMA_TZ = timezone(timedelta(hours=-5))
 _RE_WS = re.compile(r"\s+")
@@ -48,6 +49,9 @@ FICHAS_SCHEMA: dict[str, pl.DataType | type[pl.DataType]] = {
     "envase_estado": pl.String,
     "tokens_sin_explicar": pl.List(pl.String),
     "estado_ficha": pl.String,
+    "clase_taxonomia": pl.String,
+    "es_fmcg_core": pl.Boolean,
+    "motivo_taxonomia": pl.String,
 }
 
 
@@ -230,11 +234,13 @@ def build_fichas(
     dt: str | None = None,
     dry_run: bool = False,
     out_path: Path | None = None,
+    force: bool = False,
 ) -> dict[str, Any]:
     """Construye o actualiza incrementalmente data/tablas/fichas/fichas.parquet."""
     repo = Path(repo).resolve()
     bundle = rules if rules is not None else load_rules()
     compiled = CompiledRules(bundle)
+    taxo_rules = CompiledTaxonomyRules(bundle.plausibilidad_taxonomia)
     target = out_path if out_path is not None else (repo / "data" / "tablas" / "fichas" / "fichas.parquet")
 
     df_prods = load_products_catalog(repo)
@@ -247,7 +253,7 @@ def build_fichas(
             prev_by_key[(str(row["retailer"]), str(row["sku_id"]))] = row
 
     now_iso = datetime.now(LIMA_TZ).isoformat()
-    critical_cols = ("marca_norm", "combo", "al_peso", "unidades", "contenido_total", "contenido_unidad_base", "envase")
+    critical_cols = ("marca_norm", "combo", "al_peso", "unidades", "contenido_total", "contenido_unidad_base", "envase", "clase_taxonomia")
 
     new_rows: list[dict[str, Any]] = []
     seen_keys: set[tuple[str, str]] = set()
@@ -282,7 +288,13 @@ def build_fichas(
             orig_unid,
         )
 
-        if prev is not None and prev.get("huella") == huella and prev.get("version_reglas") == bundle.version:
+        if (
+            not force
+            and prev is not None
+            and prev.get("huella") == huella
+            and prev.get("version_reglas") == bundle.version
+            and all(k in prev for k in FICHAS_SCHEMA)
+        ):
             n_reused += 1
             new_rows.append(prev)
             continue
@@ -292,6 +304,21 @@ def build_fichas(
             prod.get("brand"),
             prod.get("measurement_unit"),
             compiled,
+            orig_attrs={
+                "orig_tipo_producto": orig_tipo,
+                "orig_contenido_neto": orig_cont,
+                "orig_presentacion": orig_pres,
+                "orig_unidades_pack": orig_unid,
+            },
+        )
+        taxo = classify_taxonomy_plausibility(
+            retailer=ret,
+            raw_name=prod.get("raw_name"),
+            brand=prod.get("brand"),
+            category_path=prod.get("category_path"),
+            departamento=None,
+            orig_tipo_producto=orig_tipo,
+            rules=taxo_rules,
         )
         row_out = {
             "retailer": ret,
@@ -322,6 +349,9 @@ def build_fichas(
             "envase_estado": ext["envase_estado"],
             "tokens_sin_explicar": ext["tokens_sin_explicar"],
             "estado_ficha": _estado_ficha(ext),
+            "clase_taxonomia": taxo.clase_taxonomia,
+            "es_fmcg_core": taxo.es_fmcg_core,
+            "motivo_taxonomia": taxo.motivo_taxonomia,
         }
         new_rows.append(row_out)
 
@@ -336,7 +366,11 @@ def build_fichas(
     n_preserved_hist = 0
     for key, prev_row in prev_by_key.items():
         if key not in seen_keys:
-            new_rows.append(prev_row)
+            row_copy = dict(prev_row)
+            row_copy.setdefault("clase_taxonomia", "fmcg_valido")
+            row_copy.setdefault("es_fmcg_core", True)
+            row_copy.setdefault("motivo_taxonomia", None)
+            new_rows.append(row_copy)
             n_preserved_hist += 1
     new_rows.sort(key=lambda r: (str(r["retailer"]), str(r["sku_id"])))
 
@@ -372,9 +406,10 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--repo", default=".", help="Raíz del repositorio")
     parser.add_argument("--dt", default=None, help="Fecha YYYY-MM-DD de bronze para atributos de origen (opcional)")
     parser.add_argument("--dry-run", action="store_true", help="Mostrar cambios sin escribir a disco")
+    parser.add_argument("--force", action="store_true", help="Reprocesar todas las fichas ignorando caché")
     args = parser.parse_args(argv)
 
-    stats = build_fichas(Path(args.repo), dt=args.dt, dry_run=args.dry_run)
+    stats = build_fichas(Path(args.repo), dt=args.dt, dry_run=args.dry_run, force=args.force)
     prefix = "[DRY-RUN] " if stats["dry_run"] else ""
     print(f"{prefix}Fichas v1 ({stats['version_reglas']}): total={stats['total']} nuevos={stats['nuevos']} reprocesados={stats['reprocesados']} sin_cambios={stats['sin_cambios']} cambios_criticos={stats['cambios_atributos_criticos']}")
     print(f"  Estados: ok={stats['estado']['ok']} parcial={stats['estado']['parcial']} ambiguo={stats['estado']['ambiguo']}")

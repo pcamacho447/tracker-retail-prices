@@ -23,10 +23,10 @@ _RE_DOSAGE_CONTEXT = re.compile(
 )
 _RE_EACH_UNIT_HINT = re.compile(r"\b(?:c\s*u|cada\s+uno|cada\s+una|por\s+sobre|por\s+bolsita|por\s+unidad)\b")
 _RE_TYPO_ML_CONTEXT = re.compile(
-    r"\b(?:pisco|ron|whisky|vino|vodka|tequila|gin|cerveza|espumante|champagne|licor|quitamanchas|detergente|suavizante|lejia|limpiador|lavavajillas|desinfectante|shampoo|acondicionador|agua|gaseosa|jugo|leche|aceite(?!\s+esencial))\b"
+    r"\b(?:pisco|ron|whisky|vino|vodka|tequila|gin|cerveza|espumante|champagne|licor|quitamanchas|detergente|suavizante|lejia|limpiador|lavavajillas|desinfectante|shampoo|acondicionador|jabon|agua|gaseosa|jugo|leche|aceite(?!\s+esencial))\b"
 )
 _RE_TYPO_G_GROCERY = re.compile(
-    r"\b(?:harina|arroz|azucar|avena|fideo|tallarin|pasta|menestra|lenteja|frejol|quinua|sal|detergente)\b"
+    r"\b(?:harina|arroz|azucar|avena|fideo|tallarin|pasta|menestra|lenteja|frejol|quinua|sal|detergente|yogurt?|leche|queso|mantequilla)\b"
 )
 _RE_TYPO_G_PET_DRY = re.compile(
     r"\b(?:alimento\s+para\s+perros|alimento\s+para\s+gatos|comida\s+para\s+perros|dog\s+chow|cat\s+chow|ricocan|mimaskot|pedigree)\b"
@@ -116,6 +116,8 @@ class CompiledRules:
 
         num = r"(\d+(?:\.\d+)?)"
         self.re_mult = re.compile(rf"\b(\d+)\s*x\s*{num}\s*({all_mv})\b")
+        self.re_mult_rev = re.compile(rf"\b{num}\s*({all_mv})\s*x\s*(\d+)\s*(?:(?:{cu_pat})\b|\b)")
+        self.re_x_glued_content = re.compile(rf"\bx(\d+(?:\.\d+)?)\s*({all_mv})\b")
         self.re_content = re.compile(rf"\b{num}\s*({all_mv})\b")
         self.re_longitud = re.compile(rf"\b{num}\s*({all_lv})\b") if long_units else None
         self.re_count = re.compile(rf"(?:\b|\bx\s*)(\d+)\s*({cu_pat})\b")
@@ -141,6 +143,9 @@ class CompiledRules:
         self.marcas_genericas = frozenset(brand_key_norm(w) for w in m.get("genericas", []))
         self.marcas_alias: dict[str, str] = {brand_key_norm(k): brand_key_norm(v) for k, v in m.get("alias", {}).items()}
         self.marcas_submarcas: dict[str, str] = {brand_key_norm(k): brand_key_norm(v) for k, v in m.get("submarcas", {}).items()}
+        self.madre_to_submarcas: dict[str, set[str]] = {}
+        for sub_k, madre_v in self.marcas_submarcas.items():
+            self.madre_to_submarcas.setdefault(madre_v, set()).add(sub_k)
         self.marcas_propias: frozenset[str] = frozenset(brand_key_norm(w) for w in m.get("marcas_propias", []))
 
         # Stopwords y variantes
@@ -221,6 +226,7 @@ def extract_record_v1(
     brand: str | None,
     measurement_unit: str | None = None,
     compiled: CompiledRules | None = None,
+    orig_attrs: dict[str, Any] | None = None,
 ) -> dict[str, Any]:
     """Extrae atributos estructurados, estados y cobertura léxica de un producto."""
     if compiled is None:
@@ -267,6 +273,7 @@ def extract_record_v1(
     allow_longitud = any(ctx in nn for ctx in compiled.contextos_longitud)
     if not allow_longitud and compiled.re_longitud is not None:
         nn_nodim = compiled.re_longitud.sub(" ", nn_nodim)
+    nn_nodim = compiled.re_x_glued_content.sub(r"x \1 \2", nn_nodim)
 
     # Descartar "7 oz" cuando el producto es un vaso/taza/termo (capacidad del recipiente, no contenido neto)
     descartar_oz = any(re.search(rf"\b{re.escape(w)}\b", nn) for w in compiled.contextos_descartar_oz)
@@ -351,17 +358,53 @@ def extract_record_v1(
                         break
 
         # Resolver prioridad de unidades:
-        # - "Pack x2 Sixpack" (packn explícito + pack_word): si hay "pack x2" antes de sixpack, el comprador compra 2 packs (packn_val), pero en general mult_matches > packn_val > pack_word_val > cnt_val > 1
         valid_mults = []
+        pet_promo_kg: tuple[int, str] | None = None
+        is_pet_context = bool(
+            _RE_TYPO_G_PET_DRY.search(nn)
+            or re.search(r"\b(?:alimento|comida|perros?|gatos?|mascotas?)\b", nn)
+        )
         for m_cand in mult_matches:
             u_c = int(m_cand.group(1))
             v_c = float(m_cand.group(2))
             u_raw_c = m_cand.group(3)
             _, u_fac_c = compiled.contenido_map[u_raw_c]
+            if (
+                is_pet_context
+                and u_raw_c in ("kg", "k", "kilo", "kilos")
+                and v_c == int(v_c)
+                and 1 <= v_c <= 20
+                and u_c > v_c
+                and u_c <= v_c + 5
+            ):
+                pet_promo_kg = (u_c, u_raw_c)
+                continue
             if 1 <= u_c <= 5000 and 0 < v_c < 1_000_000 and (v_c * u_fac_c * u_c) < 10_000_000:
                 valid_mults.append(m_cand)
 
-        if valid_mults:
+        rev_matches = []
+        if not valid_mults and pet_promo_kg is None:
+            for mr in compiled.re_mult_rev.finditer(nn_nodim):
+                v_r = float(mr.group(1))
+                u_raw_r = mr.group(2)
+                u_r = int(mr.group(3))
+                u_base_r, u_fac_r = compiled.contenido_map[u_raw_r]
+                if descartar_oz and u_base_r == "oz":
+                    continue
+                if 2 <= u_r <= 5000 and 0 < v_r < 1_000_000 and (v_r * u_fac_r * u_r) < 10_000_000:
+                    rev_matches.append(mr)
+
+        if pet_promo_kg is not None:
+            kg_val, kg_raw = pet_promo_kg
+            unidades = 1
+            unidades_estado = "ok"
+            contenido_valor = float(kg_val)
+            contenido_unidad = kg_raw
+            contenido_unidad_base = "g"
+            contenido_es = "unidad"
+            contenido_total = round(float(kg_val) * 1000.0, 3)
+            contenido_estado = "ok"
+        elif valid_mults:
             m0 = valid_mults[0]
             unidades = int(m0.group(1))
             unidades_estado = "ok"
@@ -374,8 +417,31 @@ def extract_record_v1(
             contenido_es = "unidad"
             contenido_total = round(val_num * u_fac * unidades, 3)
             contenido_estado = "ok"
+        elif rev_matches:
+            mr0 = rev_matches[0]
+            val_num = float(mr0.group(1))
+            u_raw = mr0.group(2)
+            unidades = int(mr0.group(3))
+            unidades_estado = "ok"
+            u_base, u_fac = compiled.contenido_map[u_raw]
+            contenido_valor = val_num
+            contenido_unidad = u_raw
+            contenido_unidad_base = u_base
+            contenido_es = "unidad"
+            contenido_total = round(val_num * u_fac * unidades, 3)
+            contenido_estado = "ok"
         else:
-            if packn_val is not None:
+            if (
+                packn_val is not None
+                and pack_word_val is not None
+                and packn_val >= 2
+                and pack_word_val >= 2
+                and packn_val != pack_word_val
+                and (packn_val * pack_word_val) <= 144
+            ):
+                unidades = packn_val * pack_word_val
+                unidades_estado = "ok"
+            elif packn_val is not None:
                 unidades = packn_val
                 unidades_estado = "ok"
             elif pack_word_val is not None:
@@ -506,6 +572,62 @@ def extract_record_v1(
                 contenido_total = round(v_base * float(unidades or 1), 3)
                 contenido_estado = "ok"
 
+    # 6.5 Respaldo conservador con atributos estructurados de Bronze (solo si el título los omitió)
+    if orig_attrs and not is_combo and not is_al_peso:
+        if envase is None and orig_attrs.get("orig_presentacion"):
+            pres_norm = norm_text(orig_attrs.get("orig_presentacion"))
+            for cls_name, pat, _ in compiled.envase_patterns:
+                if pat.search(pres_norm):
+                    envase = cls_name
+                    envase_estado = "ok"
+                    break
+
+        if (
+            unidades == 1
+            and unidades_estado == "ok"
+            and orig_attrs.get("orig_unidades_pack") is not None
+            and packn_val is None
+            and pack_word_val is None
+            and cnt_val is None
+            and not valid_mults
+            and not rev_matches
+        ):
+            m_up = re.search(r"\b(\d+)\b", str(orig_attrs.get("orig_unidades_pack")))
+            if m_up:
+                up_val = int(m_up.group(1))
+                if 2 <= up_val <= 500:
+                    unidades = up_val
+                    if (
+                        contenido_estado == "ok"
+                        and contenido_es == "unidad"
+                        and contenido_valor is not None
+                        and contenido_unidad in compiled.contenido_map
+                    ):
+                        _, u_fac_fb = compiled.contenido_map[contenido_unidad]
+                        contenido_total = round(float(contenido_valor) * u_fac_fb * unidades, 3)
+
+        if contenido_estado == "desconocido" and orig_attrs.get("orig_contenido_neto"):
+            cn_norm = norm_text(orig_attrs.get("orig_contenido_neto"))
+            m_cn = compiled.re_content.search(cn_norm)
+            if m_cn:
+                v_cn = float(m_cn.group(1))
+                u_cn = m_cn.group(2)
+                u_base_cn, u_fac_cn = compiled.contenido_map[u_cn]
+                v_base_cn = round(v_cn * u_fac_cn, 3)
+                has_cu = unidades is not None and unidades > 1
+                if (
+                    0 < v_cn < 1_000_000
+                    and v_base_cn < 10_000_000
+                    and not _is_dosage_mg(nn, u_cn, v_base_cn, has_cu)
+                    and not _is_implausible_retailer_unit_typo(nn, u_base_cn, v_base_cn)
+                ):
+                    contenido_valor = v_cn
+                    contenido_unidad = u_cn
+                    contenido_unidad_base = u_base_cn
+                    contenido_es = "unidad"
+                    contenido_total = round(v_base_cn * float(unidades or 1), 3)
+                    contenido_estado = "ok"
+
     # 7. Medida base y factor para precio unitario (kg, L o u)
     medida_base: str | None = None
     factor_base: float | None = None
@@ -528,7 +650,9 @@ def extract_record_v1(
     # Quitar los spans explicados de cantidad/pack/longitud/dimensión
     nn_for_tokens = _RE_DIM_3D.sub(" ", nn)
     nn_for_tokens = _RE_DIM_MM.sub(" ", nn_for_tokens)
+    nn_for_tokens = compiled.re_x_glued_content.sub(r"x \1 \2", nn_for_tokens)
     nn_for_tokens = compiled.re_mult.sub(" ", nn_for_tokens)
+    nn_for_tokens = compiled.re_mult_rev.sub(" ", nn_for_tokens)
     nn_for_tokens = compiled.re_content.sub(" ", nn_for_tokens)
     nn_for_tokens = compiled.re_count.sub(" ", nn_for_tokens)
     if compiled.re_longitud is not None:
@@ -539,6 +663,7 @@ def extract_record_v1(
         brand_toks.add(marca_norm)
     if marca_madre:
         brand_toks.add(marca_madre)
+        brand_toks.update(compiled.madre_to_submarcas.get(marca_madre, ()))
 
     pack_word_toks = {t for w in compiled.pack_palabras for t in w.split()}
 

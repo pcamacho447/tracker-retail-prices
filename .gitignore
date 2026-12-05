@@ -27,8 +27,10 @@ models/
 *.ipynb
 .ipynb_checkpoints/
 *.md
-!README.md
+!/README.md
 
 # OS / Editor
 .DS_Store
 *.swp
+
+catboost_info/

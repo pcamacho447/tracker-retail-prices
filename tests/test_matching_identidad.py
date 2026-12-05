@@ -229,3 +229,118 @@ def test_human_match_non_critical_change_refreshes_without_queue():
     assert p2.decisions_fingerprint_refresh == 1
     assert p2.decisions_keep_human == 0
     assert p2.queued_review == 0
+
+
+def test_dismiss_marketplace_queue_fails_fast_without_004(monkeypatch):
+    import pytest
+    from scripts.matching.db import PostgresError
+    from scripts.matching.identidad import dismiss_marketplace_queue
+
+    monkeypatch.setattr("scripts.matching.identidad.has_columns", lambda *a, **k: False)
+    with pytest.raises(PostgresError, match="make identidad-migrate"):
+        dismiss_marketplace_queue()
+
+
+def test_plan_identity_updates_channel_flip_provisional_backfill_and_no_mutation():
+    from scripts.matching.fichas import compute_fingerprint
+    from scripts.matching.identidad import plan_identity_updates
+
+    rules = load_rules()
+    raw_name = "Leche Gloria Entera 400g"
+    huella = compute_fingerprint(raw_name, "Gloria", "lacteos", None, False, None, None, None, None)
+
+    active_bridges = {
+        ("falabella", "f1"): {
+            "bridge_id": 10,
+            "retailer": "falabella",
+            "sku_id": "f1",
+            "trade_item_id": "ti-1",
+            "match_method": "PROVISIONAL",
+            "confidence_score": 0.5,
+            "match_status": "provisional",
+            "rule_version": rules.version,
+            "sku_fingerprint": huella,
+            "is_store_duplicate": False,
+            "channel": "own",
+            "provisional_reason": "sin_gtin",
+            "critical_sig": "sig-1",
+        },
+        ("plazavea", "p1"): {
+            "bridge_id": 11,
+            "retailer": "plazavea",
+            "sku_id": "p1",
+            "trade_item_id": "ti-2",
+            "match_method": "PROVISIONAL",
+            "confidence_score": 0.5,
+            "match_status": "provisional",
+            "rule_version": rules.version,
+            "sku_fingerprint": huella,
+            "is_store_duplicate": False,
+            "channel": "own",
+            "provisional_reason": None,
+            "critical_sig": "sig-2",
+        },
+    }
+    snapshot = {k: dict(v) for k, v in active_bridges.items()}
+    existing_tis = {
+        "ti-1": {
+            "trade_item_id": "ti-1", "gtin": None, "brand": "GLORIA", "marca_madre": "GLORIA",
+            "commercial_description": raw_name, "net_quantity": "400", "net_quantity_unit": "g",
+            "pack_units": 1, "presentation": "lata", "product_type": "leche", "variant": "entera",
+            "estado": "provisional", "rule_version": rules.version, "exact_key": "k1",
+            "combo": False, "al_peso": False, "contenido_total": 400.0, "contenido_unidad_base": "g",
+            "core_key": "c1", "is_marketplace_only": False, "es_marca_propia": False,
+        },
+        "ti-2": {
+            "trade_item_id": "ti-2", "gtin": None, "brand": "GLORIA", "marca_madre": "GLORIA",
+            "commercial_description": raw_name, "net_quantity": "400", "net_quantity_unit": "g",
+            "pack_units": 1, "presentation": "lata", "product_type": "leche", "variant": "entera",
+            "estado": "provisional", "rule_version": rules.version, "exact_key": "k2",
+            "combo": False, "al_peso": False, "contenido_total": 400.0, "contenido_unidad_base": "g",
+            "core_key": "c2", "is_marketplace_only": False, "es_marca_propia": False,
+        },
+    }
+
+    sku_records = [
+        {
+            "retailer": "falabella", "sku_id": "f1", "raw_name": raw_name,
+            "brand": "Gloria", "category_path": "lacteos", "mkt": True, "huella": huella,
+        },
+        {
+            "retailer": "plazavea", "sku_id": "p1", "raw_name": raw_name,
+            "brand": "Gloria", "category_path": "lacteos", "mkt": False, "huella": huella,
+        },
+    ]
+
+    plan = plan_identity_updates(
+        sku_records,
+        active_bridges=active_bridges,
+        existing_trade_items=existing_tis,
+        existing_gtins={},
+        rules=rules,
+    )
+    assert active_bridges == snapshot
+    assert plan.skus_skipped == 0
+    assert 10 in plan.close_bridge_ids
+
+
+def test_apply_identity_plan_does_not_skip_when_only_promote_bridges(monkeypatch):
+    from scripts.matching.identidad import IdentityPlan, apply_identity_plan
+
+    called = {"count": 0}
+    monkeypatch.setattr(
+        "scripts.matching.identidad.execute_transaction_with_csv",
+        lambda *a, **k: called.__setitem__("count", called["count"] + 1) or "OK",
+    )
+
+    plan = IdentityPlan(
+        run_id="r1",
+        rule_version="v1",
+        rules_semver="1.0.0",
+        rules_hash="abc",
+        now_iso="2026-12-05T00:00:00-05:00",
+        skus_total=1,
+        promote_bridges=[{"bridge_id": 1, "decision_id": "d1"}],
+    )
+    apply_identity_plan(plan)
+    assert called["count"] == 1

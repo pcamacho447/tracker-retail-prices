@@ -78,10 +78,11 @@ def test_pg_migrations_identity_scd2_and_backup_rotation(tmp_path: Path) -> None
             "001_base_schema.sql",
             "002_e183_identidad.sql",
             "003_e185_align_varchar.sql",
+            "004_er_channel_provisional_audit.sql",
         ]
         m2 = apply_migrations(env=sb_env)
         assert m2["applied"] == []
-        assert len(m2["skipped"]) == 3
+        assert len(m2["skipped"]) == 4
 
         repo = tmp_path / "repo"
         d = date(2026, 11, 27)
@@ -201,5 +202,103 @@ def test_pg_migrations_identity_scd2_and_backup_rotation(tmp_path: Path) -> None
             "retail_intel_2026-11-22.dump",
             "retail_intel_2026-11-23.dump",
         ]
+    finally:
+        run_sql(f"DROP SCHEMA IF EXISTS {schema} CASCADE;", env=base_env)
+
+
+def test_pg_pilar2_marketplace_isolation_dismiss_and_toctou(tmp_path: Path) -> None:
+    from scripts.matching.equivalentes import sync_comparison_groups
+    from scripts.matching.identidad import apply_identity_plan, dismiss_marketplace_queue, plan_identity_updates
+
+    base_env = _pg_env_or_skip()
+    schema = f"ci_pilar2_test_{os.getpid()}_{int(time.time())}"
+    run_sql(f"CREATE SCHEMA {schema};", env=base_env)
+    sb_env = dict(base_env)
+    sb_env["PGOPTIONS"] = f"-c search_path={schema}"
+
+    try:
+        apply_migrations(env=sb_env)
+        repo = tmp_path / "repo"
+        d = date(2026, 12, 3)
+        prods = [
+            {
+                "retailer": "plazavea", "sku_id": "pv_mkt_1", "product_id": "p1",
+                "ean": "7751271001118", "raw_name": "Leche Evaporada Gloria Lata 400g",
+                "brand": "GLORIA", "category_path": "Lacteos", "measurement_unit": "un",
+                "unit_multiplier": 1.0, "product_url": "https://pv/1", "first_seen": d, "last_seen": d,
+                "gtin": "07751271001118", "gtin_interno": False,
+                "last_seller_id": "3p_1", "es_marketplace": True, "departamento": "Lacteos",
+            },
+            {
+                "retailer": "metro", "sku_id": "m_own_1", "product_id": "p2",
+                "ean": "7751271001118", "raw_name": "Leche Evaporada Gloria Lata 400g",
+                "brand": "GLORIA", "category_path": "Lacteos", "measurement_unit": "un",
+                "unit_multiplier": 1.0, "product_url": "https://metro/2", "first_seen": d, "last_seen": d,
+                "gtin": "07751271001118", "gtin_interno": False,
+                "last_seller_id": "1", "es_marketplace": False, "departamento": "Lacteos",
+            },
+        ]
+        precios = [
+            {
+                "dt": d, "retailer": "plazavea", "sku_id": "pv_mkt_1", "seller_name": "Seller 3P",
+                "category_path": "Lacteos", "list_price": 5.0, "selling_price": 5.0,
+                "card_price": None, "card_program": None, "promociones": [],
+                "seller_id": "3p_1", "es_marketplace": True, "departamento": "Lacteos",
+            },
+            {
+                "dt": d, "retailer": "metro", "sku_id": "m_own_1", "seller_name": "Metro",
+                "category_path": "Lacteos", "list_price": 4.5, "selling_price": 4.5,
+                "card_price": None, "card_program": None, "promociones": [],
+                "seller_id": "1", "es_marketplace": False, "departamento": "Lacteos",
+            },
+        ]
+        _write_catalog(repo, prods, precios)
+        st = run_identity_sync(repo, env=sb_env)
+        assert st["decisions"]["N1"] == 1
+        assert st["decisions"]["provisional"] == 1
+
+        br_rows = query_csv(
+            "SELECT retailer, match_method, channel, provisional_reason FROM bridge_sku_trade_item WHERE valid_to IS NULL ORDER BY retailer",
+            env=sb_env,
+        )
+        by_ret = {r["retailer"]: r for r in br_rows}
+        assert by_ret["plazavea"]["channel"] == "marketplace"
+        assert by_ret["plazavea"]["provisional_reason"] == "marketplace_isolated"
+        assert by_ret["metro"]["channel"] == "own"
+        assert by_ret["metro"]["match_method"] == "N1"
+
+        ti_mkt = query_csv("SELECT is_marketplace_only FROM dim_trade_item WHERE is_marketplace_only = TRUE", env=sb_env)
+        assert len(ti_mkt) == 1
+
+        sync_comparison_groups(repo, env=sb_env)
+        bcg_rows = query_csv("SELECT trade_item_id FROM bridge_trade_item_comparison_group", env=sb_env)
+        assert len(bcg_rows) <= 1
+
+        run_sql(
+            """
+            INSERT INTO match_review_queue (retailer, sku_id, candidate_trade_item_id, reason, priority, evidence, status)
+            VALUES
+              ('plazavea', 'pv_mkt_1', NULL, 'codigo_con_conflicto', 0.90, '{}'::jsonb, 'pending'),
+              ('metro', 'm_own_1', NULL, 'abstencion_n3', 0.85, '{}'::jsonb, 'pending');
+            """,
+            env=sb_env,
+        )
+        n_dismissed = dismiss_marketplace_queue(env=sb_env)
+        assert n_dismissed == 1
+        rem = query_csv("SELECT retailer, status FROM match_review_queue WHERE status = 'pending'", env=sb_env)
+        assert len(rem) == 1 and rem[0]["retailer"] == "metro"
+
+        run_sql(
+            "UPDATE bridge_sku_trade_item SET match_method = 'H' WHERE retailer = 'metro' AND sku_id = 'm_own_1' AND valid_to IS NULL;",
+            env=sb_env,
+        )
+        plan = plan_identity_updates([], active_bridges={}, existing_trade_items={}, existing_gtins={})
+        plan.close_bridge_ids.append(1)
+        apply_identity_plan(plan, env=sb_env)
+        h_check = query_csv(
+            "SELECT match_method FROM bridge_sku_trade_item WHERE retailer = 'metro' AND sku_id = 'm_own_1' AND valid_to IS NULL",
+            env=sb_env,
+        )
+        assert len(h_check) == 1 and h_check[0]["match_method"] == "H"
     finally:
         run_sql(f"DROP SCHEMA IF EXISTS {schema} CASCADE;", env=base_env)

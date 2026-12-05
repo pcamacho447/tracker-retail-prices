@@ -86,3 +86,8 @@ def test_build_fichas_incremental_idempotent_and_preserves_origin(tmp_path):
     st4 = build_fichas(repo)
     assert st4["reprocesados"] == 0
     assert st4["sin_cambios"] == 2
+
+    # 6. Con force=True -> reprocesa todos aunque huella y version_reglas no cambien
+    st5 = build_fichas(repo, force=True)
+    assert st5["reprocesados"] == 2
+    assert st5["sin_cambios"] == 0

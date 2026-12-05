@@ -6,6 +6,7 @@ import csv
 import hashlib
 import io
 import os
+import re
 import subprocess
 import tempfile
 from pathlib import Path
@@ -13,6 +14,7 @@ from typing import Any
 from collections.abc import Iterable, Mapping, Sequence
 
 DEFAULT_MIGRATIONS_DIR = Path(__file__).resolve().parent.parent.parent / "sql" / "migrations"
+_SQL_IDENT_RE = re.compile(r"^[a-z_][a-z0-9_]*$")
 
 
 class PostgresError(RuntimeError):
@@ -115,6 +117,40 @@ def query_csv(
         cleaned = {k: (None if v == "__PG_NULL__" else v) for k, v in row.items()}
         rows.append(cleaned)
     return rows
+
+
+def has_columns(
+    table: str,
+    columns: Sequence[str],
+    *,
+    database: str | None = None,
+    env: dict[str, str] | None = None,
+) -> bool:
+    """Retorna True si todas las columnas existen en la tabla resuelta vía search_path."""
+    if not _SQL_IDENT_RE.match(table):
+        raise ValueError(f"Identificador de tabla SQL inválido: {table!r}")
+    cols = list(dict.fromkeys(columns))
+    for col in cols:
+        if not _SQL_IDENT_RE.match(col):
+            raise ValueError(f"Identificador de columna SQL inválido: {col!r}")
+    if not cols:
+        return True
+    in_list = ", ".join(f"'{c}'" for c in cols)
+    rows = query_csv(
+        f"""
+        SELECT count(*)::int AS cnt
+        FROM pg_attribute
+        WHERE attrelid = to_regclass('{table}')
+          AND attnum > 0
+          AND NOT attisdropped
+          AND attname IN ({in_list})
+        """,
+        database=database,
+        env=env,
+    )
+    if not rows:
+        return False
+    return int(rows[0]["cnt"]) == len(cols)
 
 
 def format_csv_rows(rows: Iterable[Sequence[Any]], null_token: str = "__PG_NULL__") -> str:
