@@ -40,6 +40,10 @@
       "label": "Supermercado > Alimentos y Bebidas > Bebidas y licores (precio ↑)"
     },
     {
+      "query": "/tottus-pe/category/cat7040473/Alimentos-y-bebidas?f.product.L1_category_paths=cat7040473%7C%7CAlimentos+y+bebidas%2FCATG11954%7C%7CBebidas+y+licores&sortBy=derived.price.search%2Cdesc",
+      "label": "Supermercado > Alimentos y Bebidas > Bebidas y licores (precio ↓)"
+    },
+    {
       "query": "/tottus-pe/category/cat7040473/Alimentos-y-bebidas?f.product.L1_category_paths=cat7040473%7C%7CAlimentos+y+bebidas%2FCATG11956%7C%7CCongelados&sortBy=derived.price.search%2Casc",
       "label": "Supermercado > Alimentos y Bebidas > Congelados (precio ↑)"
     },

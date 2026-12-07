@@ -69,10 +69,10 @@ def test_tottus_large_checks_have_asc_and_desc() -> None:
     queries = set(q["query"] for q in data["queries"])
 
     for chk in data.get("checks", []):
-        if (chk.get("total") or 0) >= 500:
+        if (chk.get("total") or 0) >= 400:
             prefix = chk["query"]
             sep = "&" if "?" in prefix else "?"
             asc_q = f"{prefix}{sep}sortBy=derived.price.search%2Casc"
             desc_q = f"{prefix}{sep}sortBy=derived.price.search%2Cdesc"
-            assert asc_q in queries, f"Falta pasada asc para check >= 500: {prefix}"
-            assert desc_q in queries, f"Falta pasada desc para check >= 500: {prefix}"
+            assert asc_q in queries, f"Falta pasada asc para check >= 400: {prefix}"
+            assert desc_q in queries, f"Falta pasada desc para check >= 400: {prefix}"

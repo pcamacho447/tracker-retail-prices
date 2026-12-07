@@ -206,22 +206,25 @@ def load_trade_item_departments(
     database: str | None = None,
     env: dict[str, str] | None = None,
     bridge_rows: list[dict[str, Any]] | None = None,
-) -> dict[int, str]:
+) -> dict[str, str]:
     """Calcula el departamento modal determinístico por trade_item_id desde Parquets."""
     repo = Path(repo).resolve()
-    prod_parquets = sorted((repo / "data" / "productos").glob("*.parquet"))
-    precio_parquets = sorted((repo / "data" / "precios").glob("*.parquet"))
+    prod_parquets = sorted((repo / "data" / "tablas" / "productos").glob("*.parquet"))
+    precio_parquets = sorted((repo / "data" / "tablas" / "precios").glob("*.parquet"))
+    if not prod_parquets and not precio_parquets:
+        prod_parquets = sorted((repo / "data" / "productos").glob("*.parquet"))
+        precio_parquets = sorted((repo / "data" / "precios").glob("*.parquet"))
     if not prod_parquets and not precio_parquets:
         return {}
 
     if bridge_rows is None:
         bridge_rows = query_csv(
             """
-            SELECT trade_item_id::bigint AS trade_item_id,
+            SELECT trade_item_id::text AS trade_item_id,
                    retailer,
                    sku_id
-            FROM bridge_retailer_sku_trade_item
-            WHERE is_active
+            FROM bridge_sku_trade_item
+            WHERE valid_to IS NULL
             """,
             database=database,
             env=env,
@@ -254,9 +257,9 @@ def load_trade_item_departments(
     if precio_parquets:
         _ingest_parquet(precio_parquets[-1])
 
-    counts_by_ti: dict[int, Counter[str]] = {}
+    counts_by_ti: dict[str, Counter[str]] = {}
     for br in bridge_rows:
-        ti_id = int(br["trade_item_id"])
+        ti_id = str(br["trade_item_id"])
         key = (str(br["retailer"]), str(br["sku_id"]))
         dept = sku_dept.get(key)
         if not dept:
@@ -310,8 +313,8 @@ def sync_comparison_groups(
     bridges: list[tuple[str, str]] = []
     ti_with_dept = 0
     for r in ti_rows:
-        ti_id_int = int(r["trade_item_id"])
-        dept = dept_by_ti.get(ti_id_int)
+        ti_id_str = str(r["trade_item_id"])
+        dept = dept_by_ti.get(ti_id_str)
         if dept:
             ti_with_dept += 1
         ti: dict[str, Any] = {

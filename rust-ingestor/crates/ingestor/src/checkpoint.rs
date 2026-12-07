@@ -28,8 +28,52 @@ impl CheckpointState {
     }
 }
 
+const MAX_CHECKPOINT_FILENAME_LEN: usize = 180;
+
 pub struct CheckpointStore {
     checkpoints_dir: PathBuf,
+}
+
+fn build_bounded_filename(
+    retailer_slug: &str,
+    cat_slug: &str,
+    retailer: &str,
+    category: &str,
+    force_hash: bool,
+) -> String {
+    if !force_hash {
+        let candidate = format!("{retailer_slug}_{cat_slug}.json");
+        if candidate.len() <= MAX_CHECKPOINT_FILENAME_LEN {
+            return candidate;
+        }
+    }
+
+    let digest = crate::dedup::compute_payload_hash(&format!("{retailer}\0{category}"));
+    if force_hash {
+        let candidate = format!("{retailer_slug}_{cat_slug}_{}.json", &digest[..8]);
+        if candidate.len() <= MAX_CHECKPOINT_FILENAME_LEN {
+            return candidate;
+        }
+    }
+
+    let hash_hex = if force_hash {
+        &digest[..24]
+    } else {
+        &digest[..16]
+    };
+    let suffix = format!("_{hash_hex}.json");
+    let prefix_budget = MAX_CHECKPOINT_FILENAME_LEN.saturating_sub(suffix.len());
+    let full_prefix = format!("{retailer_slug}_{cat_slug}");
+    let truncated = if full_prefix.len() > prefix_budget {
+        full_prefix[..prefix_budget].trim_end_matches('_')
+    } else {
+        full_prefix.as_str()
+    };
+    if truncated.is_empty() {
+        format!("{hash_hex}.json")
+    } else {
+        format!("{truncated}{suffix}")
+    }
 }
 
 /// Sanitizes a category/query slug so it is safe to use inside a checkpoint filename.
@@ -69,22 +113,23 @@ impl CheckpointStore {
 
     #[must_use]
     pub fn path_for(&self, retailer: &str, category: &str) -> PathBuf {
-        let filename = format!(
-            "{}_{}.json",
-            sanitize_category(retailer),
-            sanitize_category(category)
+        let filename = build_bounded_filename(
+            &sanitize_category(retailer),
+            &sanitize_category(category),
+            retailer,
+            category,
+            false,
         );
         self.checkpoints_dir.join(filename)
     }
 
     pub fn hashed_path_for(&self, retailer: &str, category: &str) -> PathBuf {
-        let digest = crate::dedup::compute_payload_hash(&format!("{retailer}\0{category}"));
-        let short_hash = &digest[..8];
-        let filename = format!(
-            "{}_{}_{}.json",
-            sanitize_category(retailer),
-            sanitize_category(category),
-            short_hash
+        let filename = build_bounded_filename(
+            &sanitize_category(retailer),
+            &sanitize_category(category),
+            retailer,
+            category,
+            true,
         );
         self.checkpoints_dir.join(filename)
     }
@@ -351,5 +396,40 @@ mod tests {
         cp.updated_at = Utc.with_ymd_and_hms(2026, 11, 14, 4, 59, 59).unwrap();
         assert!(cp.is_valid_for_run("lacteos", d(2026, 11, 13), 20));
         assert!(!cp.is_valid_for_run("lacteos", d(2026, 11, 14), 20));
+    }
+
+    #[test]
+    fn checkpoint_store_bounds_long_category_filenames_and_roundtrips() {
+        let dir = TempDir::new().unwrap();
+        let store = CheckpointStore::new(dir.path());
+        let cat_asc = "/tottus-pe/category/cat40498/Belleza-higiene-y-salud?f.product.L1_category_paths=cat40498%7C%7CBelleza%2C+higiene+y+salud%2Fcat40567%7C%7CTecnolog%C3%ADa+para+la+Belleza&sortBy=derived.price.search%2Casc";
+        let cat_desc = "/tottus-pe/category/cat40498/Belleza-higiene-y-salud?f.product.L1_category_paths=cat40498%7C%7CBelleza%2C+higiene+y+salud%2Fcat40567%7C%7CTecnolog%C3%ADa+para+la+Belleza&sortBy=derived.price.search%2Cdesc";
+        let cat_400 = format!("/tottus-pe/category/{}", "a".repeat(400));
+
+        for cat in [cat_asc, cat_desc, cat_400.as_str()] {
+            let p = store.path_for("tottus", cat);
+            let hp = store.hashed_path_for("tottus", cat);
+            assert!(p.file_name().unwrap().to_str().unwrap().len() <= MAX_CHECKPOINT_FILENAME_LEN);
+            assert!(hp.file_name().unwrap().to_str().unwrap().len() <= MAX_CHECKPOINT_FILENAME_LEN);
+            assert_ne!(p, hp);
+        }
+        assert_ne!(
+            store.path_for("tottus", cat_asc),
+            store.path_for("tottus", cat_desc)
+        );
+
+        let cp = CheckpointState {
+            retailer: "tottus".to_string(),
+            category: cat_asc.to_string(),
+            next_offset: 48,
+            pages_completed: 1,
+            page_size: Some(48),
+            extraction_run_id: Uuid::new_v4(),
+            updated_at: Utc::now(),
+            completed: true,
+        };
+        store.save(&cp).unwrap();
+        let loaded = store.load("tottus", cat_asc).unwrap();
+        assert_eq!(loaded, Some(cp));
     }
 }

@@ -123,10 +123,13 @@ def test_load_trade_item_departments_empty_and_modal(tmp_path):
     import polars as pl
     from scripts.matching.equivalentes import load_trade_item_departments
 
-    # Empty parquets -> {}
-    assert load_trade_item_departments(tmp_path, bridge_rows=[{"trade_item_id": 1, "retailer": "tottus", "sku_id": "1"}]) == {}
+    uuid_a = "000094e4-9ac3-5e9e-82d7-447f00ca4e37"
+    uuid_b = "11111111-2222-3333-4444-555555555555"
 
-    prod_dir = tmp_path / "data" / "productos"
+    # Empty parquets -> {}
+    assert load_trade_item_departments(tmp_path, bridge_rows=[{"trade_item_id": uuid_a, "retailer": "tottus", "sku_id": "1"}]) == {}
+
+    prod_dir = tmp_path / "data" / "tablas" / "productos"
     prod_dir.mkdir(parents=True)
     pl.DataFrame(
         {
@@ -141,15 +144,33 @@ def test_load_trade_item_departments_empty_and_modal(tmp_path):
     res = load_trade_item_departments(
         tmp_path,
         bridge_rows=[
-            {"trade_item_id": 10, "retailer": "tottus", "sku_id": "t1"},
-            {"trade_item_id": 10, "retailer": "plazavea", "sku_id": "p1"},
-            {"trade_item_id": 10, "retailer": "wong", "sku_id": "w1"},
-            {"trade_item_id": 20, "retailer": "tottus", "sku_id": "t1"},
-            {"trade_item_id": 20, "retailer": "metro", "sku_id": "m1"},
+            {"trade_item_id": uuid_a, "retailer": "tottus", "sku_id": "t1"},
+            {"trade_item_id": uuid_a, "retailer": "plazavea", "sku_id": "p1"},
+            {"trade_item_id": uuid_a, "retailer": "wong", "sku_id": "w1"},
+            {"trade_item_id": uuid_b, "retailer": "tottus", "sku_id": "t1"},
+            {"trade_item_id": uuid_b, "retailer": "metro", "sku_id": "m1"},
         ],
     )
-    assert res[10] == "abarrotes"
-    assert res[20] == "alimentos y bebidas"
+    assert res[uuid_a] == "abarrotes"
+    assert res[uuid_b] == "alimentos y bebidas"
+
+    # Legacy data/productos fallback still works when data/tablas/ is absent
+    legacy_repo = tmp_path / "legacy"
+    legacy_prod_dir = legacy_repo / "data" / "productos"
+    legacy_prod_dir.mkdir(parents=True)
+    pl.DataFrame(
+        {
+            "retailer": ["tottus"],
+            "sku_id": ["t1"],
+            "departamento": ["Alimentos y bebidas"],
+            "category_path": [""],
+        }
+    ).write_parquet(legacy_prod_dir / "productos_2026-12-01.parquet")
+    legacy_res = load_trade_item_departments(
+        legacy_repo,
+        bridge_rows=[{"trade_item_id": uuid_a, "retailer": "tottus", "sku_id": "t1"}],
+    )
+    assert legacy_res[uuid_a] == "alimentos y bebidas"
 
 
 def test_department_filtering_tottus():

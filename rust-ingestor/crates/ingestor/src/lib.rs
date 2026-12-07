@@ -33,14 +33,16 @@ pub(crate) fn atomic_write(target: &Path, contents: &[u8]) -> anyhow::Result<()>
     fs::create_dir_all(parent)
         .with_context(|| format!("failed to create directory {}", parent.display()))?;
 
-    let tmp_name = format!(
-        ".{}.tmp.{}",
-        target
-            .file_name()
-            .and_then(|n| n.to_str())
-            .unwrap_or("file"),
-        Uuid::new_v4()
-    );
+    let base_name = target
+        .file_name()
+        .and_then(|n| n.to_str())
+        .unwrap_or("file");
+    let mut end = base_name.len().min(200);
+    while !base_name.is_char_boundary(end) {
+        end -= 1;
+    }
+    let stem = &base_name[..end];
+    let tmp_name = format!(".{stem}.tmp.{}", Uuid::new_v4());
     let tmp_path = parent.join(tmp_name);
 
     let write_res = (|| -> anyhow::Result<()> {
@@ -66,4 +68,20 @@ pub(crate) fn atomic_write(target: &Path, contents: &[u8]) -> anyhow::Result<()>
     })?;
 
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use tempfile::TempDir;
+
+    #[test]
+    fn atomic_write_succeeds_for_230_byte_target_filename() {
+        let dir = TempDir::new().unwrap();
+        let name = format!("{}.json", "x".repeat(225));
+        assert_eq!(name.len(), 230);
+        let target = dir.path().join(name);
+        atomic_write(&target, b"{\"ok\":true}").unwrap();
+        assert_eq!(fs::read(&target).unwrap(), b"{\"ok\":true}");
+    }
 }
