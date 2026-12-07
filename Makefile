@@ -190,7 +190,7 @@ price-drop-notebook:
 	$(VENV_ML)/bin/python -m scripts.ml.price_drop.export_notebook_diagnostics --models-dir models/price_drop --docs-dir docs/ml/price_drop --seed 42
 	$(VENV_ANALISIS)/bin/python analisis/construir_notebook_price_drop.py
 
-.PHONY: bench serving-setup serving-export serving-up serving-down verify-serving
+.PHONY: bench serving-setup serving-export serving-up serving-down verify-serving web-setup web-gen-types verify-web verify-e2e
 bench:
 	cd rust-ingestor && cargo build --release --locked --bins
 	.venv/bin/python scripts/benchmark_ladder.py
@@ -220,3 +220,15 @@ serving-down:
 verify-serving:
 	$(VENV_SERVING)/bin/pytest -o addopts="" -q tests/test_pricing_core.py tests/test_serving_contracts.py tests/test_serving_exporter.py tests/test_catalog_deals_service.py tests/test_basket_optimizer_service.py tests/test_repo_hygiene.py
 	$(VENV_SERVING)/bin/ruff check packages/ services/ tests/test_pricing_core.py tests/test_serving_contracts.py tests/test_serving_exporter.py tests/test_catalog_deals_service.py tests/test_basket_optimizer_service.py
+
+web-setup:
+	cd apps/web && npm ci && npx playwright install chromium
+
+web-gen-types:
+	cd apps/web && npm run gen:types
+
+verify-web:
+	cd apps/web && npm run lint && npm run test && npm run build
+
+verify-e2e:
+	cd apps/web && npm run test:e2e

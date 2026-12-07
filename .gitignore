@@ -34,3 +34,9 @@ models/
 *.swp
 
 catboost_info/
+
+# Frontend web app
+apps/web/node_modules/
+apps/web/dist/
+apps/web/playwright-report/
+apps/web/test-results/
