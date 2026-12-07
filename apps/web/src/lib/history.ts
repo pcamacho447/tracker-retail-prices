@@ -1,5 +1,5 @@
-import type { PriceChangeEvent, Retailer } from "@/api/client";
-import { ALL_RETAILERS } from "@/lib/format";
+import type { OfferDetail, PriceChangeEvent, Retailer } from "@/api/client";
+import { ALL_RETAILERS, RETAILER_META } from "@/lib/format";
 
 export type DailyHistoryPoint = {
   dt: string;
@@ -18,6 +18,18 @@ export type DailyHistorySeries = {
   activeRetailers: Retailer[];
   lastObservedDate: Partial<Record<Retailer, string>>;
   isolatedDates: Record<Retailer, Set<string>>;
+  changedDates: Record<Retailer, Set<string>>;
+};
+
+export type StoreBarDatum = {
+  retailer: Retailer;
+  label: string;
+  colorHex: string;
+  todayPen: number;
+  median30dPen: number | null;
+  cardPen: number | null;
+  minPen: number;
+  maxPen: number;
 };
 
 function addDaysIso(iso: string, delta: number): string {
@@ -35,6 +47,12 @@ export function buildDailyHistorySeries(
     wong: new Set(),
     tottus: new Set(),
   };
+  const changedDates: Record<Retailer, Set<string>> = {
+    plazavea: new Set(),
+    metro: new Set(),
+    wong: new Set(),
+    tottus: new Set(),
+  };
 
   if (events.length === 0) {
     return {
@@ -42,6 +60,7 @@ export function buildDailyHistorySeries(
       activeRetailers: [],
       lastObservedDate: {},
       isolatedDates,
+      changedDates,
     };
   }
 
@@ -96,14 +115,93 @@ export function buildDailyHistorySeries(
 
   for (const ret of activeRetailers) {
     for (let i = 0; i < points.length; i += 1) {
-      if (points[i][ret] == null) continue;
+      const currVal = points[i][ret];
+      if (currVal == null) continue;
       const prevVal = i > 0 ? points[i - 1][ret] : null;
       const nextVal = i + 1 < points.length ? points[i + 1][ret] : null;
       if (prevVal == null && nextVal == null) {
         isolatedDates[ret].add(points[i].dt);
       }
+      if (i > 0 && prevVal != null && currVal !== prevVal) {
+        changedDates[ret].add(points[i].dt);
+      }
     }
   }
 
-  return { points, activeRetailers, lastObservedDate, isolatedDates };
+  return { points, activeRetailers, lastObservedDate, isolatedDates, changedDates };
+}
+
+export function computeYDomain(
+  points: DailyHistoryPoint[],
+  retailers: Retailer[],
+): [number, number] {
+  const vals: number[] = [];
+  for (const pt of points) {
+    for (const r of retailers) {
+      const v = pt[r];
+      if (typeof v === "number" && Number.isFinite(v)) {
+        vals.push(v);
+      }
+    }
+  }
+  if (vals.length === 0) return [0, 10];
+  const minV = Math.min(...vals);
+  const maxV = Math.max(...vals);
+  if (minV === maxV) {
+    const pad = Math.max(0.5, minV * 0.12);
+    return [
+      Math.max(0, Number((minV - pad).toFixed(2))),
+      Number((maxV + pad).toFixed(2)),
+    ];
+  }
+  const span = maxV - minV;
+  const pad = Math.max(0.5, span * 0.15);
+  return [
+    Math.max(0, Number((minV - pad).toFixed(2))),
+    Number((maxV + pad).toFixed(2)),
+  ];
+}
+
+export function buildStoreBarData(
+  offers: OfferDetail[],
+  events: PriceChangeEvent[],
+): StoreBarDatum[] {
+  const rangeByRetailer = new Map<Retailer, { min: number; max: number }>();
+  for (const ev of events) {
+    const p = Number((ev.selling_price_cents / 100).toFixed(2));
+    const prev = rangeByRetailer.get(ev.retailer);
+    if (!prev) {
+      rangeByRetailer.set(ev.retailer, { min: p, max: p });
+    } else {
+      rangeByRetailer.set(ev.retailer, {
+        min: Math.min(prev.min, p),
+        max: Math.max(prev.max, p),
+      });
+    }
+  }
+
+  return offers
+    .map((o) => {
+      const todayPen = Number((o.selling_price_cents / 100).toFixed(2));
+      const median30dPen =
+        o.median_30d_cents != null && o.median_30d_cents > 0
+          ? Number((o.median_30d_cents / 100).toFixed(2))
+          : null;
+      const cardPen =
+        o.card_price_cents != null && o.card_price_cents > 0
+          ? Number((o.card_price_cents / 100).toFixed(2))
+          : null;
+      const rng = rangeByRetailer.get(o.retailer);
+      return {
+        retailer: o.retailer,
+        label: RETAILER_META[o.retailer].label,
+        colorHex: RETAILER_META[o.retailer].colorHex,
+        todayPen,
+        median30dPen,
+        cardPen,
+        minPen: rng ? Math.min(rng.min, todayPen) : todayPen,
+        maxPen: rng ? Math.max(rng.max, todayPen) : todayPen,
+      };
+    })
+    .sort((a, b) => a.todayPen - b.todayPen);
 }

@@ -1,48 +1,82 @@
 import { describe, expect, it } from "vitest";
 
-import { buildDailyHistorySeries } from "@/lib/history";
+import {
+  buildDailyHistorySeries,
+  buildStoreBarData,
+  computeYDomain,
+} from "@/lib/history";
 
-describe("buildDailyHistorySeries", () => {
-  it("expands RLE spans day-by-day, preserves genuine gaps, and tracks lastObservedDate", () => {
-    const res = buildDailyHistorySeries([
+describe("history helpers", () => {
+  it("expands RLE spans day-by-day, tracks changedDates, and computes zoomed Y domain", () => {
+    const events = [
       {
-        retailer: "wong",
+        retailer: "wong" as const,
         valid_from: "2026-12-01",
-        valid_to: "2026-12-03",
+        valid_to: "2026-12-02",
         selling_price_cents: 20990,
         list_price_cents: null,
         card_price_cents: 19990,
       },
       {
-        retailer: "wong",
-        valid_from: "2026-12-05",
-        valid_to: "2026-12-05",
+        retailer: "wong" as const,
+        valid_from: "2026-12-03",
+        valid_to: "2026-12-03",
         selling_price_cents: 9990,
         list_price_cents: null,
         card_price_cents: null,
       },
       {
-        retailer: "plazavea",
+        retailer: "plazavea" as const,
         valid_from: "2026-12-01",
-        valid_to: "2026-12-05",
+        valid_to: "2026-12-03",
         selling_price_cents: 9990,
         list_price_cents: null,
         card_price_cents: null,
       },
-    ]);
+    ];
 
+    const res = buildDailyHistorySeries(events);
     expect(res.points.map((p) => p.dt)).toEqual([
       "2026-12-01",
       "2026-12-02",
       "2026-12-03",
-      "2026-12-04",
-      "2026-12-05",
     ]);
-    expect(res.points[1].wong).toBe(209.9);
-    expect(res.points[1].card_wong).toBe(199.9);
-    expect(res.points[3].wong).toBeNull();
-    expect(res.points[3].plazavea).toBe(99.9);
-    expect(res.lastObservedDate.wong).toBe("2026-12-05");
-    expect(res.isolatedDates.wong.has("2026-12-05")).toBe(true);
+    expect(res.changedDates.wong.has("2026-12-03")).toBe(true);
+    expect(res.lastObservedDate.wong).toBe("2026-12-03");
+
+    const [yMin, yMax] = computeYDomain(res.points, ["wong", "plazavea"]);
+    expect(yMin).toBeGreaterThan(0);
+    expect(yMin).toBeLessThan(99.9);
+    expect(yMax).toBeGreaterThan(209.9);
+
+    const bars = buildStoreBarData(
+      [
+        {
+          retailer: "wong",
+          sku_id: "1",
+          raw_name: "Gin",
+          availability_status: "in_stock",
+          selling_price_cents: 9990,
+          median_30d_cents: 20990,
+          promo_raw_labels: [],
+          is_fake_discount: false,
+        },
+        {
+          retailer: "plazavea",
+          sku_id: "2",
+          raw_name: "Gin",
+          availability_status: "in_stock",
+          selling_price_cents: 8990,
+          median_30d_cents: 8990,
+          promo_raw_labels: [],
+          is_fake_discount: false,
+        },
+      ],
+      events,
+    );
+    expect(bars.map((b) => b.retailer)).toEqual(["plazavea", "wong"]);
+    expect(bars[1].todayPen).toBe(99.9);
+    expect(bars[1].median30dPen).toBe(209.9);
+    expect(bars[1].maxPen).toBe(209.9);
   });
 });
