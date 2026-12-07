@@ -1,0 +1,459 @@
+{
+  "openapi": "3.1.0",
+  "info": {
+    "title": "Catalog & Deals Service API",
+    "version": "1.0.0",
+    "description": "Search, cross-retailer product comparison, RLE price history, equivalents, and 30d audited deals."
+  },
+  "servers": [
+    {"url": "/"}
+  ],
+  "paths": {
+    "/api/v1/health": {
+      "get": {
+        "operationId": "getCatalogHealth",
+        "summary": "Service health and active snapshot metadata",
+        "responses": {
+          "200": {
+            "description": "Healthy",
+            "headers": {
+              "X-Request-ID": {"$ref": "#/components/headers/XRequestID"},
+              "X-Snapshot-Version": {"$ref": "#/components/headers/XSnapshotVersion"}
+            },
+            "content": {
+              "application/json": {
+                "schema": {"$ref": "#/components/schemas/HealthResponse"}
+              }
+            }
+          },
+          "503": {"$ref": "#/components/responses/ServiceUnavailable"}
+        }
+      }
+    },
+    "/api/v1/meta": {
+      "get": {
+        "operationId": "getCatalogMeta",
+        "summary": "Snapshot counts, canonical departments, and card programs",
+        "responses": {
+          "200": {
+            "description": "Snapshot metadata",
+            "headers": {
+              "X-Request-ID": {"$ref": "#/components/headers/XRequestID"},
+              "X-Snapshot-Version": {"$ref": "#/components/headers/XSnapshotVersion"},
+              "ETag": {"$ref": "#/components/headers/ETag"}
+            },
+            "content": {
+              "application/json": {
+                "schema": {"$ref": "#/components/schemas/MetaResponse"}
+              }
+            }
+          },
+          "503": {"$ref": "#/components/responses/ServiceUnavailable"}
+        }
+      }
+    },
+    "/api/v1/search": {
+      "get": {
+        "operationId": "searchCatalog",
+        "summary": "Full-text ES-PE search backed by Typesense and catalog.sqlite",
+        "parameters": [
+          {"name": "q", "in": "query", "schema": {"type": "string", "default": ""}},
+          {"name": "department", "in": "query", "schema": {"type": "string"}},
+          {"name": "retailer", "in": "query", "schema": {"$ref": "#/components/schemas/Retailer"}},
+          {"name": "brand", "in": "query", "schema": {"type": "string"}},
+          {"name": "only_comparable", "in": "query", "schema": {"type": "boolean", "default": false}},
+          {"name": "has_card", "in": "query", "schema": {"type": "boolean", "default": false}},
+          {"name": "has_promo", "in": "query", "schema": {"type": "boolean", "default": false}},
+          {"name": "has_real_drop", "in": "query", "schema": {"type": "boolean", "default": false}},
+          {"name": "sort", "in": "query", "schema": {"type": "string", "enum": ["relevance", "price_asc", "spread_desc", "drop_desc"], "default": "relevance"}},
+          {"name": "page", "in": "query", "schema": {"type": "integer", "minimum": 1, "default": 1}},
+          {"name": "page_size", "in": "query", "schema": {"type": "integer", "minimum": 1, "maximum": 60, "default": 24}}
+        ],
+        "responses": {
+          "200": {
+            "description": "Search results",
+            "headers": {
+              "X-Request-ID": {"$ref": "#/components/headers/XRequestID"},
+              "X-Snapshot-Version": {"$ref": "#/components/headers/XSnapshotVersion"},
+              "ETag": {"$ref": "#/components/headers/ETag"}
+            },
+            "content": {
+              "application/json": {
+                "schema": {"$ref": "#/components/schemas/SearchResponse"}
+              }
+            }
+          },
+          "422": {"$ref": "#/components/responses/ValidationError"},
+          "503": {"$ref": "#/components/responses/ServiceUnavailable"}
+        }
+      }
+    },
+    "/api/v1/products/{trade_item_id}": {
+      "get": {
+        "operationId": "getProductDetail",
+        "summary": "Cross-retailer comparison sheet for a trade item",
+        "parameters": [
+          {"name": "trade_item_id", "in": "path", "required": true, "schema": {"type": "string"}}
+        ],
+        "responses": {
+          "200": {
+            "description": "Product detail",
+            "headers": {
+              "X-Request-ID": {"$ref": "#/components/headers/XRequestID"},
+              "X-Snapshot-Version": {"$ref": "#/components/headers/XSnapshotVersion"},
+              "ETag": {"$ref": "#/components/headers/ETag"}
+            },
+            "content": {
+              "application/json": {
+                "schema": {"$ref": "#/components/schemas/ProductDetailResponse"}
+              }
+            }
+          },
+          "404": {"$ref": "#/components/responses/NotFound"},
+          "503": {"$ref": "#/components/responses/ServiceUnavailable"}
+        }
+      }
+    },
+    "/api/v1/products/{trade_item_id}/history": {
+      "get": {
+        "operationId": "getProductHistory",
+        "summary": "RLE price change history per retailer",
+        "parameters": [
+          {"name": "trade_item_id", "in": "path", "required": true, "schema": {"type": "string"}},
+          {"name": "days", "in": "query", "schema": {"type": "string", "enum": ["30", "90", "all"], "default": "90"}}
+        ],
+        "responses": {
+          "200": {
+            "description": "RLE price history",
+            "headers": {
+              "X-Request-ID": {"$ref": "#/components/headers/XRequestID"},
+              "X-Snapshot-Version": {"$ref": "#/components/headers/XSnapshotVersion"},
+              "ETag": {"$ref": "#/components/headers/ETag"}
+            },
+            "content": {
+              "application/json": {
+                "schema": {"$ref": "#/components/schemas/ProductHistoryResponse"}
+              }
+            }
+          },
+          "404": {"$ref": "#/components/responses/NotFound"},
+          "503": {"$ref": "#/components/responses/ServiceUnavailable"}
+        }
+      }
+    },
+    "/api/v1/products/{trade_item_id}/equivalents": {
+      "get": {
+        "operationId": "getProductEquivalents",
+        "summary": "Comparable unit-price equivalents in the same comparison group",
+        "parameters": [
+          {"name": "trade_item_id", "in": "path", "required": true, "schema": {"type": "string"}}
+        ],
+        "responses": {
+          "200": {
+            "description": "Equivalent products ranked by unit price",
+            "headers": {
+              "X-Request-ID": {"$ref": "#/components/headers/XRequestID"},
+              "X-Snapshot-Version": {"$ref": "#/components/headers/XSnapshotVersion"},
+              "ETag": {"$ref": "#/components/headers/ETag"}
+            },
+            "content": {
+              "application/json": {
+                "schema": {"$ref": "#/components/schemas/ProductEquivalentsResponse"}
+              }
+            }
+          },
+          "404": {"$ref": "#/components/responses/NotFound"},
+          "503": {"$ref": "#/components/responses/ServiceUnavailable"}
+        }
+      }
+    },
+    "/api/v1/deals": {
+      "get": {
+        "operationId": "listAuditedDeals",
+        "summary": "30-day audited real price drops (fake discounts excluded)",
+        "parameters": [
+          {"name": "department", "in": "query", "schema": {"type": "string"}},
+          {"name": "retailer", "in": "query", "schema": {"$ref": "#/components/schemas/Retailer"}},
+          {"name": "min_drop_pct", "in": "query", "schema": {"type": "number", "minimum": 5, "maximum": 90, "default": 5}},
+          {"name": "only_fmcg", "in": "query", "schema": {"type": "boolean", "default": true}},
+          {"name": "only_best_retailer", "in": "query", "schema": {"type": "boolean", "default": false}},
+          {"name": "sort", "in": "query", "schema": {"type": "string", "enum": ["drop_desc", "savings_desc"], "default": "drop_desc"}},
+          {"name": "page", "in": "query", "schema": {"type": "integer", "minimum": 1, "default": 1}},
+          {"name": "page_size", "in": "query", "schema": {"type": "integer", "minimum": 1, "maximum": 60, "default": 24}}
+        ],
+        "responses": {
+          "200": {
+            "description": "Audited deals list",
+            "headers": {
+              "X-Request-ID": {"$ref": "#/components/headers/XRequestID"},
+              "X-Snapshot-Version": {"$ref": "#/components/headers/XSnapshotVersion"},
+              "ETag": {"$ref": "#/components/headers/ETag"}
+            },
+            "content": {
+              "application/json": {
+                "schema": {"$ref": "#/components/schemas/DealsResponse"}
+              }
+            }
+          },
+          "422": {"$ref": "#/components/responses/ValidationError"},
+          "503": {"$ref": "#/components/responses/ServiceUnavailable"}
+        }
+      }
+    }
+  },
+  "components": {
+    "headers": {
+      "XRequestID": {"schema": {"type": "string"}},
+      "XSnapshotVersion": {"schema": {"type": "string"}},
+      "ETag": {"schema": {"type": "string"}}
+    },
+    "responses": {
+      "NotFound": {
+        "description": "Resource not found",
+        "content": {"application/json": {"schema": {"$ref": "#/components/schemas/ErrorResponse"}}}
+      },
+      "ValidationError": {
+        "description": "Invalid query or path parameter",
+        "content": {"application/json": {"schema": {"$ref": "#/components/schemas/ErrorResponse"}}}
+      },
+      "ServiceUnavailable": {
+        "description": "Snapshot or search backend unavailable",
+        "content": {"application/json": {"schema": {"$ref": "#/components/schemas/ErrorResponse"}}}
+      }
+    },
+    "schemas": {
+      "Retailer": {
+        "type": "string",
+        "enum": ["plazavea", "metro", "wong", "tottus"]
+      },
+      "AvailabilityStatus": {
+        "type": "string",
+        "enum": ["in_stock", "listed_unknown", "out_of_stock"]
+      },
+      "ErrorResponse": {
+        "type": "object",
+        "required": ["error", "detail"],
+        "properties": {
+          "error": {"type": "string"},
+          "detail": {"type": "string"},
+          "request_id": {"type": ["string", "null"]}
+        }
+      },
+      "HealthResponse": {
+        "type": "object",
+        "required": ["status", "snapshot_id", "data_dt", "typesense_ok"],
+        "properties": {
+          "status": {"type": "string", "enum": ["ok", "degraded"]},
+          "snapshot_id": {"type": "string"},
+          "data_dt": {"type": "string", "format": "date"},
+          "typesense_ok": {"type": "boolean"}
+        }
+      },
+      "DepartmentFacet": {
+        "type": "object",
+        "required": ["slug", "label", "count"],
+        "properties": {
+          "slug": {"type": "string"},
+          "label": {"type": "string"},
+          "count": {"type": "integer"}
+        }
+      },
+      "MetaResponse": {
+        "type": "object",
+        "required": ["snapshot_id", "data_dt", "trade_items", "comparable_2plus", "departments", "card_programs"],
+        "properties": {
+          "snapshot_id": {"type": "string"},
+          "data_dt": {"type": "string", "format": "date"},
+          "trade_items": {"type": "integer"},
+          "comparable_2plus": {"type": "integer"},
+          "departments": {"type": "array", "items": {"$ref": "#/components/schemas/DepartmentFacet"}},
+          "card_programs": {"type": "array", "items": {"type": "string"}}
+        }
+      },
+      "TradeItemSummary": {
+        "type": "object",
+        "required": [
+          "trade_item_id", "slug", "canonical_name", "department_slug", "department_label",
+          "n_retailers", "min_selling_cents", "max_selling_cents", "min_effective_cents",
+          "spread_pct", "has_card_offer", "has_promo_offer", "has_real_drop", "fallback_image_urls"
+        ],
+        "properties": {
+          "trade_item_id": {"type": "string"},
+          "slug": {"type": "string"},
+          "canonical_name": {"type": "string"},
+          "brand": {"type": ["string", "null"]},
+          "department_slug": {"type": "string"},
+          "department_label": {"type": "string"},
+          "image_thumb_url": {"type": ["string", "null"]},
+          "fallback_image_urls": {"type": "array", "items": {"type": "string"}},
+          "n_retailers": {"type": "integer"},
+          "min_selling_cents": {"type": "integer"},
+          "max_selling_cents": {"type": "integer"},
+          "min_effective_cents": {"type": "integer"},
+          "spread_pct": {"type": "number"},
+          "has_card_offer": {"type": "boolean"},
+          "has_promo_offer": {"type": "boolean"},
+          "has_real_drop": {"type": "boolean"},
+          "best_drop_pct": {"type": ["number", "null"]}
+        }
+      },
+      "SearchResponse": {
+        "type": "object",
+        "required": ["snapshot_id", "total", "page", "page_size", "items"],
+        "properties": {
+          "snapshot_id": {"type": "string"},
+          "total": {"type": "integer"},
+          "page": {"type": "integer"},
+          "page_size": {"type": "integer"},
+          "items": {"type": "array", "items": {"$ref": "#/components/schemas/TradeItemSummary"}}
+        }
+      },
+      "OfferDetail": {
+        "type": "object",
+        "required": [
+          "retailer", "sku_id", "raw_name", "availability_status",
+          "selling_price_cents", "promo_raw_labels", "is_fake_discount"
+        ],
+        "properties": {
+          "retailer": {"$ref": "#/components/schemas/Retailer"},
+          "sku_id": {"type": "string"},
+          "raw_name": {"type": "string"},
+          "product_url": {"type": ["string", "null"]},
+          "image_url": {"type": ["string", "null"]},
+          "image_thumb_url": {"type": ["string", "null"]},
+          "availability_status": {"$ref": "#/components/schemas/AvailabilityStatus"},
+          "selling_price_cents": {"type": "integer"},
+          "list_price_cents": {"type": ["integer", "null"]},
+          "card_price_cents": {"type": ["integer", "null"]},
+          "card_program": {"type": ["string", "null"]},
+          "promo_type": {"type": ["string", "null"]},
+          "promo_min_qty": {"type": ["integer", "null"]},
+          "promo_combo_total_cents": {"type": ["integer", "null"]},
+          "promo_effective_unit_cents": {"type": ["integer", "null"]},
+          "promo_raw_labels": {"type": "array", "items": {"type": "string"}},
+          "unit_price_pen": {"type": ["number", "null"]},
+          "unit_measure": {"type": ["string", "null"]},
+          "median_30d_cents": {"type": ["integer", "null"]},
+          "delta_vs_median_30d_pct": {"type": ["number", "null"]},
+          "is_fake_discount": {"type": "boolean"}
+        }
+      },
+      "ProductDetailResponse": {
+        "type": "object",
+        "required": [
+          "snapshot_id", "data_dt", "trade_item_id", "slug", "canonical_name",
+          "department_slug", "department_label", "fallback_image_urls", "offers"
+        ],
+        "properties": {
+          "snapshot_id": {"type": "string"},
+          "data_dt": {"type": "string", "format": "date"},
+          "trade_item_id": {"type": "string"},
+          "slug": {"type": "string"},
+          "canonical_name": {"type": "string"},
+          "brand": {"type": ["string", "null"]},
+          "department_slug": {"type": "string"},
+          "department_label": {"type": "string"},
+          "primary_gtin": {"type": ["string", "null"]},
+          "image_url": {"type": ["string", "null"]},
+          "image_thumb_url": {"type": ["string", "null"]},
+          "fallback_image_urls": {"type": "array", "items": {"type": "string"}},
+          "comparison_group_id": {"type": ["string", "null"]},
+          "offers": {"type": "array", "items": {"$ref": "#/components/schemas/OfferDetail"}}
+        }
+      },
+      "PriceChangeEvent": {
+        "type": "object",
+        "required": ["retailer", "valid_from", "valid_to", "selling_price_cents"],
+        "properties": {
+          "retailer": {"$ref": "#/components/schemas/Retailer"},
+          "valid_from": {"type": "string", "format": "date"},
+          "valid_to": {"type": "string", "format": "date"},
+          "selling_price_cents": {"type": "integer"},
+          "list_price_cents": {"type": ["integer", "null"]},
+          "card_price_cents": {"type": ["integer", "null"]}
+        }
+      },
+      "ProductHistoryResponse": {
+        "type": "object",
+        "required": ["snapshot_id", "trade_item_id", "events"],
+        "properties": {
+          "snapshot_id": {"type": "string"},
+          "trade_item_id": {"type": "string"},
+          "events": {"type": "array", "items": {"$ref": "#/components/schemas/PriceChangeEvent"}}
+        }
+      },
+      "EquivalentItem": {
+        "type": "object",
+        "required": [
+          "rank_in_group", "trade_item_id", "retailer", "canonical_name",
+          "selling_price_cents", "unit_price_pen", "gap_vs_cheapest_pct", "availability_status"
+        ],
+        "properties": {
+          "rank_in_group": {"type": "integer"},
+          "trade_item_id": {"type": "string"},
+          "retailer": {"$ref": "#/components/schemas/Retailer"},
+          "brand": {"type": ["string", "null"]},
+          "canonical_name": {"type": "string"},
+          "image_thumb_url": {"type": ["string", "null"]},
+          "selling_price_cents": {"type": "integer"},
+          "unit_price_pen": {"type": "number"},
+          "gap_vs_cheapest_pct": {"type": "number"},
+          "availability_status": {"$ref": "#/components/schemas/AvailabilityStatus"}
+        }
+      },
+      "ProductEquivalentsResponse": {
+        "type": "object",
+        "required": ["snapshot_id", "trade_item_id", "items"],
+        "properties": {
+          "snapshot_id": {"type": "string"},
+          "trade_item_id": {"type": "string"},
+          "comparison_group_id": {"type": ["string", "null"]},
+          "comparison_unit": {"type": ["string", "null"]},
+          "group_description": {"type": ["string", "null"]},
+          "items": {"type": "array", "items": {"$ref": "#/components/schemas/EquivalentItem"}}
+        }
+      },
+      "AuditedDealItem": {
+        "type": "object",
+        "required": [
+          "trade_item_id", "slug", "retailer", "canonical_name", "department_slug",
+          "availability_status", "es_fmcg_core", "n_retailers", "selling_price_cents",
+          "median_30d_cents", "n_obs_30d", "drop_vs_median_pct", "savings_vs_median_cents",
+          "is_cross_retailer_best"
+        ],
+        "properties": {
+          "trade_item_id": {"type": "string"},
+          "slug": {"type": "string"},
+          "retailer": {"$ref": "#/components/schemas/Retailer"},
+          "canonical_name": {"type": "string"},
+          "brand": {"type": ["string", "null"]},
+          "department_slug": {"type": "string"},
+          "image_thumb_url": {"type": ["string", "null"]},
+          "availability_status": {"$ref": "#/components/schemas/AvailabilityStatus"},
+          "es_fmcg_core": {"type": "boolean"},
+          "n_retailers": {"type": "integer"},
+          "selling_price_cents": {"type": "integer"},
+          "list_price_cents": {"type": ["integer", "null"]},
+          "card_price_cents": {"type": ["integer", "null"]},
+          "card_program": {"type": ["string", "null"]},
+          "median_30d_cents": {"type": "integer"},
+          "n_obs_30d": {"type": "integer"},
+          "drop_vs_median_pct": {"type": "number"},
+          "savings_vs_median_cents": {"type": "integer"},
+          "is_cross_retailer_best": {"type": "boolean"}
+        }
+      },
+      "DealsResponse": {
+        "type": "object",
+        "required": ["snapshot_id", "total", "page", "page_size", "items"],
+        "properties": {
+          "snapshot_id": {"type": "string"},
+          "total": {"type": "integer"},
+          "page": {"type": "integer"},
+          "page_size": {"type": "integer"},
+          "items": {"type": "array", "items": {"$ref": "#/components/schemas/AuditedDealItem"}}
+        }
+      }
+    }
+  }
+}

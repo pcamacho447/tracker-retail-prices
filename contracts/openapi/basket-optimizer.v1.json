@@ -1,0 +1,233 @@
+{
+  "openapi": "3.1.0",
+  "info": {
+    "title": "Basket Optimizer Service API",
+    "version": "1.0.0",
+    "description": "Single-store ranking and multi-store split optimizer with exact integer-cent non-stackable promo/card evaluation."
+  },
+  "servers": [
+    {"url": "/"}
+  ],
+  "paths": {
+    "/api/v1/basket/health": {
+      "get": {
+        "operationId": "getBasketHealth",
+        "summary": "Basket service health and active snapshot metadata",
+        "responses": {
+          "200": {
+            "description": "Healthy",
+            "headers": {
+              "X-Request-ID": {"$ref": "#/components/headers/XRequestID"},
+              "X-Snapshot-Version": {"$ref": "#/components/headers/XSnapshotVersion"}
+            },
+            "content": {
+              "application/json": {
+                "schema": {"$ref": "#/components/schemas/BasketHealthResponse"}
+              }
+            }
+          },
+          "503": {"$ref": "#/components/responses/ServiceUnavailable"}
+        }
+      }
+    },
+    "/api/v1/basket/optimize": {
+      "post": {
+        "operationId": "optimizeBasket",
+        "summary": "Optimize a shopping basket across 1 to 4 supermarkets",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {"$ref": "#/components/schemas/BasketOptimizeRequest"}
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Optimized basket",
+            "headers": {
+              "X-Request-ID": {"$ref": "#/components/headers/XRequestID"},
+              "X-Snapshot-Version": {"$ref": "#/components/headers/XSnapshotVersion"}
+            },
+            "content": {
+              "application/json": {
+                "schema": {"$ref": "#/components/schemas/BasketOptimizeResponse"}
+              }
+            }
+          },
+          "422": {"$ref": "#/components/responses/ValidationError"},
+          "503": {"$ref": "#/components/responses/ServiceUnavailable"}
+        }
+      }
+    }
+  },
+  "components": {
+    "headers": {
+      "XRequestID": {"schema": {"type": "string"}},
+      "XSnapshotVersion": {"schema": {"type": "string"}}
+    },
+    "responses": {
+      "ValidationError": {
+        "description": "Invalid basket payload",
+        "content": {"application/json": {"schema": {"$ref": "#/components/schemas/ErrorResponse"}}}
+      },
+      "ServiceUnavailable": {
+        "description": "Basket snapshot unavailable",
+        "content": {"application/json": {"schema": {"$ref": "#/components/schemas/ErrorResponse"}}}
+      }
+    },
+    "schemas": {
+      "Retailer": {
+        "type": "string",
+        "enum": ["plazavea", "metro", "wong", "tottus"]
+      },
+      "CardProgram": {
+        "type": "string",
+        "enum": ["Oh!", "Cencosud", "CMR"]
+      },
+      "ErrorResponse": {
+        "type": "object",
+        "required": ["error", "detail"],
+        "properties": {
+          "error": {"type": "string"},
+          "detail": {"type": "string"},
+          "request_id": {"type": ["string", "null"]}
+        }
+      },
+      "BasketHealthResponse": {
+        "type": "object",
+        "required": ["status", "snapshot_id", "data_dt", "items_count"],
+        "properties": {
+          "status": {"type": "string", "enum": ["ok", "degraded"]},
+          "snapshot_id": {"type": "string"},
+          "data_dt": {"type": "string", "format": "date"},
+          "items_count": {"type": "integer"}
+        }
+      },
+      "BasketItemInput": {
+        "type": "object",
+        "required": ["trade_item_id", "qty"],
+        "properties": {
+          "trade_item_id": {"type": "string"},
+          "qty": {"type": "integer", "minimum": 1, "maximum": 99}
+        }
+      },
+      "BasketOptimizeRequest": {
+        "type": "object",
+        "required": ["items"],
+        "properties": {
+          "items": {
+            "type": "array",
+            "minItems": 1,
+            "maxItems": 60,
+            "items": {"$ref": "#/components/schemas/BasketItemInput"}
+          },
+          "cards_held": {
+            "type": "array",
+            "items": {"$ref": "#/components/schemas/CardProgram"},
+            "default": []
+          },
+          "include_listed_unknown": {"type": "boolean", "default": true},
+          "max_stores": {"type": "integer", "minimum": 1, "maximum": 4, "default": 2},
+          "suggest_substitutes": {"type": "boolean", "default": true}
+        }
+      },
+      "NextTierHint": {
+        "type": "object",
+        "required": ["kind", "add_qty", "target_qty", "next_total_cents", "potential_savings_cents"],
+        "properties": {
+          "kind": {"type": "string", "enum": ["promo_tier", "card_savings"]},
+          "add_qty": {"type": "integer"},
+          "target_qty": {"type": "integer"},
+          "next_total_cents": {"type": "integer"},
+          "promo_type": {"type": ["string", "null"]},
+          "card_program": {"type": ["string", "null"]},
+          "potential_savings_cents": {"type": "integer"}
+        }
+      },
+      "LineBreakdown": {
+        "type": "object",
+        "required": [
+          "trade_item_id", "slug", "canonical_name", "retailer", "qty",
+          "applied_mechanism", "unit_effective_cents", "line_total_cents",
+          "savings_vs_normal_cents", "warnings"
+        ],
+        "properties": {
+          "trade_item_id": {"type": "string"},
+          "slug": {"type": "string"},
+          "canonical_name": {"type": "string"},
+          "retailer": {"$ref": "#/components/schemas/Retailer"},
+          "qty": {"type": "integer"},
+          "applied_mechanism": {"type": "string", "enum": ["normal", "card", "promo"]},
+          "unit_effective_cents": {"type": "integer"},
+          "line_total_cents": {"type": "integer"},
+          "savings_vs_normal_cents": {"type": "integer"},
+          "warnings": {
+            "type": "array",
+            "items": {"type": "string", "enum": ["STOCK_UNCONFIRMED_ONLINE"]}
+          },
+          "next_tier_hint": {
+            "anyOf": [
+              {"$ref": "#/components/schemas/NextTierHint"},
+              {"type": "null"}
+            ]
+          }
+        }
+      },
+      "SingleStoreSummary": {
+        "type": "object",
+        "required": ["retailer", "covered_items", "missing_items_count", "total_cents", "complete"],
+        "properties": {
+          "retailer": {"$ref": "#/components/schemas/Retailer"},
+          "covered_items": {"type": "integer"},
+          "missing_items_count": {"type": "integer"},
+          "total_cents": {"type": "integer"},
+          "complete": {"type": "boolean"}
+        }
+      },
+      "SubstituteSuggestion": {
+        "type": "object",
+        "required": ["trade_item_id", "slug", "canonical_name", "retailer", "selling_price_cents"],
+        "properties": {
+          "trade_item_id": {"type": "string"},
+          "slug": {"type": "string"},
+          "canonical_name": {"type": "string"},
+          "retailer": {"$ref": "#/components/schemas/Retailer"},
+          "selling_price_cents": {"type": "integer"}
+        }
+      },
+      "MissingItem": {
+        "type": "object",
+        "required": ["trade_item_id", "qty", "substitutes"],
+        "properties": {
+          "trade_item_id": {"type": "string"},
+          "qty": {"type": "integer"},
+          "substitutes": {"type": "array", "items": {"$ref": "#/components/schemas/SubstituteSuggestion"}}
+        }
+      },
+      "BasketOptimizeResponse": {
+        "type": "object",
+        "required": [
+          "snapshot_id", "data_dt", "single_store_ranking", "best_split",
+          "savings_vs_best_single_cents", "per_item_breakdown", "missing_items"
+        ],
+        "properties": {
+          "snapshot_id": {"type": "string"},
+          "data_dt": {"type": "string", "format": "date"},
+          "single_store_ranking": {"type": "array", "items": {"$ref": "#/components/schemas/SingleStoreSummary"}},
+          "best_split": {
+            "type": "object",
+            "required": ["stores", "total_cents"],
+            "properties": {
+              "stores": {"type": "array", "items": {"$ref": "#/components/schemas/Retailer"}},
+              "total_cents": {"type": "integer"}
+            }
+          },
+          "savings_vs_best_single_cents": {"type": "integer"},
+          "per_item_breakdown": {"type": "array", "items": {"$ref": "#/components/schemas/LineBreakdown"}},
+          "missing_items": {"type": "array", "items": {"$ref": "#/components/schemas/MissingItem"}}
+        }
+      }
+    }
+  }
+}

@@ -1,0 +1,5 @@
+duckdb==2.0.0
+pyarrow==26.0.1
+pytest==9.2.0
+ruff>=0.8,<1
+mypy>=1.13,<2

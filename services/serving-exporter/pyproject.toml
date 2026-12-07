@@ -1,0 +1,17 @@
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "serving-exporter"
+version = "0.1.0"
+description = "Immutable SQLite & Typesense snapshot exporter for retail-intel-pe"
+requires-python = ">=3.12"
+dependencies = [
+    "duckdb>=2.0.0",
+    "pyarrow>=26.0.0",
+    "pricing-core>=0.1.0",
+]
+
+[tool.setuptools.packages.find]
+where = ["src"]

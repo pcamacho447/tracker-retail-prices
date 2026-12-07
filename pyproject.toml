@@ -34,7 +34,7 @@ ml = [
 ]
 
 [tool.pytest.ini_options]
-pythonpath = ["."]
+pythonpath = [".", "packages/pricing-core-py/src", "services/serving-exporter/src"]
 testpaths = ["tests"]
 markers = [
     "pg_integration: integration tests against a live PostgreSQL 14 server",

@@ -1,0 +1,81 @@
+{
+  "schema_version": 1,
+  "default": {"slug": "otros", "label": "Otros"},
+  "departments": [
+    {
+      "slug": "abarrotes",
+      "label": "Abarrotes y Despensa",
+      "raw_values": ["abarrotes", "alimentos y bebidas"]
+    },
+    {
+      "slug": "lacteos-y-huevos",
+      "label": "Lácteos y Huevos",
+      "raw_values": ["lacteos", "lacteos y huevos"]
+    },
+    {
+      "slug": "desayunos",
+      "label": "Desayunos",
+      "raw_values": ["desayuno", "desayunos"]
+    },
+    {
+      "slug": "bebidas",
+      "label": "Aguas y Bebidas",
+      "raw_values": ["aguas y bebidas", "bebidas"]
+    },
+    {
+      "slug": "cervezas-vinos-y-licores",
+      "label": "Cervezas, Vinos y Licores",
+      "raw_values": ["cervezas, vinos y licores", "vinos, licores y cervezas"]
+    },
+    {
+      "slug": "carnes-quesos-y-fiambres",
+      "label": "Carnes, Quesos y Fiambres",
+      "raw_values": ["carnes, aves y pescados", "embutidos y fiambres", "quesos y fiambres"]
+    },
+    {
+      "slug": "frutas-y-verduras",
+      "label": "Frutas y Verduras",
+      "raw_values": ["frutas y verduras"]
+    },
+    {
+      "slug": "panaderia-y-pasteleria",
+      "label": "Panadería y Pastelería",
+      "raw_values": ["panaderia y pasteleria"]
+    },
+    {
+      "slug": "congelados",
+      "label": "Congelados",
+      "raw_values": ["congelados"]
+    },
+    {
+      "slug": "comidas-preparadas",
+      "label": "Comidas Preparadas",
+      "raw_values": ["comidas y rostizados", "pollo rostizado y comidas preparadas"]
+    },
+    {
+      "slug": "limpieza",
+      "label": "Limpieza",
+      "raw_values": ["limpieza", "utiles de aseo y limpieza"]
+    },
+    {
+      "slug": "higiene-salud-y-belleza",
+      "label": "Higiene, Salud y Belleza",
+      "raw_values": ["higiene, salud y belleza", "cuidado personal y salud", "belleza, higiene y salud"]
+    },
+    {
+      "slug": "mascotas",
+      "label": "Mascotas",
+      "raw_values": ["mascotas"]
+    },
+    {
+      "slug": "bebe-e-infantil",
+      "label": "Bebé e Infantil",
+      "raw_values": ["bebe e infantil", "ninos y bebes"]
+    },
+    {
+      "slug": "otros",
+      "label": "Otros",
+      "raw_values": ["packs", "navidad", "electrohogar"]
+    }
+  ]
+}

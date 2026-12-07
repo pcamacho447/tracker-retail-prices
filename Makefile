@@ -190,7 +190,27 @@ price-drop-notebook:
 	$(VENV_ML)/bin/python -m scripts.ml.price_drop.export_notebook_diagnostics --models-dir models/price_drop --docs-dir docs/ml/price_drop --seed 42
 	$(VENV_ANALISIS)/bin/python analisis/construir_notebook_price_drop.py
 
-.PHONY: bench
+.PHONY: bench serving-setup serving-export verify-serving
 bench:
 	cd rust-ingestor && cargo build --release --locked --bins
 	.venv/bin/python scripts/benchmark_ladder.py
+
+VENV_SERVING ?= $(HOME)/.local/share/venvs/retail-serving
+_GIT_COMMON_DATA := $(patsubst %/.git,%/data,$(shell git rev-parse --git-common-dir 2>/dev/null))
+SERVING_DATA_DIR ?= $(if $(wildcard data/tablas/precios),data,$(if $(wildcard $(_GIT_COMMON_DATA)/tablas/precios),$(_GIT_COMMON_DATA),data))
+SERVING_OUT_DIR ?= data/serving
+SERVING_FLAGS ?= --skip-typesense
+
+serving-setup:
+	@if [ ! -d "$(VENV_SERVING)" ]; then \
+		uv venv --python 3.12 $(VENV_SERVING); \
+	fi
+	uv pip install --python $(VENV_SERVING)/bin/python -r services/serving-exporter/requirements.txt
+	uv pip install --python $(VENV_SERVING)/bin/python --no-deps -e packages/pricing-core-py -e services/serving-exporter
+
+serving-export:
+	$(VENV_SERVING)/bin/python -m serving_exporter.build --data-dir $(SERVING_DATA_DIR) --out-dir $(SERVING_OUT_DIR) $(SERVING_FLAGS)
+
+verify-serving:
+	$(VENV_SERVING)/bin/pytest -q tests/test_pricing_core.py tests/test_serving_contracts.py tests/test_serving_exporter.py
+	$(VENV_SERVING)/bin/ruff check packages/ services/
