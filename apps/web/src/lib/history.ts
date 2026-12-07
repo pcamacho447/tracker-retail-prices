@@ -16,9 +16,12 @@ export type DailyHistoryPoint = {
 export type DailyHistorySeries = {
   points: DailyHistoryPoint[];
   activeRetailers: Retailer[];
+  cardRetailers: Retailer[];
+  hasCardHistory: boolean;
   lastObservedDate: Partial<Record<Retailer, string>>;
   isolatedDates: Record<Retailer, Set<string>>;
   changedDates: Record<Retailer, Set<string>>;
+  cardPointDates: Record<Retailer, Set<string>>;
 };
 
 export type StoreBarDatum = {
@@ -53,23 +56,36 @@ export function buildDailyHistorySeries(
     wong: new Set(),
     tottus: new Set(),
   };
+  const cardPointDates: Record<Retailer, Set<string>> = {
+    plazavea: new Set(),
+    metro: new Set(),
+    wong: new Set(),
+    tottus: new Set(),
+  };
 
   if (events.length === 0) {
     return {
       points: [],
       activeRetailers: [],
+      cardRetailers: [],
+      hasCardHistory: false,
       lastObservedDate: {},
       isolatedDates,
       changedDates,
+      cardPointDates,
     };
   }
 
   let minDt = events[0].valid_from;
   let maxDt = events[0].valid_to;
   const present = new Set<Retailer>();
+  const cardPresent = new Set<Retailer>();
 
   for (const ev of events) {
     present.add(ev.retailer);
+    if (ev.card_price_cents != null) {
+      cardPresent.add(ev.retailer);
+    }
     if (ev.valid_from < minDt) minDt = ev.valid_from;
     if (ev.valid_to > maxDt) maxDt = ev.valid_to;
   }
@@ -112,28 +128,58 @@ export function buildDailyHistorySeries(
 
   const points = Array.from(pointMap.values());
   const activeRetailers = ALL_RETAILERS.filter((r) => present.has(r));
+  const cardRetailers = ALL_RETAILERS.filter((r) => cardPresent.has(r));
 
   for (const ret of activeRetailers) {
+    const cardKey = `card_${ret}` as keyof DailyHistoryPoint;
+    let lastCardDt: string | null = null;
     for (let i = 0; i < points.length; i += 1) {
       const currVal = points[i][ret];
-      if (currVal == null) continue;
-      const prevVal = i > 0 ? points[i - 1][ret] : null;
-      const nextVal = i + 1 < points.length ? points[i + 1][ret] : null;
-      if (prevVal == null && nextVal == null) {
-        isolatedDates[ret].add(points[i].dt);
+      if (currVal != null) {
+        const prevVal = i > 0 ? points[i - 1][ret] : null;
+        const nextVal = i + 1 < points.length ? points[i + 1][ret] : null;
+        if (prevVal == null && nextVal == null) {
+          isolatedDates[ret].add(points[i].dt);
+        }
+        if (i > 0 && prevVal != null && currVal !== prevVal) {
+          changedDates[ret].add(points[i].dt);
+        }
       }
-      if (i > 0 && prevVal != null && currVal !== prevVal) {
-        changedDates[ret].add(points[i].dt);
+
+      const currCard = points[i][cardKey];
+      if (typeof currCard === "number") {
+        lastCardDt = points[i].dt;
+        const prevCard = i > 0 ? points[i - 1][cardKey] : null;
+        const nextCard = i + 1 < points.length ? points[i + 1][cardKey] : null;
+        if (
+          (prevCard == null && nextCard == null) ||
+          (typeof prevCard === "number" && currCard !== prevCard)
+        ) {
+          cardPointDates[ret].add(points[i].dt);
+        }
       }
+    }
+    if (lastCardDt) {
+      cardPointDates[ret].add(lastCardDt);
     }
   }
 
-  return { points, activeRetailers, lastObservedDate, isolatedDates, changedDates };
+  return {
+    points,
+    activeRetailers,
+    cardRetailers,
+    hasCardHistory: cardRetailers.length > 0,
+    lastObservedDate,
+    isolatedDates,
+    changedDates,
+    cardPointDates,
+  };
 }
 
 export function computeYDomain(
   points: DailyHistoryPoint[],
   retailers: Retailer[],
+  includeCard = false,
 ): [number, number] {
   const vals: number[] = [];
   for (const pt of points) {
@@ -142,20 +188,26 @@ export function computeYDomain(
       if (typeof v === "number" && Number.isFinite(v)) {
         vals.push(v);
       }
+      if (includeCard) {
+        const cv = pt[`card_${r}` as keyof DailyHistoryPoint];
+        if (typeof cv === "number" && Number.isFinite(cv)) {
+          vals.push(cv);
+        }
+      }
     }
   }
   if (vals.length === 0) return [0, 10];
   const minV = Math.min(...vals);
   const maxV = Math.max(...vals);
   if (minV === maxV) {
-    const pad = Math.max(0.5, minV * 0.12);
+    const pad = Math.max(0.2, minV * 0.06);
     return [
       Math.max(0, Number((minV - pad).toFixed(2))),
       Number((maxV + pad).toFixed(2)),
     ];
   }
   const span = maxV - minV;
-  const pad = Math.max(0.5, span * 0.15);
+  const pad = Math.max(0.1, span * 0.15);
   return [
     Math.max(0, Number((minV - pad).toFixed(2))),
     Number((maxV + pad).toFixed(2)),

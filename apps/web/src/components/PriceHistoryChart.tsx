@@ -38,6 +38,7 @@ export default function PriceHistoryChart({
 }: PriceHistoryChartProps) {
   const [view, setView] = useState<"bars" | "timeline">("bars");
   const [days, setDays] = useState<"30" | "90" | "all">("90");
+  const [showCard, setShowCard] = useState(true);
 
   const historyQuery = useQuery({
     queryKey: ["product-history", tradeItemId, days],
@@ -52,8 +53,16 @@ export default function PriceHistoryChart({
   );
   const hasAnyMedian = barData.some((d) => d.median30dPen != null);
 
-  const { points, activeRetailers, lastObservedDate, isolatedDates, changedDates } =
-    useMemo(() => buildDailyHistorySeries(events), [events]);
+  const {
+    points,
+    activeRetailers,
+    cardRetailers,
+    hasCardHistory,
+    lastObservedDate,
+    isolatedDates,
+    changedDates,
+    cardPointDates,
+  } = useMemo(() => buildDailyHistorySeries(events), [events]);
 
   const [visibleRetailers, setVisibleRetailers] = useState<Retailer[]>([]);
   useEffect(() => {
@@ -62,10 +71,12 @@ export default function PriceHistoryChart({
 
   const visibleList =
     visibleRetailers.length > 0 ? visibleRetailers : activeRetailers;
+  const includeCardInDomain = showCard && hasCardHistory;
   const yDomain = useMemo(
-    () => computeYDomain(points, visibleList),
-    [points, visibleList],
+    () => computeYDomain(points, visibleList, includeCardInDomain),
+    [points, visibleList, includeCardInDomain],
   );
+  const yDecimals = yDomain[1] - yDomain[0] < 10 ? 2 : 0;
 
   const mediansByRetailer = useMemo(
     () =>
@@ -230,28 +241,46 @@ export default function PriceHistoryChart({
         )
       ) : (
         <>
-          {activeRetailers.length > 1 ? (
+          {(activeRetailers.length > 1 || hasCardHistory) ? (
             <div className="mb-3 flex flex-wrap items-center gap-1.5">
-              <span className="text-xs font-medium text-[#475569]">Tiendas:</span>
-              {activeRetailers.map((ret) => {
-                const active = visibleList.includes(ret);
-                return (
-                  <button
-                    key={ret}
-                    type="button"
-                    aria-pressed={active}
-                    onClick={() => toggleRetailer(ret)}
-                    className={`min-h-8 rounded-full border px-2.5 text-xs font-semibold cursor-pointer ${
-                      active
-                        ? "border-slate-300 bg-white text-[#0F172A]"
-                        : "border-slate-200 bg-slate-100 text-[#475569] opacity-60"
-                    }`}
-                  >
-                    <span style={{ color: RETAILER_META[ret].colorHex }}>● </span>
-                    {RETAILER_META[ret].label}
-                  </button>
-                );
-              })}
+              {activeRetailers.length > 1 ? (
+                <>
+                  <span className="text-xs font-medium text-[#475569]">Tiendas:</span>
+                  {activeRetailers.map((ret) => {
+                    const active = visibleList.includes(ret);
+                    return (
+                      <button
+                        key={ret}
+                        type="button"
+                        aria-pressed={active}
+                        onClick={() => toggleRetailer(ret)}
+                        className={`min-h-8 rounded-full border px-2.5 text-xs font-semibold cursor-pointer ${
+                          active
+                            ? "border-slate-300 bg-white text-[#0F172A]"
+                            : "border-slate-200 bg-slate-100 text-[#475569] opacity-60"
+                        }`}
+                      >
+                        <span style={{ color: RETAILER_META[ret].colorHex }}>● </span>
+                        {RETAILER_META[ret].label}
+                      </button>
+                    );
+                  })}
+                </>
+              ) : null}
+              {hasCardHistory ? (
+                <button
+                  type="button"
+                  aria-pressed={showCard}
+                  onClick={() => setShowCard((v) => !v)}
+                  className={`min-h-8 rounded-full border px-2.5 text-xs font-semibold cursor-pointer ${
+                    showCard
+                      ? "border-[#0F766E] bg-[#CCFBF1] text-[#0F766E]"
+                      : "border-slate-200 bg-slate-100 text-[#475569]"
+                  }`}
+                >
+                  Precio tarjeta
+                </button>
+              ) : null}
             </div>
           ) : null}
 
@@ -289,14 +318,15 @@ export default function PriceHistoryChart({
                   <CartesianGrid strokeDasharray="3 3" stroke="#E2E8F0" />
                   <XAxis
                     dataKey="dt"
+                    padding={{ left: 16, right: 24 }}
                     tickFormatter={(v: string) => formatDateShort(v).slice(0, 6)}
                     tick={{ fontSize: 12, fill: "#475569" }}
                     minTickGap={24}
                   />
                   <YAxis
-                    tickFormatter={(v: number) => `S/ ${v.toFixed(0)}`}
+                    tickFormatter={(v: number) => `S/ ${v.toFixed(yDecimals)}`}
                     tick={{ fontSize: 12, fill: "#475569" }}
-                    width={56}
+                    width={64}
                     domain={yDomain}
                   />
                   <Tooltip
@@ -359,12 +389,13 @@ export default function PriceHistoryChart({
                     return (
                       <Line
                         key={ret}
-                        type="stepAfter"
+                        type="step"
                         dataKey={ret}
                         name={RETAILER_META[ret].label}
                         stroke={stroke}
                         strokeWidth={2}
                         connectNulls={false}
+                        isAnimationActive={false}
                         dot={(dotProps: {
                           cx?: number;
                           cy?: number;
@@ -398,6 +429,56 @@ export default function PriceHistoryChart({
                       />
                     );
                   })}
+                  {showCard
+                    ? visibleList
+                        .filter((ret) => cardRetailers.includes(ret))
+                        .map((ret) => {
+                          const cardKey = `card_${ret}` as keyof DailyHistoryPoint;
+                          const cSet = cardPointDates[ret];
+                          const stroke = RETAILER_META[ret].colorHex;
+                          return (
+                            <Line
+                              key={`card-${ret}`}
+                              type="step"
+                              dataKey={cardKey}
+                              name={`${RETAILER_META[ret].label} (Tarjeta)`}
+                              stroke={stroke}
+                              strokeWidth={2}
+                              strokeDasharray="5 4"
+                              connectNulls={false}
+                              isAnimationActive={false}
+                              dot={(dotProps: {
+                                cx?: number;
+                                cy?: number;
+                                payload?: DailyHistoryPoint;
+                              }) => {
+                                const dt = dotProps.payload?.dt;
+                                const val = dotProps.payload?.[cardKey];
+                                if (
+                                  typeof dotProps.cx !== "number" ||
+                                  typeof dotProps.cy !== "number" ||
+                                  typeof val !== "number" ||
+                                  !dt ||
+                                  !cSet.has(dt)
+                                ) {
+                                  return <g key={`card-${ret}-${dt ?? "none"}`} />;
+                                }
+                                return (
+                                  <circle
+                                    key={`card-${ret}-${dt}`}
+                                    cx={dotProps.cx}
+                                    cy={dotProps.cy}
+                                    r={3.5}
+                                    fill="#FFFFFF"
+                                    stroke={stroke}
+                                    strokeWidth={2}
+                                  />
+                                );
+                              }}
+                            />
+                          );
+                        })
+                    : null}
                 </LineChart>
               </ResponsiveContainer>
             </div>

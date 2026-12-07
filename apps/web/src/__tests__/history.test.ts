@@ -79,4 +79,36 @@ describe("history helpers", () => {
     expect(bars[1].median30dPen).toBe(209.9);
     expect(bars[1].maxPen).toBe(209.9);
   });
+
+  it("detects card-only variations and tightly zooms sub-1-sol Y domains", () => {
+    const res = buildDailyHistorySeries([
+      {
+        retailer: "plazavea",
+        valid_from: "2026-12-01",
+        valid_to: "2026-12-02",
+        selling_price_cents: 360,
+        list_price_cents: null,
+        card_price_cents: null,
+      },
+      {
+        retailer: "plazavea",
+        valid_from: "2026-12-03",
+        valid_to: "2026-12-03",
+        selling_price_cents: 320,
+        list_price_cents: null,
+        card_price_cents: 290,
+      },
+    ]);
+    expect(res.hasCardHistory).toBe(true);
+    expect(res.cardRetailers).toEqual(["plazavea"]);
+    expect(res.cardPointDates.plazavea.has("2026-12-03")).toBe(true);
+
+    const [yMinNormal, yMaxNormal] = computeYDomain(res.points, ["plazavea"], false);
+    expect(yMinNormal).toBeCloseTo(3.1, 2);
+    expect(yMaxNormal).toBeCloseTo(3.7, 2);
+
+    const [yMinCard, yMaxCard] = computeYDomain(res.points, ["plazavea"], true);
+    expect(yMinCard).toBeLessThan(2.9);
+    expect(yMaxCard).toBeGreaterThan(3.6);
+  });
 });
