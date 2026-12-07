@@ -40,7 +40,7 @@ const server = setupServer(
           n_retailers: 2,
           min_selling_cents: 890,
           max_selling_cents: 1090,
-          min_effective_cents: 890,
+          min_effective_cents: 750,
           spread_pct: 22.4,
           has_card_offer: false,
           has_promo_offer: false,
@@ -99,10 +99,14 @@ describe("HomePage integration (MSW v2 + TanStack Router)", () => {
     );
 
     expect(await screen.findByText("Aceite Primor 1L")).toBeInTheDocument();
+    expect(screen.getByText(/Mediana 30d:/i)).toBeInTheDocument();
+    expect(screen.getByText("Volvió a oferta")).toBeInTheDocument();
 
     const input = screen.getByRole("searchbox", { name: "Buscar productos" });
     await userEvent.type(input, "palta{Enter}");
     expect(await screen.findByText("Palta Hass (palta)")).toBeInTheDocument();
+    expect(screen.getByText("S/ 8.90")).toBeInTheDocument();
+    expect(screen.getByText("Con tarjeta/promo: S/ 7.50")).toBeInTheDocument();
     expect(router.state.location.search.q).toBe("palta");
   });
 });

@@ -86,6 +86,8 @@ class OfferDetail(BaseModel):
     unit_price_pen: float | None = None
     unit_measure: str | None = None
     median_30d_cents: int | None = None
+    prev_min_30d_cents: int | None = None
+    n_obs_30d: int | None = None
     delta_vs_median_30d_pct: float | None = None
     is_fake_discount: bool
 
@@ -160,10 +162,15 @@ class AuditedDealItem(BaseModel):
     card_price_cents: int | None = None
     card_program: str | None = None
     median_30d_cents: int
+    prev_min_30d_cents: int | None = None
+    market_median_30d_cents: int | None = None
+    ref_price_cents: int | None = None
     n_obs_30d: int
     drop_vs_median_pct: float
     savings_vs_median_cents: int
     is_cross_retailer_best: bool
+    is_new_30d_low: bool = False
+    deal_tier: Literal["new_low", "return_to_promo"] = "return_to_promo"
 
 
 class DealsResponse(BaseModel):

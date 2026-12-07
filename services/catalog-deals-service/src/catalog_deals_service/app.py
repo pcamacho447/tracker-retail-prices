@@ -389,7 +389,8 @@ def create_app(
                    availability_status, selling_price_cents, list_price_cents, card_price_cents,
                    card_program, promo_type, promo_min_qty, promo_combo_total_cents,
                    promo_effective_unit_cents, promo_raw_labels_json, unit_price_pen,
-                   unit_measure, median_30d_cents, delta_vs_median_30d_pct, is_fake_discount
+                   unit_measure, median_30d_cents, prev_min_30d_cents, n_obs_30d,
+                   delta_vs_median_30d_pct, is_fake_discount
             FROM offers
             WHERE trade_item_id = ?
             ORDER BY {_AVAIL_ORDER}, selling_price_cents ASC, retailer ASC
@@ -422,6 +423,10 @@ def create_app(
                 unit_price_pen=float(r["unit_price_pen"]) if r["unit_price_pen"] is not None else None,
                 unit_measure=r["unit_measure"],
                 median_30d_cents=int(r["median_30d_cents"]) if r["median_30d_cents"] is not None else None,
+                prev_min_30d_cents=(
+                    int(r["prev_min_30d_cents"]) if r["prev_min_30d_cents"] is not None else None
+                ),
+                n_obs_30d=int(r["n_obs_30d"]) if r["n_obs_30d"] is not None else None,
                 delta_vs_median_30d_pct=(
                     float(r["delta_vs_median_30d_pct"]) if r["delta_vs_median_30d_pct"] is not None else None
                 ),
@@ -590,9 +595,9 @@ def create_app(
         )
 
         if sort == "savings_desc":
-            order_sql = "d.savings_vs_median_cents DESC, d.drop_vs_median_pct ASC, d.trade_item_id ASC"
+            order_sql = "d.is_new_30d_low DESC, d.savings_vs_median_cents DESC, d.drop_vs_median_pct ASC, d.trade_item_id ASC"
         else:
-            order_sql = "d.drop_vs_median_pct ASC, d.savings_vs_median_cents DESC, d.trade_item_id ASC"
+            order_sql = "d.is_new_30d_low DESC, d.drop_vs_median_pct ASC, d.savings_vs_median_cents DESC, d.trade_item_id ASC"
 
         offset = (page - 1) * page_size
         rows = cat_con.execute(
@@ -601,8 +606,10 @@ def create_app(
                    d.department_slug, d.image_thumb_url, d.availability_status,
                    d.es_fmcg_core, d.n_retailers, d.selling_price_cents,
                    d.list_price_cents, d.card_price_cents, d.card_program,
-                   d.median_30d_cents, d.n_obs_30d, d.drop_vs_median_pct,
-                   d.savings_vs_median_cents, d.is_cross_retailer_best
+                   d.median_30d_cents, d.prev_min_30d_cents, d.market_median_30d_cents,
+                   d.ref_price_cents, d.n_obs_30d, d.drop_vs_median_pct,
+                   d.savings_vs_median_cents, d.is_cross_retailer_best,
+                   d.is_new_30d_low, d.deal_tier
             FROM audited_deals d
             JOIN trade_items ti ON ti.trade_item_id = d.trade_item_id
             WHERE {where_sql}
@@ -629,10 +636,19 @@ def create_app(
                 card_price_cents=int(r["card_price_cents"]) if r["card_price_cents"] is not None else None,
                 card_program=r["card_program"],
                 median_30d_cents=int(r["median_30d_cents"]),
+                prev_min_30d_cents=(
+                    int(r["prev_min_30d_cents"]) if r["prev_min_30d_cents"] is not None else None
+                ),
+                market_median_30d_cents=(
+                    int(r["market_median_30d_cents"]) if r["market_median_30d_cents"] is not None else None
+                ),
+                ref_price_cents=int(r["ref_price_cents"]) if r["ref_price_cents"] is not None else None,
                 n_obs_30d=int(r["n_obs_30d"]),
                 drop_vs_median_pct=float(r["drop_vs_median_pct"]),
                 savings_vs_median_cents=int(r["savings_vs_median_cents"]),
                 is_cross_retailer_best=bool(r["is_cross_retailer_best"]),
+                is_new_30d_low=bool(r["is_new_30d_low"]),
+                deal_tier=r["deal_tier"],
             )
             for r in rows
         ]

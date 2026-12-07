@@ -14,26 +14,13 @@ import {
 
 import { fetchProductHistory, type OfferDetail, type Retailer } from "@/api/client";
 import { Button } from "@/components/ui/button";
-import { ALL_RETAILERS, formatDateShort, formatPEN, RETAILER_META } from "@/lib/format";
+import { formatDateShort, formatPEN, RETAILER_META } from "@/lib/format";
+import { buildDailyHistorySeries, type DailyHistoryPoint } from "@/lib/history";
 
 type PriceHistoryChartProps = {
   tradeItemId: string;
   offers: OfferDetail[];
 };
-
-type ChartPoint = {
-  dt: string;
-  plazavea: number | null;
-  metro: number | null;
-  wong: number | null;
-  tottus: number | null;
-};
-
-function addDaysIso(iso: string, delta: number): string {
-  const [y, m, d] = iso.split("-").map(Number);
-  const dt = new Date(Date.UTC(y, m - 1, d + delta));
-  return dt.toISOString().slice(0, 10);
-}
 
 export default function PriceHistoryChart({
   tradeItemId,
@@ -46,81 +33,31 @@ export default function PriceHistoryChart({
     queryFn: () => fetchProductHistory(tradeItemId, days),
   });
 
-  const medianPen = useMemo(() => {
-    const meds = offers
-      .map((o) => o.median_30d_cents)
-      .filter((v): v is number => v != null && v > 0);
-    if (meds.length === 0) return null;
-    const minMed = Math.min(...meds);
-    return Number((minMed / 100).toFixed(2));
-  }, [offers]);
+  const mediansByRetailer = useMemo(
+    () =>
+      offers
+        .filter((o) => o.median_30d_cents != null && o.median_30d_cents > 0)
+        .map((o) => ({
+          retailer: o.retailer,
+          medianCents: o.median_30d_cents!,
+          medianPen: Number((o.median_30d_cents! / 100).toFixed(2)),
+        })),
+    [offers],
+  );
 
-  const { points, activeRetailers } = useMemo(() => {
-    const events = historyQuery.data?.events ?? [];
-    if (events.length === 0) {
-      return { points: [] as ChartPoint[], activeRetailers: [] as Retailer[] };
-    }
+  const singleMedian = mediansByRetailer.length === 1 ? mediansByRetailer[0] : null;
 
-    const byDate = new Map<string, Partial<Record<Retailer, number | null>>>();
-    const present = new Set<Retailer>();
-
-    const byRetailer = new Map<Retailer, typeof events>();
-    for (const ev of events) {
-      present.add(ev.retailer);
-      const list = byRetailer.get(ev.retailer) ?? [];
-      list.push(ev);
-      byRetailer.set(ev.retailer, list);
-    }
-
-    for (const [ret, list] of byRetailer.entries()) {
-      const sorted = [...list].sort((a, b) => a.valid_from.localeCompare(b.valid_from));
-      for (let i = 0; i < sorted.length; i += 1) {
-        const ev = sorted[i];
-        const pricePen = Number((ev.selling_price_cents / 100).toFixed(2));
-        const start = byDate.get(ev.valid_from) ?? {};
-        start[ret] = pricePen;
-        byDate.set(ev.valid_from, start);
-
-        const end = byDate.get(ev.valid_to) ?? {};
-        end[ret] = pricePen;
-        byDate.set(ev.valid_to, end);
-
-        const next = sorted[i + 1];
-        if (next) {
-          const gapDay = addDaysIso(ev.valid_to, 1);
-          if (gapDay < next.valid_from) {
-            const gapEntry = byDate.get(gapDay) ?? {};
-            gapEntry[ret] = null;
-            byDate.set(gapDay, gapEntry);
-          }
-        }
-      }
-    }
-
-    const sortedDates = Array.from(byDate.keys()).sort();
-    const out: ChartPoint[] = sortedDates.map((dt) => {
-      const row = byDate.get(dt) ?? {};
-      return {
-        dt,
-        plazavea: row.plazavea ?? null,
-        metro: row.metro ?? null,
-        wong: row.wong ?? null,
-        tottus: row.tottus ?? null,
-      };
-    });
-
-    return {
-      points: out,
-      activeRetailers: ALL_RETAILERS.filter((r) => present.has(r)),
-    };
-  }, [historyQuery.data]);
+  const { points, activeRetailers, lastObservedDate, isolatedDates } = useMemo(
+    () => buildDailyHistorySeries(historyQuery.data?.events ?? []),
+    [historyQuery.data],
+  );
 
   return (
     <section
       aria-label="Historial de precios"
       className="rounded-xl border border-slate-200 bg-white p-4 sm:p-6"
     >
-      <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
+      <div className="mb-3 flex flex-wrap items-center justify-between gap-3">
         <div>
           <h2 className="text-lg font-semibold text-[#0F172A]">
             Historial de precios
@@ -142,6 +79,25 @@ export default function PriceHistoryChart({
           ))}
         </div>
       </div>
+
+      {mediansByRetailer.length > 0 ? (
+        <div className="mb-4 flex flex-wrap items-center gap-x-4 gap-y-1 rounded-lg bg-slate-50 px-3 py-2 text-xs text-[#475569]">
+          <span className="font-semibold text-[#0F172A]">Mediana 30d:</span>
+          {mediansByRetailer.map((m) => (
+            <span key={m.retailer} className="inline-flex items-center gap-1.5 tabular-nums">
+              <span
+                className="font-semibold"
+                style={{ color: RETAILER_META[m.retailer].colorHex }}
+              >
+                {RETAILER_META[m.retailer].label}:
+              </span>
+              <span className="font-medium text-[#0F172A]">
+                {formatPEN(m.medianCents)}
+              </span>
+            </span>
+          ))}
+        </div>
+      ) : null}
 
       {historyQuery.isLoading ? (
         <div className="flex h-72 items-center justify-center text-sm text-[#475569]">
@@ -172,6 +128,7 @@ export default function PriceHistoryChart({
                 wrapperStyle={{ pointerEvents: "none" }}
                 content={({ active, payload, label }) => {
                   if (!active || !payload || payload.length === 0) return null;
+                  const row = payload[0]?.payload as DailyHistoryPoint | undefined;
                   return (
                     <div className="rounded-lg border border-slate-200 bg-white p-2.5 text-xs shadow-md">
                       <p className="mb-1 font-semibold text-[#0F172A]">
@@ -179,19 +136,26 @@ export default function PriceHistoryChart({
                       </p>
                       {payload.map((entry) => {
                         const val = entry.value;
+                        const ret = entry.dataKey as Retailer;
                         if (typeof val !== "number") return null;
+                        const cardKey = `card_${ret}` as keyof DailyHistoryPoint;
+                        const cardVal = row ? row[cardKey] : null;
                         return (
-                          <p
-                            key={String(entry.dataKey)}
-                            className="flex items-center justify-between gap-3 tabular-nums"
-                          >
-                            <span style={{ color: entry.color }} className="font-medium">
-                              {entry.name}
-                            </span>
-                            <span className="font-semibold text-[#0F172A]">
-                              {formatPEN(Math.round(val * 100))}
-                            </span>
-                          </p>
+                          <div key={String(entry.dataKey)} className="space-y-0.5">
+                            <p className="flex items-center justify-between gap-3 tabular-nums">
+                              <span style={{ color: entry.color }} className="font-medium">
+                                {entry.name}
+                              </span>
+                              <span className="font-semibold text-[#0F172A]">
+                                {formatPEN(Math.round(val * 100))}
+                              </span>
+                            </p>
+                            {typeof cardVal === "number" ? (
+                              <p className="text-right text-[11px] text-[#0F766E] tabular-nums">
+                                Tarjeta: {formatPEN(Math.round(cardVal * 100))}
+                              </p>
+                            ) : null}
+                          </div>
                         );
                       })}
                     </div>
@@ -199,31 +163,65 @@ export default function PriceHistoryChart({
                 }}
               />
               <Legend />
-              {medianPen != null ? (
+              {singleMedian ? (
                 <ReferenceLine
-                  y={medianPen}
+                  y={singleMedian.medianPen}
                   stroke="#475569"
                   strokeDasharray="4 4"
                   label={{
-                    value: `Mediana 30d: S/ ${medianPen.toFixed(2)}`,
+                    value: `Mediana 30d ${RETAILER_META[singleMedian.retailer].label}: S/ ${singleMedian.medianPen.toFixed(2)}`,
                     position: "insideTopRight",
                     fill: "#475569",
                     fontSize: 11,
                   }}
                 />
               ) : null}
-              {activeRetailers.map((ret) => (
-                <Line
-                  key={ret}
-                  type="stepAfter"
-                  dataKey={ret}
-                  name={RETAILER_META[ret].label}
-                  stroke={RETAILER_META[ret].colorHex}
-                  strokeWidth={2}
-                  dot={false}
-                  connectNulls={false}
-                />
-              ))}
+              {activeRetailers.map((ret) => {
+                const lastDt = lastObservedDate[ret];
+                const isoSet = isolatedDates[ret];
+                const stroke = RETAILER_META[ret].colorHex;
+                return (
+                  <Line
+                    key={ret}
+                    type="stepAfter"
+                    dataKey={ret}
+                    name={RETAILER_META[ret].label}
+                    stroke={stroke}
+                    strokeWidth={2}
+                    connectNulls={false}
+                    dot={(dotProps: {
+                      cx?: number;
+                      cy?: number;
+                      payload?: DailyHistoryPoint;
+                    }) => {
+                      const dt = dotProps.payload?.dt;
+                      const val = dotProps.payload?.[ret];
+                      if (
+                        typeof dotProps.cx !== "number" ||
+                        typeof dotProps.cy !== "number" ||
+                        typeof val !== "number" ||
+                        !dt
+                      ) {
+                        return <g key={`${ret}-${dt ?? "none"}`} />;
+                      }
+                      if (dt === lastDt || isoSet.has(dt)) {
+                        return (
+                          <circle
+                            key={`${ret}-${dt}`}
+                            cx={dotProps.cx}
+                            cy={dotProps.cy}
+                            r={4}
+                            fill={stroke}
+                            stroke="#FFFFFF"
+                            strokeWidth={1.5}
+                          />
+                        );
+                      }
+                      return <g key={`${ret}-${dt}`} />;
+                    }}
+                  />
+                );
+              })}
             </LineChart>
           </ResponsiveContainer>
         </div>

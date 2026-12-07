@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+from pricing_core.urls import normalize_tottus_product_url
+
 import math
 
 import pytest
@@ -125,3 +127,14 @@ def test_slugify_and_unique_collision_handling() -> None:
     assert slugs["ti_1"] == "arroz-costeno-5kg"
     assert slugs["ti_2"].startswith("arroz-costeno-5kg-")
     assert len(set(slugs.values())) == 2
+
+
+def test_normalize_tottus_product_url() -> None:
+    raw = "https://tottus.falabella.com.pe/tottus-pe/product/113708284/jamonada-especial-suiza-empaque-200-g?exp=tottus"
+    expected = "https://www.tottus.com.pe/tottus-pe/articulo/113708284/jamonada-especial-suiza-empaque-200-g/113708285"
+    assert normalize_tottus_product_url(raw, "113708285") == expected
+    # Idempotent
+    assert normalize_tottus_product_url(expected, "113708285") == expected
+    # Safe fallback
+    assert normalize_tottus_product_url("https://example.com/other", "123") == "https://example.com/other"
+    assert normalize_tottus_product_url(None, "123") is None

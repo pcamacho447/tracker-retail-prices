@@ -334,6 +334,8 @@
           "unit_price_pen": {"type": ["number", "null"]},
           "unit_measure": {"type": ["string", "null"]},
           "median_30d_cents": {"type": ["integer", "null"]},
+          "prev_min_30d_cents": {"type": ["integer", "null"]},
+          "n_obs_30d": {"type": ["integer", "null"]},
           "delta_vs_median_30d_pct": {"type": ["number", "null"]},
           "is_fake_discount": {"type": "boolean"}
         }
@@ -437,10 +439,15 @@
           "card_price_cents": {"type": ["integer", "null"]},
           "card_program": {"type": ["string", "null"]},
           "median_30d_cents": {"type": "integer"},
+          "prev_min_30d_cents": {"type": ["integer", "null"]},
+          "market_median_30d_cents": {"type": ["integer", "null"]},
+          "ref_price_cents": {"type": ["integer", "null"]},
           "n_obs_30d": {"type": "integer"},
           "drop_vs_median_pct": {"type": "number"},
           "savings_vs_median_cents": {"type": "integer"},
-          "is_cross_retailer_best": {"type": "boolean"}
+          "is_cross_retailer_best": {"type": "boolean"},
+          "is_new_30d_low": {"type": "boolean"},
+          "deal_tier": {"type": "string", "enum": ["new_low", "return_to_promo"]}
         }
       },
       "DealsResponse": {

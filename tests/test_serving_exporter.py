@@ -337,3 +337,65 @@ def test_export_missing_data_dir_raises_clear_error(tmp_path: Path) -> None:
     )
     with pytest.raises(FileNotFoundError, match="Missing precios directory"):
         export_snapshot(cfg)
+
+
+def test_export_normalizes_tottus_urls_and_isolates_suspect_n2(tmp_path: Path) -> None:
+    data_dir = tmp_path / "data"
+    out_dir = tmp_path / "serving"
+    _write_synthetic_lakehouse(data_dir)
+
+    # Inject a Falabella-style Tottus URL and a suspect N2 offer with 3x price divergence on ti_004
+    prod_path = data_dir / "tablas" / "productos" / "2026-12.parquet"
+    prod_tbl = pq.read_table(prod_path).to_pylist()
+    for row in prod_tbl:
+        if row["retailer"] == "tottus":
+            row["product_url"] = (
+                f"https://tottus.falabella.com.pe/tottus-pe/product/990001/{row['sku_id']}-slug?exp=tottus"
+            )
+    pq.write_table(pa.Table.from_pylist(prod_tbl), prod_path)
+
+    bridge_path = data_dir / "tablas" / "identidad" / "bridge_sku_trade_item_vigente.parquet"
+    bridge_tbl = pq.read_table(bridge_path).to_pylist()
+    for row in bridge_tbl:
+        if row["trade_item_id"] == "ti_004":
+            row["match_method"] = "N2" if row["retailer"] == "tottus" else "N1"
+    pq.write_table(pa.Table.from_pylist(bridge_tbl), bridge_path)
+
+    precios_files = sorted((data_dir / "tablas" / "precios").glob("dt=*.parquet"))
+    last_p = pq.read_table(precios_files[-1]).to_pylist()
+    for row in last_p:
+        if row["sku_id"] == "tottus_004":
+            row["selling_price"] = 99.0  # > 3x vs N1 ~22.0
+    pq.write_table(pa.Table.from_pylist(last_p), precios_files[-1])
+
+    res = export_snapshot(
+        ExporterConfig(
+            data_dir=data_dir,
+            out_dir=out_dir,
+            config_dir=Path("config"),
+            skip_typesense=True,
+            gates=_test_gates(),
+        )
+    )
+    assert res.manifest["sanitization"]["isolated_suspect_n2_offers"] == 1
+
+    cat_con = sqlite3.connect(
+        f"file:{(out_dir / 'current' / 'catalog.sqlite').resolve()}?mode=ro&immutable=1",
+        uri=True,
+    )
+    try:
+        t_url = cat_con.execute(
+            "SELECT product_url FROM offers WHERE retailer='tottus' AND sku_id='tottus_000'"
+        ).fetchone()[0]
+        assert t_url == "https://www.tottus.com.pe/tottus-pe/articulo/990001/tottus_000-slug/tottus_000"
+
+        iso_row = cat_con.execute(
+            "SELECT n_retailers FROM trade_items WHERE trade_item_id='ti_004'"
+        ).fetchone()
+        assert iso_row[0] == 3
+        iso_child = cat_con.execute(
+            "SELECT trade_item_id FROM trade_items WHERE trade_item_id='ti_004:unmatched:tottus:tottus_004'"
+        ).fetchone()
+        assert iso_child is not None
+    finally:
+        cat_con.close()

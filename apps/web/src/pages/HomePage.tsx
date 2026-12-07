@@ -422,8 +422,13 @@ export function HomePage() {
                     <div>
                       <p className="text-xs text-[#475569]">Desde</p>
                       <p className="text-lg font-bold text-[#0F172A] tabular-nums">
-                        {formatPEN(item.min_effective_cents)}
+                        {formatPEN(item.min_selling_cents)}
                       </p>
+                      {item.min_effective_cents < item.min_selling_cents ? (
+                        <p className="text-[11px] font-medium text-[#0F766E] tabular-nums">
+                          Con tarjeta/promo: {formatPEN(item.min_effective_cents)}
+                        </p>
+                      ) : null}
                     </div>
                     <Button
                       size="sm"
@@ -484,11 +489,20 @@ export function HomePage() {
                       className="h-20 w-20 shrink-0 border border-slate-100"
                     />
                     <div className="min-w-0 flex-1">
-                      <div className="mb-1 flex items-center gap-1.5">
+                      <div className="mb-1 flex flex-wrap items-center gap-1.5">
                         <RetailerBadge retailer={deal.retailer} />
                         <Badge className="bg-[#DCFCE7] text-[#15803D] tabular-nums">
                           {formatDropPct(deal.drop_vs_median_pct)}
                         </Badge>
+                        {deal.deal_tier === "new_low" || deal.is_new_30d_low ? (
+                          <Badge className="bg-[#CCFBF1] text-[#0F766E]">
+                            Mínimo 30d
+                          </Badge>
+                        ) : (
+                          <Badge className="bg-amber-100 text-[#B45309]">
+                            Volvió a oferta
+                          </Badge>
+                        )}
                       </div>
                       <Link
                         to="/producto/$tradeItemId"
@@ -502,8 +516,12 @@ export function HomePage() {
 
                   <div className="mt-3 flex items-end justify-between border-t border-slate-100 pt-2.5">
                     <div className="tabular-nums">
-                      <span className="text-xs text-[#475569] line-through">
-                        {formatPEN(deal.median_30d_cents)}
+                      <span className="text-xs text-[#475569]">
+                        Mediana 30d:{" "}
+                        <span className="line-through">
+                          {formatPEN(deal.ref_price_cents ?? deal.median_30d_cents)}
+                        </span>{" "}
+                        ({deal.n_obs_30d}d)
                       </span>
                       <p className="text-base font-bold text-[#0F172A]">
                         {formatPEN(deal.selling_price_cents)}

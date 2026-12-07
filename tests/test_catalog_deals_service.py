@@ -210,6 +210,8 @@ def test_catalog_product_detail_history_equivalents_and_deals(tmp_path: Path) ->
     assert deals[0]["trade_item_id"] == "ti_000"
     assert deals[0]["slug"] == det["slug"]
     assert deals[0]["drop_vs_median_pct"] <= -5.0
+    assert deals[0]["deal_tier"] in ("new_low", "return_to_promo")
+    assert deals[0]["is_new_30d_low"] is True
 
 
 def test_catalog_hot_reload_on_new_snapshot(tmp_path: Path) -> None:

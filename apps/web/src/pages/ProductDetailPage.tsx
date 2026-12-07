@@ -176,9 +176,20 @@ export function ProductDetailPage() {
                   <AvailabilityCell status={offer.availability_status} />
                 </div>
                 <div className="flex items-baseline justify-between tabular-nums">
-                  <span className="text-xl font-bold text-[#0F172A]">
-                    {formatPEN(offer.selling_price_cents)}
-                  </span>
+                  <div>
+                    <span className="text-xl font-bold text-[#0F172A]">
+                      {formatPEN(offer.selling_price_cents)}
+                    </span>
+                    {offer.median_30d_cents != null ? (
+                      <p className="text-[11px] text-[#475569]">
+                        Mediana 30d: {formatPEN(offer.median_30d_cents)}
+                        {offer.delta_vs_median_30d_pct != null &&
+                        Math.abs(offer.delta_vs_median_30d_pct) >= 1
+                          ? ` (${offer.delta_vs_median_30d_pct > 0 ? "+" : ""}${Math.round(offer.delta_vs_median_30d_pct)}%)`
+                          : ""}
+                      </p>
+                    ) : null}
+                  </div>
                   {unitStr ? (
                     <span className="text-xs text-[#475569]">{unitStr}</span>
                   ) : null}
@@ -230,8 +241,19 @@ export function ProductDetailPage() {
                     <td className="px-4 py-3">
                       <RetailerBadge retailer={offer.retailer} />
                     </td>
-                    <td className="px-4 py-3 font-bold text-[#0F172A] tabular-nums">
-                      {formatPEN(offer.selling_price_cents)}
+                    <td className="px-4 py-3 tabular-nums">
+                      <div className="font-bold text-[#0F172A]">
+                        {formatPEN(offer.selling_price_cents)}
+                      </div>
+                      {offer.median_30d_cents != null ? (
+                        <div className="text-[11px] text-[#475569]">
+                          Mediana 30d: {formatPEN(offer.median_30d_cents)}
+                          {offer.delta_vs_median_30d_pct != null &&
+                          Math.abs(offer.delta_vs_median_30d_pct) >= 1
+                            ? ` (${offer.delta_vs_median_30d_pct > 0 ? "+" : ""}${Math.round(offer.delta_vs_median_30d_pct)}%)`
+                            : ""}
+                        </div>
+                      ) : null}
                     </td>
                     <td className="px-4 py-3 tabular-nums">
                       {offer.card_price_cents != null ? (

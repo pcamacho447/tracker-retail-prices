@@ -12,6 +12,7 @@ from pathlib import Path
 import re
 import shutil
 import sqlite3
+import statistics
 import subprocess
 from typing import Any
 import unicodedata
@@ -23,6 +24,7 @@ from pricing_core.money import pen_to_cents
 from pricing_core.pricing import OfferPricingInput, evaluate_offer_cost
 from pricing_core.promos import parse_best_promo_cents
 from pricing_core.slugs import assign_unique_slugs
+from pricing_core.urls import normalize_tottus_product_url
 from serving_exporter.config import ExporterConfig
 from serving_exporter.ddl import (
     BASKET_DDL,
@@ -46,6 +48,8 @@ _AVAIL_RANK: dict[str, int] = {
     "listed_unknown": 1,
     "out_of_stock": 2,
 }
+
+_HIGH_CONF_MATCH_METHODS: frozenset[str] = frozenset({"N1", "N1b", "H", "gtin"})
 
 _RE_DT_PRECIOS = re.compile(r"^dt=(\d{4}-\d{2}-\d{2})\.parquet$")
 _RE_DT_BRONZE = re.compile(r"^dt=(\d{4}-\d{2}-\d{2})$")
@@ -240,6 +244,7 @@ def export_snapshot(cfg: ExporterConfig) -> ExportResult:
                         selling_price,
                         count(*) OVER w_30d AS n_obs_30d,
                         median(selling_price) OVER w_30d AS mediana_30d,
+                        min(selling_price) OVER w_30d AS prev_min_30d,
                         min(list_price) OVER w_prev_7d AS min_list_prev_7d
                     FROM precios
                     WHERE selling_price IS NOT NULL
@@ -254,6 +259,7 @@ def export_snapshot(cfg: ExporterConfig) -> ExportResult:
                     sku_id,
                     n_obs_30d,
                     mediana_30d,
+                    prev_min_30d,
                     ROUND((selling_price - mediana_30d) / NULLIF(mediana_30d, 0) * 100.0, 2) AS delta_vs_median_30d_pct,
                     CASE
                         WHEN list_price IS NOT NULL
@@ -301,6 +307,7 @@ def export_snapshot(cfg: ExporterConfig) -> ExportResult:
                     br.match_method,
                     br.confidence_score,
                     au.mediana_30d,
+                    au.prev_min_30d,
                     coalesce(au.n_obs_30d, 0) AS n_obs_30d,
                     au.delta_vs_median_30d_pct,
                     coalesce(au.is_fake_discount, false) AS is_fake_discount,
@@ -492,13 +499,6 @@ def export_snapshot(cfg: ExporterConfig) -> ExportResult:
         finally:
             con.close()
 
-        # Assign unique slugs deterministically
-        slug_inputs = [
-            (tid, str(ti_meta_map[tid][1]) if tid in ti_meta_map else tid)
-            for tid in active_ti_ids
-        ]
-        slug_map = assign_unique_slugs(slug_inputs)
-
         # Group offers by trade_item_id and sanitize prices before G6
         offers_by_ti: dict[str, list[dict[str, Any]]] = {}
         sanitized_card_prices = 0
@@ -512,7 +512,7 @@ def export_snapshot(cfg: ExporterConfig) -> ExportResult:
                 tid, retailer, sku_id, raw_name, product_url, image_url,
                 raw_dept, cat_path, avail, sp_pen, lp_pen, cp_pen, card_prog,
                 promos_raw, unit_price_pen, unit_measure, match_method, match_conf,
-                med_30d_pen, n_obs_30d, delta_30d_pct, is_fake, es_fmcg_core,
+                med_30d_pen, prev_min_30d_pen, n_obs_30d, delta_30d_pct, is_fake, es_fmcg_core,
             ) = row
 
             tid = str(tid)
@@ -549,12 +549,18 @@ def export_snapshot(cfg: ExporterConfig) -> ExportResult:
                     sanitized_promos += 1
 
             med_cents = pen_to_cents(med_30d_pen)
+            prev_min_cents = pen_to_cents(prev_min_30d_pen)
+            norm_product_url = (
+                normalize_tottus_product_url(str(product_url) if product_url else None, str(sku_id))
+                if retailer == "tottus"
+                else (str(product_url) if product_url else None)
+            )
             offer_dict = {
                 "trade_item_id": tid,
                 "retailer": retailer,
                 "sku_id": str(sku_id),
                 "raw_name": str(raw_name),
-                "product_url": str(product_url) if product_url else None,
+                "product_url": norm_product_url,
                 "image_url": str(image_url).strip() if image_url and str(image_url).strip() else None,
                 "image_thumb_url": to_thumb_url(image_url),
                 "raw_department": str(raw_dept) if raw_dept else None,
@@ -574,12 +580,103 @@ def export_snapshot(cfg: ExporterConfig) -> ExportResult:
                 "match_method": str(match_method) if match_method else None,
                 "match_confidence": float(match_conf) if match_conf is not None else None,
                 "median_30d_cents": med_cents,
+                "prev_min_30d_cents": prev_min_cents,
                 "n_obs_30d": int(n_obs_30d or 0),
                 "delta_vs_median_30d_pct": float(delta_30d_pct) if delta_30d_pct is not None else None,
                 "is_fake_discount": 1 if is_fake else 0,
                 "es_fmcg_core": 1 if es_fmcg_core else 0,
             }
             offers_by_ti.setdefault(tid, []).append(offer_dict)
+
+        # Guardrail: isolate suspect non-N1 offers with extreme price divergence (>= 2.0x vs N1 median, or >= 2.2x without N1)
+        isolated_remap: dict[tuple[str, str], str] = {}
+        isolated_samples: list[dict[str, Any]] = []
+        for tid, offs in list(offers_by_ti.items()):
+            if len(offs) < 2:
+                continue
+            anchors = [o for o in offs if (o["match_method"] or "") in _HIGH_CONF_MATCH_METHODS]
+            if anchors:
+                ref_cents = float(statistics.median(o["selling_price_cents"] for o in anchors))
+                threshold = 2.0
+                candidates = [o for o in offs if (o["match_method"] or "") not in _HIGH_CONF_MATCH_METHODS]
+            else:
+                ref_cents = float(statistics.median(o["selling_price_cents"] for o in offs))
+                threshold = 2.2
+                candidates = list(offs)
+
+            if ref_cents <= 0 or not candidates:
+                continue
+
+            to_isolate: list[tuple[dict[str, Any], float]] = []
+            for o in candidates:
+                sp_c = float(o["selling_price_cents"])
+                ratio = max(sp_c / ref_cents, ref_cents / sp_c)
+                if ratio >= threshold:
+                    to_isolate.append((o, ratio))
+
+            if not to_isolate:
+                continue
+
+            # Keep at least 1 offer on the original trade_item_id when no high-conf anchor exists
+            if not anchors and len(to_isolate) >= len(offs):
+                to_isolate.sort(key=lambda pair: pair[1], reverse=True)
+                to_isolate = to_isolate[: len(offs) - 1]
+
+            isolated_retailers = {o["retailer"] for o, _ in to_isolate}
+            offers_by_ti[tid] = [o for o in offs if o["retailer"] not in isolated_retailers]
+
+            orig_meta = ti_meta_map.get(tid)
+            for o, ratio in to_isolate:
+                new_tid = f"{tid}:unmatched:{o['retailer']}:{o['sku_id']}"
+                o["trade_item_id"] = new_tid
+                offers_by_ti[new_tid] = [o]
+                isolated_remap[(tid, o["retailer"])] = new_tid
+                if orig_meta is not None:
+                    ti_meta_map[new_tid] = (
+                        new_tid,
+                        o["raw_name"],
+                        orig_meta[2],
+                        orig_meta[3],
+                        orig_meta[4],
+                        orig_meta[5],
+                        "aislado_n2",
+                        orig_meta[7],
+                        orig_meta[8],
+                        orig_meta[9],
+                        orig_meta[10],
+                        orig_meta[11],
+                        orig_meta[12],
+                    )
+                isolated_samples.append(
+                    {
+                        "original_trade_item_id": tid,
+                        "isolated_trade_item_id": new_tid,
+                        "retailer": o["retailer"],
+                        "sku_id": o["sku_id"],
+                        "match_method": o["match_method"],
+                        "raw_name": o["raw_name"],
+                        "selling_price_cents": o["selling_price_cents"],
+                        "anchor_median_cents": round(ref_cents),
+                        "ratio": round(ratio, 2),
+                    }
+                )
+
+        if isolated_remap:
+            rle_rows = [
+                (isolated_remap.get((str(r[0]), str(r[1])), str(r[0])), r[1], r[2], r[3], r[4], r[5], r[6])
+                for r in rle_rows
+            ]
+            if cg_item_rows:
+                cg_item_rows = [
+                    r for r in cg_item_rows if (str(r[2]), str(r[3])) not in isolated_remap
+                ]
+
+        active_ti_ids = sorted(tid for tid, offs in offers_by_ti.items() if offs)
+        slug_inputs = [
+            (tid, str(ti_meta_map[tid][1]) if tid in ti_meta_map else tid)
+            for tid in active_ti_ids
+        ]
+        slug_map = assign_unique_slugs(slug_inputs)
 
         # Build SQLite databases
         catalog_path = tmp_dir / "catalog.sqlite"
@@ -660,14 +757,23 @@ def export_snapshot(cfg: ExporterConfig) -> ExportResult:
 
                 has_card = 1 if any(o["card_price_cents"] is not None for o in offs) else 0
                 has_promo = 1 if any(o["promo_type"] is not None for o in offs) else 0
-                real_drops = [
-                    o["delta_vs_median_30d_pct"]
+
+                valid_meds = [
+                    o["median_30d_cents"]
                     for o in offs
-                    if not o["is_fake_discount"]
-                    and o["n_obs_30d"] >= 7
-                    and o["delta_vs_median_30d_pct"] is not None
-                    and o["delta_vs_median_30d_pct"] <= -5.0
+                    if o["n_obs_30d"] >= 7 and o["median_30d_cents"] is not None and o["median_30d_cents"] > 0
                 ]
+                market_med_cents = min(valid_meds) if valid_meds else None
+
+                real_drops: list[float] = []
+                for o in offs:
+                    own_med = o["median_30d_cents"]
+                    ref_c = min(own_med, market_med_cents) if (own_med is not None and market_med_cents is not None) else own_med
+                    if not o["is_fake_discount"] and o["n_obs_30d"] >= 7 and ref_c is not None and ref_c > 0:
+                        honest_drop = round((o["selling_price_cents"] - ref_c) / ref_c * 100.0, 2)
+                        if honest_drop <= -5.0 and ref_c > o["selling_price_cents"]:
+                            real_drops.append(honest_drop)
+
                 has_real_drop = 1 if real_drops else 0
                 best_drop_pct = min(real_drops) if real_drops else None
                 es_fmcg_core = 1 if any(o["es_fmcg_core"] == 1 for o in offs) else 0
@@ -700,7 +806,7 @@ def export_snapshot(cfg: ExporterConfig) -> ExportResult:
                             o["promo_combo_total_cents"], o["promo_effective_unit_cents"],
                             o["promo_raw_labels_json"], o["unit_price_pen"], o["unit_measure"],
                             o["match_method"], o["match_confidence"], o["median_30d_cents"],
-                            o["n_obs_30d"], o["delta_vs_median_30d_pct"], o["is_fake_discount"],
+                            o["prev_min_30d_cents"], o["n_obs_30d"], o["delta_vs_median_30d_pct"], o["is_fake_discount"],
                         )
                     )
                     if o["availability_status"] != "out_of_stock":
@@ -713,15 +819,27 @@ def export_snapshot(cfg: ExporterConfig) -> ExportResult:
                                 o["promo_combo_total_cents"], o["promo_effective_unit_cents"],
                             )
                         )
+                    own_med = o["median_30d_cents"]
+                    ref_c = min(own_med, market_med_cents) if (own_med is not None and market_med_cents is not None) else own_med
+                    honest_drop = (
+                        round((o["selling_price_cents"] - ref_c) / ref_c * 100.0, 2)
+                        if ref_c is not None and ref_c > 0
+                        else None
+                    )
                     if (
                         not o["is_fake_discount"]
                         and o["n_obs_30d"] >= 7
-                        and o["median_30d_cents"] is not None
-                        and o["delta_vs_median_30d_pct"] is not None
-                        and o["delta_vs_median_30d_pct"] <= -5.0
-                        and o["median_30d_cents"] > o["selling_price_cents"]
+                        and ref_c is not None
+                        and honest_drop is not None
+                        and honest_drop <= -5.0
+                        and ref_c > o["selling_price_cents"]
                     ):
                         audited_deals_count += 1
+                        is_new_low = (
+                            o["prev_min_30d_cents"] is not None
+                            and o["selling_price_cents"] < o["prev_min_30d_cents"]
+                        )
+                        deal_tier = "new_low" if is_new_low else "return_to_promo"
                         deal_insert.append(
                             (
                                 tid, o["retailer"], o["sku_id"], canonical_name, meta[2],
@@ -729,10 +847,13 @@ def export_snapshot(cfg: ExporterConfig) -> ExportResult:
                                 o["availability_status"], es_fmcg_core, n_retailers,
                                 o["selling_price_cents"], o["list_price_cents"],
                                 o["card_price_cents"], o["card_program"],
-                                o["median_30d_cents"], o["n_obs_30d"],
-                                o["delta_vs_median_30d_pct"],
-                                o["median_30d_cents"] - o["selling_price_cents"],
+                                ref_c, o["prev_min_30d_cents"], market_med_cents, ref_c,
+                                o["n_obs_30d"],
+                                honest_drop,
+                                ref_c - o["selling_price_cents"],
                                 1 if o["selling_price_cents"] == min_sp else 0,
+                                1 if is_new_low else 0,
+                                deal_tier,
                             )
                         )
 
@@ -741,12 +862,12 @@ def export_snapshot(cfg: ExporterConfig) -> ExportResult:
                 ti_insert,
             )
             cat_con.executemany(
-                f"INSERT INTO offers VALUES ({','.join('?' * 27)})",
+                f"INSERT INTO offers VALUES ({','.join('?' * 28)})",
                 offer_insert,
             )
             if deal_insert:
                 cat_con.executemany(
-                    f"INSERT INTO audited_deals VALUES ({','.join('?' * 19)})",
+                    f"INSERT INTO audited_deals VALUES ({','.join('?' * 24)})",
                     deal_insert,
                 )
             if cg_rows:
@@ -799,6 +920,8 @@ def export_snapshot(cfg: ExporterConfig) -> ExportResult:
                 "sanitized_card_prices": sanitized_card_prices,
                 "sanitized_promos": sanitized_promos,
                 "sanitized_list_prices": sanitized_list_prices,
+                "isolated_suspect_n2_offers": len(isolated_remap),
+                "isolated_suspect_n2_samples": isolated_samples[:25],
             },
             "counts": {
                 "trade_items": len(active_ti_ids),

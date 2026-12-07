@@ -19,6 +19,7 @@ from pricing_core.promos import (
     parse_promocion_texto_cents,
 )
 from pricing_core.slugs import assign_unique_slugs, slugify_text
+from pricing_core.urls import normalize_tottus_product_url
 
 __all__ = [
     "EvaluatedLineCost",
@@ -30,6 +31,7 @@ __all__ = [
     "cents_to_pen",
     "evaluate_offer_cost",
     "is_unreliable_image_host",
+    "normalize_tottus_product_url",
     "parse_best_promo_cents",
     "parse_promocion_texto_cents",
     "pen_to_cents",

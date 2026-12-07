@@ -71,6 +71,7 @@ CREATE TABLE offers (
     match_method               TEXT,
     match_confidence           REAL,
     median_30d_cents           INTEGER,
+    prev_min_30d_cents         INTEGER,
     n_obs_30d                  INTEGER NOT NULL,
     delta_vs_median_30d_pct    REAL,
     is_fake_discount           INTEGER NOT NULL,
@@ -93,10 +94,15 @@ CREATE TABLE audited_deals (
     card_price_cents         INTEGER,
     card_program             TEXT,
     median_30d_cents         INTEGER NOT NULL,
+    prev_min_30d_cents       INTEGER,
+    market_median_30d_cents  INTEGER,
+    ref_price_cents          INTEGER NOT NULL,
     n_obs_30d                INTEGER NOT NULL,
     drop_vs_median_pct       REAL NOT NULL,
     savings_vs_median_cents  INTEGER NOT NULL,
     is_cross_retailer_best   INTEGER NOT NULL,
+    is_new_30d_low           INTEGER NOT NULL,
+    deal_tier                TEXT NOT NULL,
     PRIMARY KEY (trade_item_id, retailer)
 ) STRICT, WITHOUT ROWID;
 
@@ -130,7 +136,7 @@ CREATE UNIQUE INDEX idx_ti_slug ON trade_items (slug);
 CREATE INDEX idx_ti_dept_spread ON trade_items (department_slug, n_retailers DESC, spread_pct DESC);
 CREATE INDEX idx_ti_gtin        ON trade_items (primary_gtin) WHERE primary_gtin IS NOT NULL;
 CREATE INDEX idx_ti_cg          ON trade_items (comparison_group_id) WHERE comparison_group_id IS NOT NULL;
-CREATE INDEX idx_deals_rank     ON audited_deals (es_fmcg_core DESC, drop_vs_median_pct ASC, savings_vs_median_cents DESC);
+CREATE INDEX idx_deals_rank     ON audited_deals (es_fmcg_core DESC, is_new_30d_low DESC, drop_vs_median_pct ASC, savings_vs_median_cents DESC);
 CREATE INDEX idx_deals_dept     ON audited_deals (department_slug, drop_vs_median_pct ASC);
 CREATE INDEX idx_deals_retailer ON audited_deals (retailer, drop_vs_median_pct ASC);
 """

@@ -204,6 +204,8 @@ export interface components {
             unit_price_pen?: number | null;
             unit_measure?: string | null;
             median_30d_cents?: number | null;
+            prev_min_30d_cents?: number | null;
+            n_obs_30d?: number | null;
             delta_vs_median_30d_pct?: number | null;
             is_fake_discount: boolean;
         };
@@ -275,10 +277,16 @@ export interface components {
             card_price_cents?: number | null;
             card_program?: string | null;
             median_30d_cents: number;
+            prev_min_30d_cents?: number | null;
+            market_median_30d_cents?: number | null;
+            ref_price_cents?: number | null;
             n_obs_30d: number;
             drop_vs_median_pct: number;
             savings_vs_median_cents: number;
             is_cross_retailer_best: boolean;
+            is_new_30d_low?: boolean;
+            /** @enum {string} */
+            deal_tier?: "new_low" | "return_to_promo";
         };
         DealsResponse: {
             snapshot_id: string;
