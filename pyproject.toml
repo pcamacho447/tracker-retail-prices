@@ -34,13 +34,20 @@ ml = [
 ]
 
 [tool.pytest.ini_options]
-pythonpath = [".", "packages/pricing-core-py/src", "services/serving-exporter/src"]
+pythonpath = [
+    ".",
+    "packages/pricing-core-py/src",
+    "services/serving-exporter/src",
+    "services/catalog-deals-service/src",
+    "services/basket-optimizer-service/src",
+]
 testpaths = ["tests"]
 markers = [
     "pg_integration: integration tests against a live PostgreSQL 14 server",
     "ml: heavy ML pipeline tests (excluded from default pytest; run via make verify-ml)",
+    "serving: FastAPI serving service tests (excluded from default pytest; run via make verify-serving)",
 ]
-addopts = "-m 'not pg_integration and not ml'"
+addopts = "-m 'not pg_integration and not ml and not serving'"
 
 [tool.ruff]
 target-version = "py312"

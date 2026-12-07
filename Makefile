@@ -190,7 +190,7 @@ price-drop-notebook:
 	$(VENV_ML)/bin/python -m scripts.ml.price_drop.export_notebook_diagnostics --models-dir models/price_drop --docs-dir docs/ml/price_drop --seed 42
 	$(VENV_ANALISIS)/bin/python analisis/construir_notebook_price_drop.py
 
-.PHONY: bench serving-setup serving-export verify-serving
+.PHONY: bench serving-setup serving-export serving-up serving-down verify-serving
 bench:
 	cd rust-ingestor && cargo build --release --locked --bins
 	.venv/bin/python scripts/benchmark_ladder.py
@@ -205,12 +205,18 @@ serving-setup:
 	@if [ ! -d "$(VENV_SERVING)" ]; then \
 		uv venv --python 3.12 $(VENV_SERVING); \
 	fi
-	uv pip install --python $(VENV_SERVING)/bin/python -r services/serving-exporter/requirements.txt
-	uv pip install --python $(VENV_SERVING)/bin/python --no-deps -e packages/pricing-core-py -e services/serving-exporter
+	uv pip install --python $(VENV_SERVING)/bin/python -r services/serving-exporter/requirements.txt -r services/catalog-deals-service/requirements.txt -r services/basket-optimizer-service/requirements.txt
+	uv pip install --python $(VENV_SERVING)/bin/python --no-deps -e packages/pricing-core-py -e services/serving-exporter -e services/catalog-deals-service -e services/basket-optimizer-service
 
 serving-export:
 	$(VENV_SERVING)/bin/python -m serving_exporter.build --data-dir $(SERVING_DATA_DIR) --out-dir $(SERVING_OUT_DIR) $(SERVING_FLAGS)
 
+serving-up:
+	docker compose -f docker-compose.serving.yml up -d --build
+
+serving-down:
+	docker compose -f docker-compose.serving.yml down
+
 verify-serving:
-	$(VENV_SERVING)/bin/pytest -q tests/test_pricing_core.py tests/test_serving_contracts.py tests/test_serving_exporter.py
-	$(VENV_SERVING)/bin/ruff check packages/ services/
+	$(VENV_SERVING)/bin/pytest -o addopts="" -q tests/test_pricing_core.py tests/test_serving_contracts.py tests/test_serving_exporter.py tests/test_catalog_deals_service.py tests/test_basket_optimizer_service.py tests/test_repo_hygiene.py
+	$(VENV_SERVING)/bin/ruff check packages/ services/ tests/test_pricing_core.py tests/test_serving_contracts.py tests/test_serving_exporter.py tests/test_catalog_deals_service.py tests/test_basket_optimizer_service.py

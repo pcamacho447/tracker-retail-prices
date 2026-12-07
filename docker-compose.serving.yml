@@ -1,0 +1,104 @@
+services:
+  typesense:
+    image: typesense/typesense:27.1
+    restart: unless-stopped
+    ports:
+      - "127.0.0.1:8108:8108"
+    environment:
+      TYPESENSE_DATA_DIR: /data
+      TYPESENSE_API_KEY: ${TYPESENSE_API_KEY:-retail-serving-dev-key}
+      TYPESENSE_ENABLE_CORS: "false"
+    volumes:
+      - typesense_data:/data
+    healthcheck:
+      test: ["CMD", "bash", "-c", "exec 3<>/dev/tcp/127.0.0.1/8108 && printf 'GET /health HTTP/1.1\\r\\nHost: localhost\\r\\nConnection: close\\r\\n\\r\\n' >&3 && grep -q '\"ok\":true' <&3"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+      start_period: 10s
+
+  catalog-deals-service:
+    build:
+      context: .
+      dockerfile: services/catalog-deals-service/Dockerfile
+    restart: unless-stopped
+    environment:
+      SERVING_DIR: /srv/serving
+      TYPESENSE_URL: http://typesense:8108
+      TYPESENSE_API_KEY: ${TYPESENSE_API_KEY:-retail-serving-dev-key}
+      TYPESENSE_ALIAS: trade_items_current
+      TYPESENSE_TIMEOUT_SEC: "1.5"
+      SNAPSHOT_POLL_SECONDS: "2.0"
+      LOG_LEVEL: INFO
+    volumes:
+      - ./data/serving:/srv/serving:ro
+    depends_on:
+      typesense:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8001/api/v1/health', timeout=2).read()"]
+      interval: 10s
+      timeout: 3s
+      retries: 3
+      start_period: 10s
+
+  basket-optimizer-service:
+    build:
+      context: .
+      dockerfile: services/basket-optimizer-service/Dockerfile
+    restart: unless-stopped
+    environment:
+      SERVING_DIR: /srv/serving
+      SNAPSHOT_POLL_SECONDS: "2.0"
+      LOG_LEVEL: INFO
+    volumes:
+      - ./data/serving:/srv/serving:ro
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8002/api/v1/basket/health', timeout=2).read()"]
+      interval: 10s
+      timeout: 3s
+      retries: 3
+      start_period: 10s
+
+  nginx:
+    image: nginx:1.27-alpine
+    restart: unless-stopped
+    ports:
+      - "8080:8080"
+    volumes:
+      - ./ops/serving/nginx.conf:/etc/nginx/nginx.conf:ro
+    depends_on:
+      catalog-deals-service:
+        condition: service_healthy
+      basket-optimizer-service:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD-SHELL", "wget -qO- http://127.0.0.1:8080/healthz >/dev/null 2>&1 || exit 1"]
+      interval: 10s
+      timeout: 3s
+      retries: 3
+      start_period: 5s
+
+  prometheus:
+    image: prom/prometheus:v2.55.1
+    profiles: ["obs"]
+    restart: unless-stopped
+    ports:
+      - "127.0.0.1:9090:9090"
+    volumes:
+      - ./ops/serving/prometheus.yml:/etc/prometheus/prometheus.yml:ro
+    depends_on:
+      - catalog-deals-service
+      - basket-optimizer-service
+
+  grafana:
+    image: grafana/grafana:11.3.1
+    profiles: ["obs"]
+    restart: unless-stopped
+    ports:
+      - "127.0.0.1:3000:3000"
+    depends_on:
+      - prometheus
+
+volumes:
+  typesense_data:
