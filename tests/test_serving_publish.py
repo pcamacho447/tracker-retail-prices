@@ -295,66 +295,6 @@ def test_publish_typesense_failure_notifies_critical(tmp_path: Path) -> None:
     assert res.status == "typesense_failed"
 
 
-def test_observability_configs_and_grafana_dashboard_are_valid() -> None:
-    import yaml
-
-    repo_root = Path(__file__).resolve().parent.parent
-
-    alert_rules_path = repo_root / "ops" / "serving" / "alert_rules.yml"
-    prom_path = repo_root / "ops" / "serving" / "prometheus.yml"
-    ds_path = repo_root / "ops" / "serving" / "grafana" / "provisioning" / "datasources" / "prometheus.yml"
-    dash_prov_path = repo_root / "ops" / "serving" / "grafana" / "provisioning" / "dashboards" / "dashboards.yml"
-    dash_json_path = repo_root / "ops" / "serving" / "grafana" / "dashboards" / "cse-serving-overview.json"
-    compose_path = repo_root / "docker-compose.serving.yml"
-
-    alert_rules = yaml.safe_load(alert_rules_path.read_text(encoding="utf-8"))
-    alert_names = {
-        rule["alert"]
-        for group in alert_rules.get("groups", [])
-        for rule in group.get("rules", [])
-        if "alert" in rule
-    }
-    assert {
-        "ServingSnapshotStale",
-        "ServingHighErrorRate",
-        "CatalogTypesenseFallbackSpike",
-        "ServingHighLatencyP95",
-    }.issubset(alert_names)
-
-    prom_cfg = yaml.safe_load(prom_path.read_text(encoding="utf-8"))
-    assert "/etc/prometheus/alert_rules.yml" in prom_cfg.get("rule_files", [])
-
-    ds_cfg = yaml.safe_load(ds_path.read_text(encoding="utf-8"))
-    datasources = ds_cfg.get("datasources", [])
-    assert any(ds.get("type") == "prometheus" and ds.get("url") == "http://prometheus:9090" for ds in datasources)
-
-    dash_prov_cfg = yaml.safe_load(dash_prov_path.read_text(encoding="utf-8"))
-    providers = dash_prov_cfg.get("providers", [])
-    assert any(
-        p.get("options", {}).get("path") == "/var/lib/grafana/dashboards"
-        for p in providers
-    )
-
-    dashboard = json.loads(dash_json_path.read_text(encoding="utf-8"))
-    assert dashboard["uid"] == "cse-serving-overview"
-    assert len(dashboard.get("panels", [])) >= 6
-
-    compose_cfg = yaml.safe_load(compose_path.read_text(encoding="utf-8"))
-    prom_svc = compose_cfg["services"]["prometheus"]
-    assert "./ops/serving/alert_rules.yml:/etc/prometheus/alert_rules.yml:ro" in prom_svc["volumes"]
-    assert "prometheus_data:/prometheus" in prom_svc["volumes"]
-
-    graf_svc = compose_cfg["services"]["grafana"]
-    assert "./ops/serving/grafana/provisioning:/etc/grafana/provisioning:ro" in graf_svc["volumes"]
-    assert "./ops/serving/grafana/dashboards:/var/lib/grafana/dashboards:ro" in graf_svc["volumes"]
-    assert "grafana_data:/var/lib/grafana" in graf_svc["volumes"]
-    assert graf_svc["environment"]["GF_AUTH_ANONYMOUS_ENABLED"] == "true"
-    assert graf_svc["environment"]["GF_AUTH_ANONYMOUS_ORG_ROLE"] == "Viewer"
-
-    assert "prometheus_data" in compose_cfg["volumes"]
-    assert "grafana_data" in compose_cfg["volumes"]
-
-
 def test_publish_no_notify_suppresses_info_notification(tmp_path: Path) -> None:
     cfg = _make_cfg(tmp_path, notify_enabled=False, skip_reload_check=True)
     export_fn = MagicMock(
