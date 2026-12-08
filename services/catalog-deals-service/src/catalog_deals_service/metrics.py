@@ -10,6 +10,8 @@ from prometheus_client import CollectorRegistry, Counter, Gauge, Histogram, gene
 if TYPE_CHECKING:
     from catalog_deals_service.snapshot import CatalogSnapshotState
 
+SERVICE_NAME = "catalog-deals-service"
+
 
 class CatalogMetrics:
     """Isolated Prometheus metrics registry for a catalog-deals-service instance."""
@@ -29,22 +31,25 @@ class CatalogMetrics:
             registry=self.registry,
         )
         self.snapshot_info = Gauge(
-            "catalog_snapshot_info",
-            "Currently loaded catalog snapshot metadata",
-            ["snapshot_id", "data_dt"],
+            "serving_snapshot_info",
+            "Currently loaded serving snapshot metadata",
+            ["service", "snapshot_id", "data_dt"],
             registry=self.registry,
         )
         self.snapshot_age_seconds = Gauge(
-            "catalog_snapshot_age_seconds",
-            "Age in seconds of the currently loaded catalog snapshot",
+            "serving_snapshot_age_seconds",
+            "Age in seconds of the currently loaded serving snapshot",
+            ["service"],
             registry=self.registry,
         )
         self.snapshot_reloads_total = Counter(
-            "catalog_snapshot_reloads_total",
-            "Total catalog snapshot reload attempts",
-            ["result"],
+            "serving_snapshot_reloads_total",
+            "Total serving snapshot reload attempts",
+            ["service", "status"],
             registry=self.registry,
         )
+        self.snapshot_reloads_total.labels(service=SERVICE_NAME, status="ok")
+        self.snapshot_reloads_total.labels(service=SERVICE_NAME, status="error")
         self.typesense_healthy = Gauge(
             "catalog_typesense_healthy",
             "Whether Typesense is currently healthy (1=healthy, 0=unhealthy)",
@@ -53,7 +58,6 @@ class CatalogMetrics:
         self.search_fallback_total = Counter(
             "catalog_search_fallback_total",
             "Total search requests that fell back to SQLite",
-            ["reason"],
             registry=self.registry,
         )
         self.trade_items_total = Gauge(
@@ -74,19 +78,23 @@ class CatalogMetrics:
 
     def record_snapshot_ok(self, state: CatalogSnapshotState) -> None:
         self.snapshot_info.clear()
-        self.snapshot_info.labels(snapshot_id=state.snapshot_id, data_dt=state.data_dt).set(1.0)
-        self.snapshot_reloads_total.labels(result="ok").inc()
+        self.snapshot_info.labels(
+            service=SERVICE_NAME, snapshot_id=state.snapshot_id, data_dt=state.data_dt
+        ).set(1.0)
+        self.snapshot_reloads_total.labels(service=SERVICE_NAME, status="ok").inc()
         self.trade_items_total.set(float(state.manifest_trade_items))
         self.audited_deals_total.set(float(state.manifest_audited_deals))
         self.isolated_n2_total.set(float(state.manifest_isolated_n2))
         self.update_snapshot_age(state)
 
     def record_snapshot_error(self) -> None:
-        self.snapshot_reloads_total.labels(result="error").inc()
+        self.snapshot_reloads_total.labels(service=SERVICE_NAME, status="error").inc()
 
     def update_snapshot_age(self, state: CatalogSnapshotState) -> None:
         if state.generated_at_epoch is not None:
-            self.snapshot_age_seconds.set(max(0.0, time.time() - state.generated_at_epoch))
+            self.snapshot_age_seconds.labels(service=SERVICE_NAME).set(
+                max(0.0, time.time() - state.generated_at_epoch)
+            )
 
     def render(self) -> bytes:
         return generate_latest(self.registry)

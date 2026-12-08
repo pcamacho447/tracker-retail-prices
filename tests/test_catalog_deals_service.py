@@ -251,12 +251,13 @@ def test_catalog_metrics_domain_gauges_and_fallback(tmp_path: Path) -> None:
     r_metrics = client.get("/metrics")
     assert r_metrics.status_code == 200
     body = r_metrics.text
-    assert 'catalog_snapshot_info{data_dt=' in body
+    assert "serving_snapshot_info{" in body
+    assert 'service="catalog-deals-service"' in body
     assert f'snapshot_id="{snap_id}"' in body
-    assert "catalog_snapshot_age_seconds " in body
-    assert 'catalog_snapshot_reloads_total{result="ok"} 1.0' in body
+    assert 'serving_snapshot_age_seconds{service="catalog-deals-service"} ' in body
+    assert 'serving_snapshot_reloads_total{service="catalog-deals-service",status="ok"} 1.0' in body
     assert "catalog_typesense_healthy 0.0" in body
-    assert 'catalog_search_fallback_total{reason="typesense_unavailable"} 1.0' in body
+    assert "catalog_search_fallback_total 1.0" in body
     assert "catalog_trade_items_total 25.0" in body
     assert "catalog_audited_deals_total " in body
     assert "catalog_isolated_n2_total " in body
@@ -273,7 +274,7 @@ def test_catalog_metrics_hot_reload_replaces_snapshot_info(tmp_path: Path) -> No
     assert client.get("/api/v1/meta").status_code == 200
     m1 = client.get("/metrics").text
     assert f'snapshot_id="{snap1}"' in m1
-    assert 'catalog_snapshot_reloads_total{result="ok"} 1.0' in m1
+    assert 'serving_snapshot_reloads_total{service="catalog-deals-service",status="ok"} 1.0' in m1
 
     _, snap2 = _export_test_snapshot(tmp_path)
     assert snap2 != snap1
@@ -282,7 +283,7 @@ def test_catalog_metrics_hot_reload_replaces_snapshot_info(tmp_path: Path) -> No
     m2 = client.get("/metrics").text
     assert f'snapshot_id="{snap2}"' in m2
     assert f'snapshot_id="{snap1}"' not in m2
-    assert 'catalog_snapshot_reloads_total{result="ok"} 2.0' in m2
+    assert 'serving_snapshot_reloads_total{service="catalog-deals-service",status="ok"} 2.0' in m2
 
 
 def test_catalog_metrics_missing_snapshot_returns_200_and_counts_error(tmp_path: Path) -> None:
@@ -294,4 +295,4 @@ def test_catalog_metrics_missing_snapshot_returns_200_and_counts_error(tmp_path:
 
     r_metrics = client.get("/metrics")
     assert r_metrics.status_code == 200
-    assert 'catalog_snapshot_reloads_total{result="error"} 1.0' in r_metrics.text
+    assert 'serving_snapshot_reloads_total{service="catalog-deals-service",status="error"} 1.0' in r_metrics.text

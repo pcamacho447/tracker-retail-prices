@@ -172,10 +172,11 @@ def test_basket_metrics_domain_counters_and_histogram(tmp_path: Path) -> None:
     r_metrics = client.get("/metrics")
     assert r_metrics.status_code == 200
     body = r_metrics.text
-    assert 'basket_snapshot_info{data_dt=' in body
+    assert "serving_snapshot_info{" in body
+    assert 'service="basket-optimizer-service"' in body
     assert f'snapshot_id="{snap_id}"' in body
-    assert "basket_snapshot_age_seconds " in body
-    assert 'basket_snapshot_reloads_total{result="ok"} 1.0' in body
+    assert 'serving_snapshot_age_seconds{service="basket-optimizer-service"} ' in body
+    assert 'serving_snapshot_reloads_total{service="basket-optimizer-service",status="ok"} 1.0' in body
     assert "basket_optimize_items_count_count 1.0" in body
     assert "basket_optimize_items_count_sum 2.0" in body
     assert "basket_listed_unknown_warnings_total 1.0" in body
@@ -189,7 +190,7 @@ def test_basket_metrics_hot_reload_replaces_snapshot_info(tmp_path: Path) -> Non
     assert client.get("/api/v1/basket/health").status_code == 200
     m1 = client.get("/metrics").text
     assert f'snapshot_id="{snap1}"' in m1
-    assert 'basket_snapshot_reloads_total{result="ok"} 1.0' in m1
+    assert 'serving_snapshot_reloads_total{service="basket-optimizer-service",status="ok"} 1.0' in m1
 
     _, snap2 = _export_test_snapshot(tmp_path)
     assert snap2 != snap1
@@ -198,7 +199,7 @@ def test_basket_metrics_hot_reload_replaces_snapshot_info(tmp_path: Path) -> Non
     m2 = client.get("/metrics").text
     assert f'snapshot_id="{snap2}"' in m2
     assert f'snapshot_id="{snap1}"' not in m2
-    assert 'basket_snapshot_reloads_total{result="ok"} 2.0' in m2
+    assert 'serving_snapshot_reloads_total{service="basket-optimizer-service",status="ok"} 2.0' in m2
 
 
 def test_basket_metrics_missing_snapshot_returns_200_and_counts_error(tmp_path: Path) -> None:
@@ -207,4 +208,4 @@ def test_basket_metrics_missing_snapshot_returns_200_and_counts_error(tmp_path: 
 
     r_metrics = client.get("/metrics")
     assert r_metrics.status_code == 200
-    assert 'basket_snapshot_reloads_total{result="error"} 1.0' in r_metrics.text
+    assert 'serving_snapshot_reloads_total{service="basket-optimizer-service",status="error"} 1.0' in r_metrics.text

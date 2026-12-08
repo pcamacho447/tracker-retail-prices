@@ -347,7 +347,7 @@ def create_app(
             else:
                 items = []
         except TypesenseUnavailableError as exc:
-            catalog_metrics.search_fallback_total.labels(reason="typesense_unavailable").inc()
+            catalog_metrics.search_fallback_total.inc()
             catalog_metrics.typesense_healthy.set(0.0)
             logger.warning("typesense_fallback_sqlite", reason=str(exc))
             total, items = _sqlite_search(

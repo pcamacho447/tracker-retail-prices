@@ -10,6 +10,8 @@ from prometheus_client import CollectorRegistry, Counter, Gauge, Histogram, gene
 if TYPE_CHECKING:
     from basket_optimizer_service.snapshot import BasketSnapshotState
 
+SERVICE_NAME = "basket-optimizer-service"
+
 
 class BasketMetrics:
     """Isolated Prometheus metrics registry for a basket-optimizer-service instance."""
@@ -29,22 +31,25 @@ class BasketMetrics:
             registry=self.registry,
         )
         self.snapshot_info = Gauge(
-            "basket_snapshot_info",
-            "Currently loaded basket snapshot metadata",
-            ["snapshot_id", "data_dt"],
+            "serving_snapshot_info",
+            "Currently loaded serving snapshot metadata",
+            ["service", "snapshot_id", "data_dt"],
             registry=self.registry,
         )
         self.snapshot_age_seconds = Gauge(
-            "basket_snapshot_age_seconds",
-            "Age in seconds of the currently loaded basket snapshot",
+            "serving_snapshot_age_seconds",
+            "Age in seconds of the currently loaded serving snapshot",
+            ["service"],
             registry=self.registry,
         )
         self.snapshot_reloads_total = Counter(
-            "basket_snapshot_reloads_total",
-            "Total basket snapshot reload attempts",
-            ["result"],
+            "serving_snapshot_reloads_total",
+            "Total serving snapshot reload attempts",
+            ["service", "status"],
             registry=self.registry,
         )
+        self.snapshot_reloads_total.labels(service=SERVICE_NAME, status="ok")
+        self.snapshot_reloads_total.labels(service=SERVICE_NAME, status="error")
         self.optimize_items_count = Histogram(
             "basket_optimize_items_count",
             "Number of items requested in POST /api/v1/basket/optimize",
@@ -53,22 +58,26 @@ class BasketMetrics:
         )
         self.listed_unknown_warnings_total = Counter(
             "basket_listed_unknown_warnings_total",
-            "Total LISTED_UNKNOWN stock warnings emitted by basket optimizer",
+            "Total STOCK_UNCONFIRMED_ONLINE (listed_unknown) warnings emitted by basket optimizer",
             registry=self.registry,
         )
 
     def record_snapshot_ok(self, state: BasketSnapshotState) -> None:
         self.snapshot_info.clear()
-        self.snapshot_info.labels(snapshot_id=state.snapshot_id, data_dt=state.data_dt).set(1.0)
-        self.snapshot_reloads_total.labels(result="ok").inc()
+        self.snapshot_info.labels(
+            service=SERVICE_NAME, snapshot_id=state.snapshot_id, data_dt=state.data_dt
+        ).set(1.0)
+        self.snapshot_reloads_total.labels(service=SERVICE_NAME, status="ok").inc()
         self.update_snapshot_age(state)
 
     def record_snapshot_error(self) -> None:
-        self.snapshot_reloads_total.labels(result="error").inc()
+        self.snapshot_reloads_total.labels(service=SERVICE_NAME, status="error").inc()
 
     def update_snapshot_age(self, state: BasketSnapshotState) -> None:
         if state.generated_at_epoch is not None:
-            self.snapshot_age_seconds.set(max(0.0, time.time() - state.generated_at_epoch))
+            self.snapshot_age_seconds.labels(service=SERVICE_NAME).set(
+                max(0.0, time.time() - state.generated_at_epoch)
+            )
 
     def render(self) -> bytes:
         return generate_latest(self.registry)
