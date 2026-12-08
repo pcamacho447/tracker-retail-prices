@@ -146,7 +146,13 @@ def test_basket_hot_reload_on_new_snapshot(tmp_path: Path) -> None:
 
 
 def test_basket_metrics_domain_counters_and_histogram(tmp_path: Path) -> None:
+    import sqlite3
+
     out_dir, snap_id = _export_test_snapshot(tmp_path)
+    con = sqlite3.connect(out_dir / "current" / "basket.sqlite")
+    con.execute("UPDATE basket_offers SET availability_status = 'listed_unknown' WHERE trade_item_id = 'ti_001'")
+    con.commit()
+    con.close()
     app = create_app(BasketSettings(serving_dir=out_dir, snapshot_poll_seconds=0.0))
     client = TestClient(app)
 
@@ -154,10 +160,11 @@ def test_basket_metrics_domain_counters_and_histogram(tmp_path: Path) -> None:
         "/api/v1/basket/optimize",
         json={
             "items": [
+                {"trade_item_id": "ti_001", "qty": 1},
                 {"trade_item_id": "ti_002", "qty": 1},
-                {"trade_item_id": "ti_003", "qty": 2},
             ],
             "cards_held": ["Cencosud"],
+            "include_listed_unknown": True,
         },
     )
     assert r_opt.status_code == 200
@@ -171,7 +178,7 @@ def test_basket_metrics_domain_counters_and_histogram(tmp_path: Path) -> None:
     assert 'basket_snapshot_reloads_total{result="ok"} 1.0' in body
     assert "basket_optimize_items_count_count 1.0" in body
     assert "basket_optimize_items_count_sum 2.0" in body
-    assert "basket_listed_unknown_warnings_total " in body
+    assert "basket_listed_unknown_warnings_total 1.0" in body
 
 
 def test_basket_metrics_hot_reload_replaces_snapshot_info(tmp_path: Path) -> None:

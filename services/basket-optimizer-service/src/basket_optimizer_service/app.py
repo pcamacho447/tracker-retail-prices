@@ -151,7 +151,7 @@ def create_app(
             1
             for line in res.per_item_breakdown
             for w in line.warnings
-            if str(w) == "LISTED_UNKNOWN"
+            if str(w) == "STOCK_UNCONFIRMED_ONLINE"
         )
         if unknown_warnings:
             basket_metrics.listed_unknown_warnings_total.inc(unknown_warnings)
