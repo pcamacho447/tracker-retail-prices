@@ -7,12 +7,12 @@ from collections.abc import Callable
 from dataclasses import dataclass, field
 from datetime import datetime, timedelta, timezone
 import fcntl
+import importlib.util
 import json
 import os
 from pathlib import Path
 import time
 from typing import Any
-import urllib.error
 import urllib.request
 
 from serving_exporter.config import ExporterConfig, QualityGateConfig
@@ -32,20 +32,23 @@ _LIMA_TZ = timezone(timedelta(hours=-5))
 
 @dataclass(frozen=True)
 class PublishConfig:
-    data_dir: Path
-    out_dir: Path
-    config_dir: Path
-    typesense_url: str = ""
-    typesense_api_key: str = ""
-    require_typesense: bool = True
+    data_dir: Path = Path("data")
+    out_dir: Path = Path("data/serving")
+    config_dir: Path = Path("config")
+    log_dir: Path = Path("data/logs")
     explicit_dt: str | None = None
+    retention_n: int = 3
     force: bool = False
-    api_health_url: str | None = None
-    web_health_url: str | None = None
-    reload_timeout_s: float = 30.0
-    reload_poll_s: float = 1.0
+    require_typesense: bool = True
+    typesense_url: str = "http://127.0.0.1:8108"
+    typesense_api_key: str = "retail-serving-dev-key"
     alias_name: str = "trade_items_current"
-    log_dir: Path | None = None
+    catalog_health_url: str = "http://127.0.0.1:8080/api/v1/health"
+    basket_health_url: str = "http://127.0.0.1:8080/api/v1/basket/health"
+    reload_timeout_s: float = 15.0
+    reload_poll_s: float = 0.5
+    skip_reload_check: bool = False
+    notify_enabled: bool = True
     gates: QualityGateConfig | None = None
 
 
@@ -60,7 +63,16 @@ class PublishResult:
 
 
 def _default_notify(title: str, message: str, *, severity: str = "INFO") -> None:
-    from scripts.notificador import send_notification
+    try:
+        from scripts.notificador import send_notification
+    except ImportError:
+        notificador_path = Path(__file__).resolve().parents[4] / "scripts" / "notificador.py"
+        spec = importlib.util.spec_from_file_location("scripts.notificador", notificador_path)
+        if spec is None or spec.loader is None:
+            raise ImportError(f"Cannot load notificador from {notificador_path}") from None
+        mod = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(mod)
+        send_notification = mod.send_notification
 
     send_notification(title, message, severity=severity)
 
@@ -71,7 +83,10 @@ def _safe_notify(
     message: str,
     *,
     severity: str = "INFO",
+    enabled: bool = True,
 ) -> None:
+    if not enabled:
+        return
     try:
         notify_fn(title, message, severity=severity)
     except Exception:
@@ -89,34 +104,43 @@ def _default_fetch_json(url: str, timeout: float = 2.0) -> dict[str, Any]:
 def verify_hot_reload(
     snapshot_id: str,
     *,
-    api_health_url: str | None = None,
-    web_health_url: str | None = None,
-    timeout_s: float = 30.0,
-    poll_s: float = 1.0,
+    catalog_health_url: str | None = None,
+    basket_health_url: str | None = None,
+    require_typesense: bool = False,
+    timeout_s: float = 15.0,
+    poll_s: float = 0.5,
     fetch_json_fn: Callable[[str, float], dict[str, Any]] | None = None,
 ) -> tuple[bool, dict[str, Any]]:
-    """Polls API and Web health endpoints until both report `snapshot_id` or timeout expires."""
+    """Polls catalog and basket health endpoints until both report `snapshot_id` or timeout."""
     targets: dict[str, str] = {}
-    if api_health_url:
-        targets["api"] = api_health_url
-    if web_health_url:
-        targets["web"] = web_health_url
+    if catalog_health_url:
+        targets["catalog"] = catalog_health_url
+    if basket_health_url:
+        targets["basket"] = basket_health_url
     if not targets:
         return True, {}
 
     fetcher = fetch_json_fn or _default_fetch_json
     deadline = time.monotonic() + max(timeout_s, 0.0)
     last_seen: dict[str, Any] = {k: None for k in targets}
+    passed: dict[str, bool] = {k: False for k in targets}
 
     while True:
         for name, url in targets.items():
             try:
                 payload = fetcher(url, 2.0)
-                last_seen[name] = payload.get("snapshot_id")
+                snap = payload.get("snapshot_id")
+                last_seen[name] = snap
+                if name == "catalog":
+                    ts_ok = (not require_typesense) or (payload.get("typesense_ok") is True)
+                    passed[name] = (snap == snapshot_id) and ts_ok
+                else:
+                    passed[name] = snap == snapshot_id
             except Exception as exc:
                 last_seen[name] = f"error:{exc}"
+                passed[name] = False
 
-        if all(last_seen[k] == snapshot_id for k in targets):
+        if all(passed.values()):
             return True, last_seen
 
         if time.monotonic() >= deadline:
@@ -125,11 +149,10 @@ def verify_hot_reload(
 
 
 def _write_jsonl_log(cfg: PublishConfig, result: PublishResult) -> None:
-    log_dir = cfg.log_dir or (cfg.data_dir / "logs")
     try:
-        log_dir.mkdir(parents=True, exist_ok=True)
+        cfg.log_dir.mkdir(parents=True, exist_ok=True)
         now_lima = datetime.now(_LIMA_TZ)
-        log_path = log_dir / f"serving-export-{now_lima.strftime('%Y-%m-%d')}.jsonl"
+        log_path = cfg.log_dir / f"serving-export-{now_lima.strftime('%Y-%m-%d')}.jsonl"
         entry = {
             "ts": now_lima.isoformat(),
             "status": result.status,
@@ -169,7 +192,7 @@ def publish_snapshot(
     cfg.out_dir.mkdir(parents=True, exist_ok=True)
     lock_path = cfg.out_dir / ".export.lock"
 
-    with lock_path.open("w", encoding="utf-8") as lock_file:
+    with lock_path.open("a", encoding="utf-8") as lock_file:
         try:
             fcntl.flock(lock_file.fileno(), fcntl.LOCK_EX | fcntl.LOCK_NB)
         except BlockingIOError:
@@ -189,9 +212,11 @@ def publish_snapshot(
                 manifest = _read_current_manifest(cfg.out_dir)
                 if manifest and manifest.get("data_dt") == target_dt:
                     ts_ok = True
-                    if cfg.typesense_url:
+                    if cfg.require_typesense:
                         ts_meta = manifest.get("typesense") or {}
-                        expected_col = ts_meta.get("collection_name") if isinstance(ts_meta, dict) else None
+                        expected_col = (
+                            ts_meta.get("collection_name") if isinstance(ts_meta, dict) else None
+                        )
                         actual_col = alias_fn(
                             cfg.typesense_url,
                             cfg.typesense_api_key,
@@ -214,6 +239,7 @@ def publish_snapshot(
                 out_dir=cfg.out_dir,
                 config_dir=cfg.config_dir,
                 dt=target_dt,
+                retention_n=cfg.retention_n,
                 typesense_url=cfg.typesense_url,
                 typesense_api_key=cfg.typesense_api_key,
                 skip_typesense=not cfg.require_typesense,
@@ -227,6 +253,7 @@ def publish_snapshot(
                 "Serving Export Quality Gate Failed",
                 f"dt={target_dt}: {exc}",
                 severity="CRITICAL",
+                enabled=cfg.notify_enabled,
             )
             res = PublishResult(
                 exit_code=EXIT_QUALITY_GATE,
@@ -242,6 +269,7 @@ def publish_snapshot(
                 "Serving Export Typesense Failed",
                 f"dt={target_dt}: {exc}",
                 severity="CRITICAL",
+                enabled=cfg.notify_enabled,
             )
             res = PublishResult(
                 exit_code=EXIT_TYPESENSE,
@@ -257,6 +285,7 @@ def publish_snapshot(
                 "Serving Export Unexpected Error",
                 f"dt={target_dt}: {exc}",
                 severity="CRITICAL",
+                enabled=cfg.notify_enabled,
             )
             res = PublishResult(
                 exit_code=EXIT_UNEXPECTED,
@@ -268,19 +297,25 @@ def publish_snapshot(
             return res
 
         try:
-            ok, reload_details = reload_fn(
-                exp_res.snapshot_id,
-                api_health_url=cfg.api_health_url,
-                web_health_url=cfg.web_health_url,
-                timeout_s=cfg.reload_timeout_s,
-                poll_s=cfg.reload_poll_s,
-            )
+            if cfg.skip_reload_check:
+                ok = True
+                reload_details: dict[str, Any] = {"skipped": True}
+            else:
+                ok, reload_details = reload_fn(
+                    exp_res.snapshot_id,
+                    catalog_health_url=cfg.catalog_health_url,
+                    basket_health_url=cfg.basket_health_url,
+                    require_typesense=cfg.require_typesense,
+                    timeout_s=cfg.reload_timeout_s,
+                    poll_s=cfg.reload_poll_s,
+                )
             if not ok:
                 _safe_notify(
                     notify_fn,
                     "Serving Hot-Reload Timeout",
                     f"snapshot={exp_res.snapshot_id} details={reload_details}",
                     severity="CRITICAL",
+                    enabled=cfg.notify_enabled,
                 )
                 res = PublishResult(
                     exit_code=EXIT_RELOAD_TIMEOUT,
@@ -293,6 +328,13 @@ def publish_snapshot(
                 _write_jsonl_log(cfg, res)
                 return res
 
+            _safe_notify(
+                notify_fn,
+                "retail-intel-pe serving publish",
+                f"Published snapshot={exp_res.snapshot_id} dt={exp_res.data_dt}",
+                severity="INFO",
+                enabled=cfg.notify_enabled,
+            )
             res = PublishResult(
                 exit_code=EXIT_OK,
                 status="published",
@@ -307,31 +349,81 @@ def publish_snapshot(
             fcntl.flock(lock_file.fileno(), fcntl.LOCK_UN)
 
 
-def main(argv: list[str] | None = None) -> int:
+def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(description="Idempotent serving snapshot publisher")
-    parser.add_argument("--data-dir", type=Path, default=Path(os.environ.get("SERVING_DATA_DIR", "data")))
-    parser.add_argument("--out-dir", type=Path, default=Path(os.environ.get("SERVING_OUT_DIR", "data/serving")))
-    parser.add_argument("--config-dir", type=Path, default=Path(os.environ.get("SERVING_CONFIG_DIR", "config")))
+    parser.add_argument(
+        "--data-dir", type=Path, default=Path(os.environ.get("SERVING_DATA_DIR", "data"))
+    )
+    parser.add_argument(
+        "--out-dir", type=Path, default=Path(os.environ.get("SERVING_OUT_DIR", "data/serving"))
+    )
+    parser.add_argument(
+        "--config-dir", type=Path, default=Path(os.environ.get("SERVING_CONFIG_DIR", "config"))
+    )
+    parser.add_argument(
+        "--log-dir", type=Path, default=Path(os.environ.get("SERVING_LOG_DIR", "data/logs"))
+    )
     parser.add_argument("--dt", default=None)
+    parser.add_argument("--retention-n", type=int, default=3)
     parser.add_argument("--force", action="store_true")
-    parser.add_argument("--typesense-url", default=os.environ.get("TYPESENSE_URL", ""))
-    parser.add_argument("--typesense-api-key", default=os.environ.get("TYPESENSE_API_KEY", ""))
-    parser.add_argument("--api-health-url", default=os.environ.get("SERVING_API_HEALTH_URL"))
-    parser.add_argument("--web-health-url", default=os.environ.get("SERVING_WEB_HEALTH_URL"))
-    parser.add_argument("--reload-timeout-s", type=float, default=30.0)
-    args = parser.parse_args(argv)
+    parser.add_argument(
+        "--require-typesense",
+        action=argparse.BooleanOptionalAction,
+        default=True,
+    )
+    parser.add_argument("--skip-typesense", action="store_true")
+    parser.add_argument(
+        "--typesense-url", default=os.environ.get("TYPESENSE_URL", "http://127.0.0.1:8108")
+    )
+    parser.add_argument(
+        "--typesense-api-key",
+        default=os.environ.get("TYPESENSE_API_KEY", "retail-serving-dev-key"),
+    )
+    parser.add_argument(
+        "--typesense-alias",
+        default=os.environ.get("TYPESENSE_ALIAS", "trade_items_current"),
+    )
+    parser.add_argument(
+        "--catalog-health-url",
+        default=os.environ.get(
+            "SERVING_CATALOG_HEALTH_URL", "http://127.0.0.1:8080/api/v1/health"
+        ),
+    )
+    parser.add_argument(
+        "--basket-health-url",
+        default=os.environ.get(
+            "SERVING_BASKET_HEALTH_URL", "http://127.0.0.1:8080/api/v1/basket/health"
+        ),
+    )
+    parser.add_argument("--reload-timeout-s", type=float, default=15.0)
+    parser.add_argument("--reload-poll-s", type=float, default=0.5)
+    parser.add_argument("--skip-reload-check", action="store_true")
+    parser.add_argument("--no-notify", action="store_true")
+    return parser
+
+
+def main(argv: list[str] | None = None) -> int:
+    args = build_parser().parse_args(argv)
+    require_ts = False if args.skip_typesense else args.require_typesense
 
     cfg = PublishConfig(
         data_dir=args.data_dir,
         out_dir=args.out_dir,
         config_dir=args.config_dir,
+        log_dir=args.log_dir,
         explicit_dt=args.dt,
+        retention_n=args.retention_n,
         force=args.force,
+        require_typesense=require_ts,
         typesense_url=args.typesense_url,
         typesense_api_key=args.typesense_api_key,
-        api_health_url=args.api_health_url,
-        web_health_url=args.web_health_url,
+        alias_name=args.typesense_alias,
+        catalog_health_url=args.catalog_health_url,
+        basket_health_url=args.basket_health_url,
         reload_timeout_s=args.reload_timeout_s,
+        reload_poll_s=args.reload_poll_s,
+        skip_reload_check=args.skip_reload_check,
+        notify_enabled=not args.no_notify,
     )
     res = publish_snapshot(cfg)
     print(json.dumps({"status": res.status, "snapshot_id": res.snapshot_id, "data_dt": res.data_dt}))
