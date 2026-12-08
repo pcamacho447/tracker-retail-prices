@@ -117,6 +117,9 @@ def _resolve_target_dt(data_dir: Path, explicit_dt: str | None) -> str:
     return common[-1]
 
 
+resolve_target_dt = _resolve_target_dt
+
+
 def _short_git_sha() -> str:
     try:
         out = subprocess.check_output(

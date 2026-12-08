@@ -11,6 +11,10 @@ import urllib.error
 import urllib.request
 
 
+class TypesenseSyncError(RuntimeError):
+    """Raised when Typesense collection creation, import, or alias swap fails."""
+
+
 def _ts_request(
     base_url: str,
     api_key: str,
@@ -18,15 +22,41 @@ def _ts_request(
     path: str,
     body: bytes | None = None,
     content_type: str = "application/json",
+    timeout: float = 30.0,
 ) -> tuple[int, str]:
     url = f"{base_url.rstrip('/')}{path}"
     headers = {"X-TYPESENSE-API-KEY": api_key, "Content-Type": content_type}
     req = urllib.request.Request(url, data=body, headers=headers, method=method)
     try:
-        with urllib.request.urlopen(req, timeout=30) as resp:
+        with urllib.request.urlopen(req, timeout=timeout) as resp:
             return resp.status, resp.read().decode("utf-8", errors="replace")
     except urllib.error.HTTPError as exc:
         return exc.code, exc.read().decode("utf-8", errors="replace")
+    except (urllib.error.URLError, OSError) as exc:
+        raise TypesenseSyncError(f"Typesense request failed ({method} {path}): {exc}") from exc
+
+
+def get_typesense_alias_collection(
+    typesense_url: str,
+    api_key: str,
+    alias_name: str = "trade_items_current",
+    timeout: float = 5.0,
+) -> str | None:
+    """Returns the collection_name currently bound to `alias_name`, or None if missing/unreachable."""
+    try:
+        status, resp_txt = _ts_request(
+            typesense_url, api_key, "GET", f"/aliases/{alias_name}", timeout=timeout
+        )
+    except TypesenseSyncError:
+        return None
+    if status != 200:
+        return None
+    try:
+        data = json.loads(resp_txt)
+    except json.JSONDecodeError:
+        return None
+    col = data.get("collection_name")
+    return str(col) if isinstance(col, str) and col else None
 
 
 def sync_typesense(
@@ -72,7 +102,7 @@ def sync_typesense(
         typesense_url, api_key, "POST", "/collections", json.dumps(schema).encode("utf-8")
     )
     if status not in (200, 201):
-        raise RuntimeError(f"Typesense create collection failed ({status}): {resp_txt}")
+        raise TypesenseSyncError(f"Typesense create collection failed ({status}): {resp_txt}")
 
     syn_bytes = sinonimos_path.read_bytes()
     syn_hash = hashlib.sha256(syn_bytes).hexdigest()[:12]
@@ -84,7 +114,7 @@ def sync_typesense(
             typesense_url, api_key, "PUT", f"/collections/{collection_name}/synonyms/{syn_id}", payload
         )
         if s_code not in (200, 201):
-            raise RuntimeError(f"Typesense synonym '{syn_id}' failed ({s_code}): {s_resp}")
+            raise TypesenseSyncError(f"Typesense synonym '{syn_id}' failed ({s_code}): {s_resp}")
 
     con = sqlite3.connect(f"file:{catalog_sqlite.resolve()}?mode=ro", uri=True)
     docs_count = 0
@@ -138,7 +168,7 @@ def sync_typesense(
                     content_type="text/plain",
                 )
                 if b_code not in (200, 201):
-                    raise RuntimeError(f"Typesense import failed ({b_code}): {b_resp}")
+                    raise TypesenseSyncError(f"Typesense import failed ({b_code}): {b_resp}")
                 batch.clear()
         if batch:
             b_code, b_resp = _ts_request(
@@ -150,7 +180,7 @@ def sync_typesense(
                 content_type="text/plain",
             )
             if b_code not in (200, 201):
-                raise RuntimeError(f"Typesense import failed ({b_code}): {b_resp}")
+                raise TypesenseSyncError(f"Typesense import failed ({b_code}): {b_resp}")
     finally:
         con.close()
 
@@ -162,7 +192,7 @@ def sync_typesense(
         json.dumps({"collection_name": collection_name}).encode("utf-8"),
     )
     if a_code not in (200, 201):
-        raise RuntimeError(f"Typesense alias swap failed ({a_code}): {a_resp}")
+        raise TypesenseSyncError(f"Typesense alias swap failed ({a_code}): {a_resp}")
 
     # Prune old collections
     l_code, l_resp = _ts_request(typesense_url, api_key, "GET", "/collections")
