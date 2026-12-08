@@ -13,12 +13,13 @@ import uuid
 from fastapi import FastAPI, HTTPException, Query, Request, Response
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
-from prometheus_client import CONTENT_TYPE_LATEST, Counter, Histogram, generate_latest
+from prometheus_client import CONTENT_TYPE_LATEST
 import structlog
 
 from catalog_deals_service.config import CatalogSettings
 from catalog_deals_service.etag import compute_etag, etag_matches
 from catalog_deals_service.logging_cfg import configure_logging
+from catalog_deals_service.metrics import CatalogMetrics
 from catalog_deals_service.schemas import (
     AuditedDealItem,
     DealsResponse,
@@ -49,17 +50,6 @@ RETAILER_MASK: dict[str, int] = {
 
 _AVAIL_ORDER = "CASE availability_status WHEN 'in_stock' THEN 0 WHEN 'listed_unknown' THEN 1 ELSE 2 END"
 _RE_REQ_ID = re.compile(r"^[A-Za-z0-9._-]{1,64}$")
-
-REQ_COUNT = Counter(
-    "catalog_http_requests_total",
-    "Total HTTP requests handled by catalog-deals-service",
-    ["method", "route", "status"],
-)
-REQ_LATENCY = Histogram(
-    "catalog_http_request_duration_seconds",
-    "HTTP request latency in seconds",
-    ["method", "route"],
-)
 
 
 def _row_to_summary(row: sqlite3.Row) -> TradeItemSummary:
@@ -195,6 +185,12 @@ def create_app(
         timeout_sec=cfg.typesense_timeout_sec,
     )
 
+    catalog_metrics = CatalogMetrics()
+    snap_mgr.set_callbacks(
+        on_reload_ok=catalog_metrics.record_snapshot_ok,
+        on_reload_error=catalog_metrics.record_snapshot_error,
+    )
+
     app = FastAPI(
         title="Catalog & Deals Service API",
         version="1.0.0",
@@ -203,6 +199,7 @@ def create_app(
     )
     app.state.snapshot_manager = snap_mgr
     app.state.typesense_client = ts_client
+    app.state.metrics = catalog_metrics
 
     @app.middleware("http")
     async def request_context_middleware(request: Request, call_next: Any) -> Response:
@@ -218,8 +215,8 @@ def create_app(
             elapsed = time.perf_counter() - start
             route_obj = request.scope.get("route")
             route_path = getattr(route_obj, "path", request.url.path)
-            REQ_LATENCY.labels(request.method, route_path).observe(elapsed)
-        REQ_COUNT.labels(request.method, route_path, str(response.status_code)).inc()
+            catalog_metrics.req_latency.labels(request.method, route_path).observe(elapsed)
+        catalog_metrics.req_count.labels(request.method, route_path, str(response.status_code)).inc()
         response.headers["X-Request-ID"] = req_id
         logger.info(
             "http_request",
@@ -263,12 +260,19 @@ def create_app(
 
     @app.get("/metrics", include_in_schema=False)
     def metrics() -> Response:
-        return Response(content=generate_latest(), media_type=CONTENT_TYPE_LATEST)
+        try:
+            state = snap_mgr.get_state()
+            catalog_metrics.update_snapshot_age(state)
+        except SnapshotUnavailableError:
+            pass
+        catalog_metrics.typesense_healthy.set(1.0 if ts_client.is_healthy() else 0.0)
+        return Response(content=catalog_metrics.render(), media_type=CONTENT_TYPE_LATEST)
 
     @app.get("/api/v1/health", response_model=HealthResponse)
     def get_health(response: Response) -> HealthResponse:
         state = snap_mgr.get_state()
         ts_ok = ts_client.is_healthy()
+        catalog_metrics.typesense_healthy.set(1.0 if ts_ok else 0.0)
         response.headers["X-Snapshot-Version"] = state.snapshot_id
         response.headers["Cache-Control"] = "no-store"
         return HealthResponse(
@@ -343,6 +347,8 @@ def create_app(
             else:
                 items = []
         except TypesenseUnavailableError as exc:
+            catalog_metrics.search_fallback_total.labels(reason="typesense_unavailable").inc()
+            catalog_metrics.typesense_healthy.set(0.0)
             logger.warning("typesense_fallback_sqlite", reason=str(exc))
             total, items = _sqlite_search(
                 cat_con,

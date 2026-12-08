@@ -235,3 +235,63 @@ def test_catalog_hot_reload_on_new_snapshot(tmp_path: Path) -> None:
     assert r2.status_code == 200
     assert r2.headers["X-Snapshot-Version"] == snap2
     assert r2.headers["ETag"] != etag1
+
+
+def test_catalog_metrics_domain_gauges_and_fallback(tmp_path: Path) -> None:
+    out_dir, snap_id = _export_test_snapshot(tmp_path)
+    app = create_app(
+        CatalogSettings(serving_dir=out_dir, snapshot_poll_seconds=0.0),
+        typesense_client=_make_ts_mock(healthy=False),
+    )
+    client = TestClient(app)
+
+    r_search = client.get("/api/v1/search?q=arroz")
+    assert r_search.status_code == 200
+
+    r_metrics = client.get("/metrics")
+    assert r_metrics.status_code == 200
+    body = r_metrics.text
+    assert 'catalog_snapshot_info{data_dt=' in body
+    assert f'snapshot_id="{snap_id}"' in body
+    assert "catalog_snapshot_age_seconds " in body
+    assert 'catalog_snapshot_reloads_total{result="ok"} 1.0' in body
+    assert "catalog_typesense_healthy 0.0" in body
+    assert 'catalog_search_fallback_total{reason="typesense_unavailable"} 1.0' in body
+    assert "catalog_trade_items_total 25.0" in body
+    assert "catalog_audited_deals_total " in body
+    assert "catalog_isolated_n2_total " in body
+
+
+def test_catalog_metrics_hot_reload_replaces_snapshot_info(tmp_path: Path) -> None:
+    out_dir, snap1 = _export_test_snapshot(tmp_path)
+    app = create_app(
+        CatalogSettings(serving_dir=out_dir, snapshot_poll_seconds=0.0),
+        typesense_client=_make_ts_mock(healthy=True),
+    )
+    client = TestClient(app)
+
+    assert client.get("/api/v1/meta").status_code == 200
+    m1 = client.get("/metrics").text
+    assert f'snapshot_id="{snap1}"' in m1
+    assert 'catalog_snapshot_reloads_total{result="ok"} 1.0' in m1
+
+    _, snap2 = _export_test_snapshot(tmp_path)
+    assert snap2 != snap1
+
+    assert client.get("/api/v1/meta").status_code == 200
+    m2 = client.get("/metrics").text
+    assert f'snapshot_id="{snap2}"' in m2
+    assert f'snapshot_id="{snap1}"' not in m2
+    assert 'catalog_snapshot_reloads_total{result="ok"} 2.0' in m2
+
+
+def test_catalog_metrics_missing_snapshot_returns_200_and_counts_error(tmp_path: Path) -> None:
+    app = create_app(
+        CatalogSettings(serving_dir=tmp_path / "empty", snapshot_poll_seconds=0.0),
+        typesense_client=_make_ts_mock(healthy=True),
+    )
+    client = TestClient(app)
+
+    r_metrics = client.get("/metrics")
+    assert r_metrics.status_code == 200
+    assert 'catalog_snapshot_reloads_total{result="error"} 1.0' in r_metrics.text

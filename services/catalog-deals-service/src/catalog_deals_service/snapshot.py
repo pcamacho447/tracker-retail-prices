@@ -2,7 +2,9 @@
 
 from __future__ import annotations
 
+from collections.abc import Callable
 from dataclasses import dataclass
+from datetime import datetime
 import json
 from pathlib import Path
 import re
@@ -37,6 +39,19 @@ class CatalogSnapshotState:
     meta_comparable_2plus: int
     meta_departments: tuple[DepartmentFacet, ...]
     meta_card_programs: tuple[str, ...]
+    generated_at_epoch: float | None = None
+    manifest_trade_items: int = 0
+    manifest_audited_deals: int = 0
+    manifest_isolated_n2: int = 0
+
+
+def _parse_utc_epoch(raw: object) -> float | None:
+    if not isinstance(raw, str) or not raw.strip():
+        return None
+    try:
+        return datetime.fromisoformat(raw.strip().replace("Z", "+00:00")).timestamp()
+    except ValueError:
+        return None
 
 
 class CatalogSnapshotManager:
@@ -49,6 +64,17 @@ class CatalogSnapshotManager:
         self._last_check = 0.0
         self._state: CatalogSnapshotState | None = None
         self._local = threading.local()
+        self._on_reload_ok: Callable[[CatalogSnapshotState], None] | None = None
+        self._on_reload_error: Callable[[], None] | None = None
+
+    def set_callbacks(
+        self,
+        *,
+        on_reload_ok: Callable[[CatalogSnapshotState], None] | None = None,
+        on_reload_error: Callable[[], None] | None = None,
+    ) -> None:
+        self._on_reload_ok = on_reload_ok
+        self._on_reload_error = on_reload_error
 
     def _open_ro_immutable(self, uri: str) -> sqlite3.Connection:
         con = sqlite3.connect(uri, uri=True, check_same_thread=False)
@@ -111,6 +137,8 @@ class CatalogSnapshotManager:
         finally:
             con.close()
 
+        counts = manifest.get("counts") or {}
+        sanitization = manifest.get("sanitization") or {}
         self._state = CatalogSnapshotState(
             snapshot_id=snapshot_id,
             data_dt=data_dt,
@@ -121,7 +149,13 @@ class CatalogSnapshotManager:
             meta_comparable_2plus=comp_count,
             meta_departments=departments,
             meta_card_programs=card_programs,
+            generated_at_epoch=_parse_utc_epoch(manifest.get("generated_at_utc")),
+            manifest_trade_items=int(counts.get("trade_items", ti_count)),
+            manifest_audited_deals=int(counts.get("audited_deals_5pct", 0)),
+            manifest_isolated_n2=int(sanitization.get("isolated_suspect_n2_offers", 0)),
         )
+        if self._on_reload_ok is not None:
+            self._on_reload_ok(self._state)
         return self._state
 
     def get_state(self) -> CatalogSnapshotState:
@@ -138,7 +172,12 @@ class CatalogSnapshotManager:
             ):
                 return self._state
             self._last_check = now
-            return self._load_state_locked()
+            try:
+                return self._load_state_locked()
+            except Exception:
+                if self._on_reload_error is not None:
+                    self._on_reload_error()
+                raise
 
     def get_connections(self) -> tuple[CatalogSnapshotState, sqlite3.Connection, sqlite3.Connection]:
         state = self.get_state()
