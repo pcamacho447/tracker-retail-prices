@@ -2,12 +2,26 @@
 
 from __future__ import annotations
 
+from collections.abc import Callable
 from dataclasses import dataclass
+from datetime import UTC, datetime
 import json
 from pathlib import Path
 import sqlite3
 import threading
 import time
+
+
+def _parse_utc_epoch(raw: object) -> float | None:
+    if not isinstance(raw, str) or not raw.strip():
+        return None
+    try:
+        dt = datetime.fromisoformat(raw.strip().replace("Z", "+00:00"))
+        if dt.tzinfo is None:
+            dt = dt.replace(tzinfo=UTC)
+        return dt.timestamp()
+    except ValueError:
+        return None
 
 
 class SnapshotUnavailableError(RuntimeError):
@@ -21,6 +35,7 @@ class BasketSnapshotState:
     release_dir: Path
     basket_uri: str
     items_count: int
+    generated_at_epoch: float | None = None
 
 
 class BasketSnapshotManager:
@@ -33,6 +48,17 @@ class BasketSnapshotManager:
         self._last_check = 0.0
         self._state: BasketSnapshotState | None = None
         self._local = threading.local()
+        self._on_reload_ok: Callable[[BasketSnapshotState], None] | None = None
+        self._on_reload_error: Callable[[], None] | None = None
+
+    def set_callbacks(
+        self,
+        *,
+        on_reload_ok: Callable[[BasketSnapshotState], None] | None = None,
+        on_reload_error: Callable[[], None] | None = None,
+    ) -> None:
+        self._on_reload_ok = on_reload_ok
+        self._on_reload_error = on_reload_error
 
     def _open_ro_immutable(self, uri: str) -> sqlite3.Connection:
         con = sqlite3.connect(uri, uri=True, check_same_thread=False)
@@ -73,7 +99,10 @@ class BasketSnapshotManager:
             release_dir=release_dir,
             basket_uri=basket_uri,
             items_count=items_count,
+            generated_at_epoch=_parse_utc_epoch(manifest.get("generated_at_utc")),
         )
+        if self._on_reload_ok is not None:
+            self._on_reload_ok(self._state)
         return self._state
 
     def get_state(self) -> BasketSnapshotState:
@@ -90,7 +119,12 @@ class BasketSnapshotManager:
             ):
                 return self._state
             self._last_check = now
-            return self._load_state_locked()
+            try:
+                return self._load_state_locked()
+            except SnapshotUnavailableError:
+                if self._on_reload_error is not None:
+                    self._on_reload_error()
+                raise
 
     def get_connection(self) -> tuple[BasketSnapshotState, sqlite3.Connection]:
         state = self.get_state()

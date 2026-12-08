@@ -143,3 +143,61 @@ def test_basket_hot_reload_on_new_snapshot(tmp_path: Path) -> None:
     _, snap2 = _export_test_snapshot(tmp_path)
     r2 = client.get("/api/v1/basket/health")
     assert r2.headers["X-Snapshot-Version"] == snap2
+
+
+def test_basket_metrics_domain_counters_and_histogram(tmp_path: Path) -> None:
+    out_dir, snap_id = _export_test_snapshot(tmp_path)
+    app = create_app(BasketSettings(serving_dir=out_dir, snapshot_poll_seconds=0.0))
+    client = TestClient(app)
+
+    r_opt = client.post(
+        "/api/v1/basket/optimize",
+        json={
+            "items": [
+                {"trade_item_id": "ti_002", "qty": 1},
+                {"trade_item_id": "ti_003", "qty": 2},
+            ],
+            "cards_held": ["Cencosud"],
+        },
+    )
+    assert r_opt.status_code == 200
+
+    r_metrics = client.get("/metrics")
+    assert r_metrics.status_code == 200
+    body = r_metrics.text
+    assert 'basket_snapshot_info{data_dt=' in body
+    assert f'snapshot_id="{snap_id}"' in body
+    assert "basket_snapshot_age_seconds " in body
+    assert 'basket_snapshot_reloads_total{result="ok"} 1.0' in body
+    assert "basket_optimize_items_count_count 1.0" in body
+    assert "basket_optimize_items_count_sum 2.0" in body
+    assert "basket_listed_unknown_warnings_total " in body
+
+
+def test_basket_metrics_hot_reload_replaces_snapshot_info(tmp_path: Path) -> None:
+    out_dir, snap1 = _export_test_snapshot(tmp_path)
+    app = create_app(BasketSettings(serving_dir=out_dir, snapshot_poll_seconds=0.0))
+    client = TestClient(app)
+
+    assert client.get("/api/v1/basket/health").status_code == 200
+    m1 = client.get("/metrics").text
+    assert f'snapshot_id="{snap1}"' in m1
+    assert 'basket_snapshot_reloads_total{result="ok"} 1.0' in m1
+
+    _, snap2 = _export_test_snapshot(tmp_path)
+    assert snap2 != snap1
+
+    assert client.get("/api/v1/basket/health").status_code == 200
+    m2 = client.get("/metrics").text
+    assert f'snapshot_id="{snap2}"' in m2
+    assert f'snapshot_id="{snap1}"' not in m2
+    assert 'basket_snapshot_reloads_total{result="ok"} 2.0' in m2
+
+
+def test_basket_metrics_missing_snapshot_returns_200_and_counts_error(tmp_path: Path) -> None:
+    app = create_app(BasketSettings(serving_dir=tmp_path / "empty", snapshot_poll_seconds=0.0))
+    client = TestClient(app)
+
+    r_metrics = client.get("/metrics")
+    assert r_metrics.status_code == 200
+    assert 'basket_snapshot_reloads_total{result="error"} 1.0' in r_metrics.text
