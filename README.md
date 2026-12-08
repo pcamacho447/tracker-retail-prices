@@ -17,7 +17,8 @@ Monitor diario de precios, promociones y surtido de supermercados en Perú (**Pl
 - **Resilient Daily Orchestration (`E1.7`):** Price-range bisection and multi-pass `500` sub-slice convergence cutting daily storage by `>99%` (`162 MB/day` Bronze → `0.65 MB/day` Silver `precios`) with 7-day raw retention and `SHA256SUMS` bimonthly archives.
 - **Deterministic + Probabilistic Entity Resolution (`E1.8`):** Rule-based `N1/N1b/N2` cascade + Fellegi-Sunter `v1` (`97.35%` top-5 recall `B4` without barcodes) backed by **PostgreSQL 14 SCD Type 2** history (`106,493` canonical SKUs) and `216` unbranded `equivalentes` comparison groups.
 - **Gold Analytics & Empirical Findings (`DuckDB`):** Over **494,559 first-party observations** (isolating `77.9%` Plaza Vea marketplace noise), uncovering technical price parity between Plaza Vea and Tottus (`+0.11%`), `36.65%` INEI basket private-label savings, `1,002` multicombo promos (`2x1`, `2do al X%`), and `507` 7-day list-price inflation alerts.
-- **Zero-Cost Automation & CI:** Scheduled via `systemd --user` timers, and verified on GitHub Actions (`pytest`, `cargo test --locked`, `ruff`, `mypy`, and live `postgres:14` SCD2 integration tests).
+- **Zero-Cost Automation & CI:** Scheduled via `systemd --user` timers (including decoupled post-daily `retail-intel-serving-export.service` publishing), and verified on GitHub Actions (`pytest`, `cargo test --locked`, `ruff`, `mypy`, and live `postgres:14` SCD2 integration tests).
+- **Local-First Comparison Shopping Engine (`CanastaPE` CSE):** Read-only serving plane (`serving-exporter` with 10 snapshot quality gates `G1`–`G10` → immutable SQLite `STRICT` snapshots + Typesense 27.1 ES-PE search), FastAPI microservices (`catalog-deals-service`, exact combinatorial `basket-optimizer-service`) typed via OpenAPI 3.1, React 19 + Tailwind v4 SPA (`apps/web`) behind Nginx (`:8080`), and `--profile obs` observability (Prometheus + Grafana).
 
 ---
 
@@ -163,6 +164,21 @@ erDiagram
 | **E1.7** | [`scripts/daily_run.py`](scripts/daily_run.py), [`scripts/tables.py`](scripts/tables.py), [`scripts/kpis.py`](scripts/kpis.py) | Alcance supermercado ([`scope.json`](config/catalog/scope.json), [`tottus.json`](config/catalog/tottus.json)), bisección de precios, convergencia multi-pasada ante HTTP 500, reglas `D0`–`D13`, tablas livianas (`precios` `0.65 MB/día` vs. `162 MB/día` Bronze, `> 99 %` de ahorro histórico), poda a 7 días y empaquetado bimestral. |
 | **E1.8** | [`scripts/referencia/`](scripts/referencia/), [`scripts/matching/`](scripts/matching/), [`sql/postgres_schema.sql`](sql/postgres_schema.sql) | Benchmark etiquetado (`E1.8.1`), fichas Silver y parser multicombo (`E1.8.2`), identidad canónica `N1`/`N1b`/`N2` + SCD2 en PostgreSQL 14 (`E1.8.3`), matching probabilístico Fellegi-Sunter v1 + cola de revisión (`E1.8.4`) y `216` grupos `equivalentes` (`E1.8.5`). |
 | **Gold y Analítica** | [`scripts/historial.py`](scripts/historial.py), [`scripts/analisis/`](scripts/analisis/), [`scripts/reporte_semanal.py`](scripts/reporte_semanal.py) | Vistas en `data/historial.duckdb` (`precios`, `productos`, `fichas`, `precio_unitario`, `mismo_producto`, `equivalentes`, `campana_bf_resumen`, `auditoria_ofertas_30d`), [`canasta_ponderada.py`](scripts/analisis/canasta_ponderada.py), [`shrinkflation.py`](scripts/analisis/shrinkflation.py) y reporte HTML semanal. |
+| **Serving CSE (`CanastaPE`)** | [`packages/pricing-core-py/`](packages/pricing-core-py/), [`services/`](services/), [`apps/web/`](apps/web/), [`contracts/openapi/`](contracts/openapi/) | Snapshots diarios SQLite `STRICT` inmutables (`catalog.sqlite`, `history.sqlite`, `basket.sqlite`) validados con `G1`–`G10`, búsqueda Typesense 27.1 ES-PE con fallback SQLite, solver exacto de canasta (1–4 tiendas, tarjetas y multicombos), SPA React 19 + Tailwind v4 detrás de Nginx (`:8080`) y observabilidad Prometheus/Grafana (`--profile obs`). |
+
+---
+
+## Comparison Shopping Engine — CanastaPE (Serving & Observabilidad)
+
+- **Exportación e idempotencia ([`services/serving-exporter/`](services/serving-exporter/)):** `build` + `publish` con lock `fcntl.flock`, gates `G1`–`G10`, symlink atómico `data/serving/current` (`retention_n=3`), alias Typesense `trade_items_current` con [`sinonimos_pe.json`](config/search/sinonimos_pe.json) y [`departamentos_pe.json`](config/search/departamentos_pe.json), verificación *closed-loop* de hot-reload y logs JSONL diarios.
+- **Microservicios FastAPI ([`services/catalog-deals-service/`](services/catalog-deals-service/), [`services/basket-optimizer-service/`](services/basket-optimizer-service/)):** lectura SQLite `mode=ro&immutable=1` sobre [`packages/pricing-core-py/`](packages/pricing-core-py/) y contratos OpenAPI 3.1 en [`contracts/openapi/`](contracts/openapi/), `ETag` por `snapshot_id`, fallback automático a SQLite ante caída de Typesense y optimización exacta de canasta (1–4 cadenas, tarjetas y promociones).
+- **Frontend SPA y Gateway ([`apps/web/`](apps/web/), [`docker-compose.serving.yml`](docker-compose.serving.yml), [`ops/serving/nginx.conf`](ops/serving/nginx.conf)):** React 19 + Tailwind v4, gráfico bursátil de evolución de precios y *Mi Lista Inteligente* persistida en `localStorage`, servido en `http://127.0.0.1:8080`.
+- **Observabilidad (`--profile obs`):** métricas Prometheus por proceso (`/metrics`), 4 reglas de alerta en [`ops/serving/alert_rules.yml`](ops/serving/alert_rules.yml) (`:9090`) y dashboard Grafana provisionado en [`ops/serving/grafana/dashboards/cse-serving-overview.json`](ops/serving/grafana/dashboards/cse-serving-overview.json) (`:3000`).
+
+```bash
+make serving-setup && make serving-up && make serving-publish && make serving-obs-up
+make verify-serving && make verify-web
+```
 
 ---
 
@@ -201,7 +217,13 @@ make verify
 | | `make historial` | Reconstruye `data/historial.duckdb` con todas las vistas Gold. |
 | **Analítica** | `make analisis` | Ejecuta y audita el notebook completo de precios (`analisis/`). |
 | | `make reporte-semanal` | Genera `data/reports/reporte_semanal_<fecha>.html` autónomo. |
-| **Systemd (`--user`)** | `make install-timer` | Instala unidades diarias (`06:00` PET) y semanales (Dom `23:00` PET) con `EnvironmentFile`. |
+| **Serving CSE & Web** | `make serving-setup` | Crea el entorno Python 3.12 (`retail-serving`) e instala `pricing-core` y los servicios. |
+| | `make serving-publish` | Exporta snapshot SQLite + Typesense, verifica hot-reload y registra log JSONL. |
+| | `make serving-up` / `make serving-down` | Levanta o detiene Typesense, `catalog-deals`, `basket-optimizer` y Nginx (`:8080`). |
+| | `make serving-obs-up` / `make serving-obs-down` | Levanta o detiene Prometheus (`:9090`) y Grafana (`:3000`) con `--profile obs`. |
+| | `make verify-serving` | Ejecuta suite `pytest` de serving/contratos/higiene y `ruff check`. |
+| | `make verify-web` / `make verify-e2e` | Ejecuta `tsc --noEmit`, Vitest, `vite build` y E2E Playwright en `apps/web/`. |
+| **Systemd (`--user`)** | `make install-timer` | Instala unidades diarias (`06:00` PET), `retail-intel-serving-export.service` post-`daily` y semanales (Dom `23:00` PET) con `EnvironmentFile`. |
 
 ---
 
@@ -209,6 +231,7 @@ make verify
 
 - [`config/catalog/scope.json`](config/catalog/scope.json) y [`config/catalog/tottus.json`](config/catalog/tottus.json): alcance supermercado por cadena.
 - [`config/matching/`](config/matching/) y [`config/analisis/canasta_inei.json`](config/analisis/canasta_inei.json): diccionarios determinísticos, reglas de comparación y pesos oficiales INEI.
-- [`ops/systemd/`](ops/systemd/): unidades [`retail-intel-daily.service`](ops/systemd/retail-intel-daily.service) y [`retail-intel-weekly.service`](ops/systemd/retail-intel-weekly.service) (con sus `.timer`).
+- [`ops/systemd/`](ops/systemd/): unidades [`retail-intel-daily.service`](ops/systemd/retail-intel-daily.service), [`retail-intel-serving-export.service`](ops/systemd/retail-intel-serving-export.service) (disparado tras `daily` vía `ExecStartPost --no-block`) y [`retail-intel-weekly.service`](ops/systemd/retail-intel-weekly.service) (con sus `.timer`).
+- [`packages/pricing-core-py/`](packages/pricing-core-py/), [`services/`](services/), [`apps/web/`](apps/web/), [`contracts/openapi/`](contracts/openapi/), [`ops/serving/`](ops/serving/) y [`docker-compose.serving.yml`](docker-compose.serving.yml): plano de *serving* CSE (`CanastaPE`), APIs FastAPI, frontend SPA y stack Docker/observabilidad.
 - **Guías operativas, bitácora y notebooks:** conservados localmente en `docs/` y `notebooks/` (ignorados en GitHub; solo `README.md` se publica en el repositorio).
 - **Licencia e Integración Continua:** [`LICENSE`](LICENSE) (MIT) · [`.github/workflows/ci.yml`](.github/workflows/ci.yml).
