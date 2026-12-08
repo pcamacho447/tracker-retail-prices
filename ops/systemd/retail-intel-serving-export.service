@@ -1,0 +1,18 @@
+[Unit]
+Description=Retail Pricing Intelligence Peru - Serving Snapshot Export & Publish
+Documentation=file://%h/projects/tracker_retail_prices/docs/operacion-diaria.md
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=oneshot
+EnvironmentFile=-%h/.config/retail-intel-pe/env
+WorkingDirectory=%h/projects/tracker_retail_prices
+ExecStart=%h/.local/share/venvs/retail-serving/bin/python -m serving_exporter.publish --require-typesense
+Nice=10
+TimeoutStartSec=30min
+StandardOutput=journal
+StandardError=journal
+
+[Install]
+WantedBy=default.target

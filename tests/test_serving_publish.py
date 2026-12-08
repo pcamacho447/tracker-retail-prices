@@ -449,3 +449,56 @@ def test_observability_configs_and_grafana_dashboard_are_valid() -> None:
     assert "prometheus_data" in compose_cfg["volumes"]
     assert "grafana_data" in compose_cfg["volumes"]
 
+
+def test_systemd_units_and_makefile_targets() -> None:
+    repo_root = Path(__file__).resolve().parent.parent
+
+    export_unit_path = repo_root / "ops" / "systemd" / "retail-intel-serving-export.service"
+    assert export_unit_path.exists()
+    export_unit = export_unit_path.read_text(encoding="utf-8")
+    for expected in (
+        "Type=oneshot",
+        "EnvironmentFile=-%h/.config/retail-intel-pe/env",
+        "WorkingDirectory=%h/projects/tracker_retail_prices",
+        "ExecStart=%h/.local/share/venvs/retail-serving/bin/python -m serving_exporter.publish --require-typesense",
+        "Nice=10",
+        "TimeoutStartSec=30min",
+        "StandardOutput=journal",
+        "StandardError=journal",
+        "WantedBy=default.target",
+    ):
+        assert expected in export_unit, f"Missing '{expected}' in {export_unit_path}"
+
+    daily_unit = (repo_root / "ops" / "systemd" / "retail-intel-daily.service").read_text(
+        encoding="utf-8"
+    )
+    exec_start_idx = daily_unit.index("ExecStart=")
+    post_line = "ExecStartPost=-/usr/bin/systemctl --user start --no-block retail-intel-serving-export.service"
+    assert post_line in daily_unit
+    assert daily_unit.index(post_line) > exec_start_idx
+
+    makefile = (repo_root / "Makefile").read_text(encoding="utf-8")
+    for expected in (
+        "serving-publish",
+        "serving-obs-up",
+        "serving-obs-down",
+        "SERVING_PUBLISH_FLAGS ?= --require-typesense",
+        "install -D -m644 ops/systemd/retail-intel-serving-export.service $(HOME)/.config/systemd/user/retail-intel-serving-export.service",
+        "serving-publish:",
+        "-m serving_exporter.publish",
+        "$(SERVING_PUBLISH_FLAGS)",
+        "serving-obs-up:",
+        "docker compose -f docker-compose.serving.yml --profile obs up -d",
+        "serving-obs-down:",
+        "docker compose -f docker-compose.serving.yml --profile obs stop grafana prometheus",
+        "verify-serving:",
+        "tests/test_serving_publish.py",
+    ):
+        assert expected in makefile, f"Missing '{expected}' in Makefile"
+
+    verify_block = makefile.split("verify-serving:", 1)[1].split("\n\n", 1)[0]
+    pytest_line = next(line for line in verify_block.splitlines() if "pytest" in line)
+    ruff_line = next(line for line in verify_block.splitlines() if "ruff check" in line)
+    assert "tests/test_serving_publish.py" in pytest_line
+    assert "tests/test_serving_publish.py" in ruff_line
+

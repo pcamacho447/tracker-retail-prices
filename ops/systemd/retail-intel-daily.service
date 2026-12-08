@@ -9,6 +9,7 @@ Type=oneshot
 EnvironmentFile=-%h/.config/retail-intel-pe/env
 WorkingDirectory=%h/projects/tracker_retail_prices
 ExecStart=%h/projects/tracker_retail_prices/.venv/bin/python scripts/daily_run.py
+ExecStartPost=-/usr/bin/systemctl --user start --no-block retail-intel-serving-export.service
 Nice=10
 TimeoutStartSec=6h
 

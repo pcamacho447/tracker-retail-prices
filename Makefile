@@ -27,6 +27,7 @@ install-timer:
 	install -D -m644 ops/systemd/retail-intel-daily.timer $(HOME)/.config/systemd/user/retail-intel-daily.timer
 	install -D -m644 ops/systemd/retail-intel-weekly.service $(HOME)/.config/systemd/user/retail-intel-weekly.service
 	install -D -m644 ops/systemd/retail-intel-weekly.timer $(HOME)/.config/systemd/user/retail-intel-weekly.timer
+	install -D -m644 ops/systemd/retail-intel-serving-export.service $(HOME)/.config/systemd/user/retail-intel-serving-export.service
 	systemctl --user daemon-reload
 
 tablas:
@@ -190,7 +191,7 @@ price-drop-notebook:
 	$(VENV_ML)/bin/python -m scripts.ml.price_drop.export_notebook_diagnostics --models-dir models/price_drop --docs-dir docs/ml/price_drop --seed 42
 	$(VENV_ANALISIS)/bin/python analisis/construir_notebook_price_drop.py
 
-.PHONY: bench serving-setup serving-export serving-up serving-down verify-serving web-setup web-gen-types verify-web verify-e2e
+.PHONY: bench serving-setup serving-export serving-publish serving-up serving-down serving-obs-up serving-obs-down verify-serving web-setup web-gen-types verify-web verify-e2e
 bench:
 	cd rust-ingestor && cargo build --release --locked --bins
 	.venv/bin/python scripts/benchmark_ladder.py
@@ -200,6 +201,7 @@ _GIT_COMMON_DATA := $(patsubst %/.git,%/data,$(shell git rev-parse --git-common-
 SERVING_DATA_DIR ?= $(if $(wildcard data/tablas/precios),data,$(if $(wildcard $(_GIT_COMMON_DATA)/tablas/precios),$(_GIT_COMMON_DATA),data))
 SERVING_OUT_DIR ?= data/serving
 SERVING_FLAGS ?= --skip-typesense
+SERVING_PUBLISH_FLAGS ?= --require-typesense
 
 serving-setup:
 	@if [ ! -d "$(VENV_SERVING)" ]; then \
@@ -211,15 +213,24 @@ serving-setup:
 serving-export:
 	$(VENV_SERVING)/bin/python -m serving_exporter.build --data-dir $(SERVING_DATA_DIR) --out-dir $(SERVING_OUT_DIR) $(SERVING_FLAGS)
 
+serving-publish:
+	set -a; [ -f $(HOME)/.config/retail-intel-pe/env ] && . $(HOME)/.config/retail-intel-pe/env; set +a; $(VENV_SERVING)/bin/python -m serving_exporter.publish --data-dir $(SERVING_DATA_DIR) --out-dir $(SERVING_OUT_DIR) $(SERVING_PUBLISH_FLAGS)
+
 serving-up:
 	docker compose -f docker-compose.serving.yml up -d --build
 
 serving-down:
 	docker compose -f docker-compose.serving.yml down
 
+serving-obs-up:
+	docker compose -f docker-compose.serving.yml --profile obs up -d
+
+serving-obs-down:
+	docker compose -f docker-compose.serving.yml --profile obs stop grafana prometheus
+
 verify-serving:
-	$(VENV_SERVING)/bin/pytest -o addopts="" -q tests/test_pricing_core.py tests/test_serving_contracts.py tests/test_serving_exporter.py tests/test_catalog_deals_service.py tests/test_basket_optimizer_service.py tests/test_repo_hygiene.py
-	$(VENV_SERVING)/bin/ruff check packages/ services/ tests/test_pricing_core.py tests/test_serving_contracts.py tests/test_serving_exporter.py tests/test_catalog_deals_service.py tests/test_basket_optimizer_service.py
+	$(VENV_SERVING)/bin/pytest -o addopts="" -q tests/test_pricing_core.py tests/test_serving_contracts.py tests/test_serving_exporter.py tests/test_serving_publish.py tests/test_catalog_deals_service.py tests/test_basket_optimizer_service.py tests/test_repo_hygiene.py
+	$(VENV_SERVING)/bin/ruff check packages/ services/ tests/test_pricing_core.py tests/test_serving_contracts.py tests/test_serving_exporter.py tests/test_serving_publish.py tests/test_catalog_deals_service.py tests/test_basket_optimizer_service.py
 
 web-setup:
 	cd apps/web && npm ci && npx playwright install chromium
