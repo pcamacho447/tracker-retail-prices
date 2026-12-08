@@ -1270,6 +1270,7 @@ def test_auditar_cifras_extraccion_detects_mismatch_and_non_today_csv_row(
 
 
 def test_extract_chart_series_reads_non_empty_forensics() -> None:
+    pytest.importorskip("matplotlib")
     from analisis.auditoria_extraccion_precios import extract_chart_series
 
     forensics = {

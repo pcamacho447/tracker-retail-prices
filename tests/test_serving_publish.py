@@ -5,6 +5,8 @@ import json
 from pathlib import Path
 from unittest.mock import MagicMock
 
+import pytest
+
 from serving_exporter.exporter import ExportResult
 from serving_exporter.gates import QualityGateError
 from serving_exporter.publish import (
@@ -391,7 +393,7 @@ def test_publish_notifier_exception_is_fail_safe(tmp_path: Path) -> None:
 
 
 def test_observability_configs_and_grafana_dashboard_are_valid() -> None:
-    import yaml
+    yaml = pytest.importorskip("yaml")
 
     repo_root = Path(__file__).resolve().parent.parent
 
