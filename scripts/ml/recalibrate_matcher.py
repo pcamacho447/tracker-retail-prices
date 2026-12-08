@@ -183,8 +183,8 @@ def run_recalibration(
 
     import numpy as np
 
-    from scripts.ml.features import CATEGORICAL_FEATURES, build_feature_dataframe
-    from scripts.ml.scorer import load_ml_scorer, save_ml_bundle
+    from scripts.ml.features import CATEGORICAL_FEATURES
+    from scripts.ml.scorer import build_feature_dataframe, load_ml_scorer, save_ml_bundle
     from scripts.ml.train_matcher import (
         _fit_gbdt_with_inner_cv,
         evaluate_binary_predictions,

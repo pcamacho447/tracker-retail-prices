@@ -5,11 +5,11 @@ from __future__ import annotations
 import os
 from collections.abc import Mapping
 from dataclasses import dataclass
-from enum import Enum
+from enum import StrEnum
 from pathlib import Path
 
 
-class Regime(str, Enum):
+class Regime(StrEnum):
     """Temporal validation regime determined by available history length."""
 
     INSUFFICIENT_DATA = "INSUFFICIENT_DATA"

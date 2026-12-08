@@ -145,7 +145,8 @@ def main() -> None:
     try:
         time.sleep(1.5)
         if replay_proc.poll() is not None:
-            raise RuntimeError(f"bench_replay exited early: {replay_proc.stderr.read()}")
+            err = replay_proc.stderr.read() if replay_proc.stderr is not None else ""
+            raise RuntimeError(f"bench_replay exited early: {err}")
 
         results = []
         # vtex-heavy ladder: 250 -> 5,000 -> 25,000 -> 100,000

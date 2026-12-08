@@ -879,9 +879,9 @@ def load_pg_state(*, database: str | None = None, env: dict[str, str] | None = N
         database=database,
         env=env,
     )
-    active_bridges = {}
+    active_bridges: dict[tuple[str, str], dict[str, Any]] = {}
     for r in br_rows:
-        parsed_br = dict(r)
+        parsed_br: dict[str, Any] = dict(r)
         parsed_br["is_store_duplicate"] = r.get("is_store_duplicate") in ("t", "true", True)
         active_bridges[(r["retailer"], r["sku_id"])] = parsed_br
 

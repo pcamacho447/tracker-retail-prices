@@ -15,6 +15,7 @@ import matplotlib
 matplotlib.use("Agg")
 import matplotlib.pyplot as plt
 import numpy as np
+import pandas as pd
 from catboost import CatBoostClassifier, Pool
 from sklearn.isotonic import IsotonicRegression
 from sklearn.linear_model import LogisticRegression
@@ -186,8 +187,6 @@ def _fit_gbdt_with_inner_cv(
     folds = _make_stratified_group_folds(y_arr, groups_train, n_splits=n_splits)
 
     if family == "xgboost":
-        from xgboost import XGBClassifier
-
         fold_iters: list[int] = []
         for tr_idx, va_idx in folds:
             cv_clf = XGBClassifier(
@@ -228,8 +227,6 @@ def _fit_gbdt_with_inner_cv(
         )
         clf.fit(X_tr, y_arr, sample_weight=w_arr, verbose=False)
         return clf
-
-    from catboost import CatBoostClassifier
 
     fold_iters = []
     for tr_idx, va_idx in folds:
@@ -459,7 +456,7 @@ def _build_category_vocab(rows: list[dict[str, Any]]) -> dict[str, list[str]]:
 def _compute_shap_top_features(
     model_name: str,
     model: Any,
-    df_cal: pd.DataFrame,  # type: ignore[name-defined]  # noqa: F821
+    df_cal: pd.DataFrame,
     feature_columns: list[str],
     cat_features: list[str],
 ) -> list[dict[str, Any]]:
