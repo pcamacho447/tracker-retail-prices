@@ -1,0 +1,126 @@
+{
+  "id": null,
+  "uid": "cse-serving-overview",
+  "title": "CSE Serving Overview",
+  "tags": ["cse", "serving", "prometheus"],
+  "timezone": "browser",
+  "schemaVersion": 39,
+  "version": 1,
+  "refresh": "30s",
+  "panels": [
+    {
+      "id": 1,
+      "type": "stat",
+      "title": "Snapshot Age (seconds)",
+      "gridPos": { "h": 6, "w": 6, "x": 0, "y": 0 },
+      "datasource": { "type": "prometheus", "uid": "Prometheus" },
+      "targets": [
+        {
+          "expr": "serving_snapshot_age_seconds",
+          "legendFormat": "{{service}}",
+          "refId": "A"
+        }
+      ]
+    },
+    {
+      "id": 2,
+      "type": "stat",
+      "title": "Typesense Healthy",
+      "gridPos": { "h": 6, "w": 6, "x": 6, "y": 0 },
+      "datasource": { "type": "prometheus", "uid": "Prometheus" },
+      "targets": [
+        {
+          "expr": "catalog_typesense_healthy",
+          "legendFormat": "healthy",
+          "refId": "A"
+        }
+      ]
+    },
+    {
+      "id": 3,
+      "type": "stat",
+      "title": "Catalog Counts",
+      "gridPos": { "h": 6, "w": 12, "x": 12, "y": 0 },
+      "datasource": { "type": "prometheus", "uid": "Prometheus" },
+      "targets": [
+        { "expr": "catalog_trade_items_total", "legendFormat": "trade_items", "refId": "A" },
+        { "expr": "catalog_audited_deals_total", "legendFormat": "audited_deals", "refId": "B" },
+        { "expr": "catalog_isolated_n2_total", "legendFormat": "isolated_n2", "refId": "C" }
+      ]
+    },
+    {
+      "id": 4,
+      "type": "timeseries",
+      "title": "HTTP Request Rate (req/s)",
+      "gridPos": { "h": 8, "w": 12, "x": 0, "y": 6 },
+      "datasource": { "type": "prometheus", "uid": "Prometheus" },
+      "targets": [
+        { "expr": "sum by (status) (rate(catalog_http_requests_total[5m]))", "legendFormat": "catalog {{status}}", "refId": "A" },
+        { "expr": "sum by (status) (rate(basket_http_requests_total[5m]))", "legendFormat": "basket {{status}}", "refId": "B" }
+      ]
+    },
+    {
+      "id": 5,
+      "type": "timeseries",
+      "title": "HTTP P95 Latency (s)",
+      "gridPos": { "h": 8, "w": 12, "x": 12, "y": 6 },
+      "datasource": { "type": "prometheus", "uid": "Prometheus" },
+      "targets": [
+        {
+          "expr": "histogram_quantile(0.95, sum by (le) (rate(catalog_http_request_duration_seconds_bucket[5m])))",
+          "legendFormat": "catalog p95",
+          "refId": "A"
+        },
+        {
+          "expr": "histogram_quantile(0.95, sum by (le) (rate(basket_http_request_duration_seconds_bucket[5m])))",
+          "legendFormat": "basket p95",
+          "refId": "B"
+        }
+      ]
+    },
+    {
+      "id": 6,
+      "type": "timeseries",
+      "title": "Snapshot Reloads & Search Fallbacks",
+      "gridPos": { "h": 8, "w": 12, "x": 0, "y": 14 },
+      "datasource": { "type": "prometheus", "uid": "Prometheus" },
+      "targets": [
+        { "expr": "rate(serving_snapshot_reloads_total[5m])", "legendFormat": "reload {{service}} ({{status}})", "refId": "A" },
+        { "expr": "rate(catalog_search_fallback_total[5m])", "legendFormat": "typesense fallback", "refId": "B" }
+      ]
+    },
+    {
+      "id": 7,
+      "type": "timeseries",
+      "title": "Basket Optimize Items P95 & Unknown Warnings",
+      "gridPos": { "h": 8, "w": 12, "x": 12, "y": 14 },
+      "datasource": { "type": "prometheus", "uid": "Prometheus" },
+      "targets": [
+        {
+          "expr": "histogram_quantile(0.95, sum by (le) (rate(basket_optimize_items_count_bucket[5m])))",
+          "legendFormat": "items_count p95",
+          "refId": "A"
+        },
+        {
+          "expr": "rate(basket_listed_unknown_warnings_total[5m])",
+          "legendFormat": "unknown_warnings/s",
+          "refId": "B"
+        }
+      ]
+    },
+    {
+      "id": 8,
+      "type": "table",
+      "title": "Active Snapshot Info",
+      "gridPos": { "h": 6, "w": 24, "x": 0, "y": 22 },
+      "datasource": { "type": "prometheus", "uid": "Prometheus" },
+      "targets": [
+        {
+          "expr": "serving_snapshot_info",
+          "legendFormat": "{{service}} {{snapshot_id}} ({{data_dt}})",
+          "refId": "A"
+        }
+      ]
+    }
+  ]
+}

@@ -89,6 +89,8 @@ services:
       - "127.0.0.1:9090:9090"
     volumes:
       - ./ops/serving/prometheus.yml:/etc/prometheus/prometheus.yml:ro
+      - ./ops/serving/alert_rules.yml:/etc/prometheus/alert_rules.yml:ro
+      - prometheus_data:/prometheus
     depends_on:
       - catalog-deals-service
       - basket-optimizer-service
@@ -99,8 +101,17 @@ services:
     restart: unless-stopped
     ports:
       - "127.0.0.1:3000:3000"
+    environment:
+      GF_AUTH_ANONYMOUS_ENABLED: "true"
+      GF_AUTH_ANONYMOUS_ORG_ROLE: Viewer
+    volumes:
+      - ./ops/serving/grafana/provisioning:/etc/grafana/provisioning:ro
+      - ./ops/serving/grafana/dashboards:/var/lib/grafana/dashboards:ro
+      - grafana_data:/var/lib/grafana
     depends_on:
       - prometheus
 
 volumes:
   typesense_data:
+  prometheus_data:
+  grafana_data:

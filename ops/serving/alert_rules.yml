@@ -1,0 +1,52 @@
+groups:
+  - name: cse-serving-alerts
+    rules:
+      - alert: ServingSnapshotStale
+        expr: serving_snapshot_age_seconds > 129600
+        for: 15m
+        labels:
+          severity: warning
+        annotations:
+          summary: "Serving snapshot is stale for {{ $labels.service }}"
+          description: "Snapshot age for {{ $labels.service }} has exceeded 36 hours ({{ $value | humanizeDuration }})."
+
+      - alert: ServingHighErrorRate
+        expr: |
+          (
+            sum by (service) (rate(catalog_http_requests_total{status=~"5.."}[5m]))
+            /
+            clamp_min(sum by (service) (rate(catalog_http_requests_total[5m])), 1e-9)
+          ) > 0.05
+          or
+          (
+            sum by (service) (rate(basket_http_requests_total{status=~"5.."}[5m]))
+            /
+            clamp_min(sum by (service) (rate(basket_http_requests_total[5m])), 1e-9)
+          ) > 0.05
+        for: 5m
+        labels:
+          severity: critical
+        annotations:
+          summary: "High 5xx error rate on {{ $labels.service }}"
+          description: "HTTP 5xx error rate exceeded 5% over 5 minutes."
+
+      - alert: CatalogTypesenseFallbackSpike
+        expr: rate(catalog_search_fallback_total[5m]) > 0.5
+        for: 5m
+        labels:
+          severity: warning
+        annotations:
+          summary: "Catalog Typesense fallback spike"
+          description: "Catalog search is falling back to DuckDB at {{ $value | printf \"%.2f\" }} req/s."
+
+      - alert: ServingHighLatencyP95
+        expr: |
+          histogram_quantile(0.95, sum by (le) (rate(catalog_http_request_duration_seconds_bucket[5m]))) > 1.0
+          or
+          histogram_quantile(0.95, sum by (le) (rate(basket_http_request_duration_seconds_bucket[5m]))) > 1.0
+        for: 10m
+        labels:
+          severity: warning
+        annotations:
+          summary: "High P95 request latency (>1s)"
+          description: "P95 HTTP request duration has exceeded 1.0s for 10 minutes."
