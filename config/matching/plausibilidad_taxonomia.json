@@ -1,0 +1,84 @@
+{
+  "version_esquema": 1,
+  "departamentos_fmcg_core": [
+    "abarrotes", "alimentos y bebidas", "desayuno", "desayunos",
+    "lacteos", "lacteos y huevos", "quesos y fiambres", "embutidos y fiambres",
+    "bebidas", "aguas y bebidas", "cervezas, vinos y licores", "vinos, licores y cervezas",
+    "carnes, aves y pescados", "frutas y verduras", "panaderia y pasteleria",
+    "congelados", "comidas y rostizados", "pollo rostizado y comidas preparadas",
+    "limpieza", "utiles de aseo y limpieza",
+    "higiene, salud y belleza", "cuidado personal y salud", "belleza, higiene y salud",
+    "dermocosmetica", "vive sano", "mercado saludable", "mascotas", "packs"
+  ],
+  "departamentos_higiene_belleza": [
+    "higiene, salud y belleza", "cuidado personal y salud", "belleza, higiene y salud", "dermocosmetica"
+  ],
+  "rutas_fuera_de_alcance": [
+    "^/?electrohogar/",
+    "/packs\\s+electrohogar/",
+    "/packs\\s+tecnologia/",
+    "/packs\\s+bebe",
+    "^/?bebe\\s+e\\s+infantil/",
+    "^/?ninos\\s+y\\s+bebes/",
+    "^/?hogar/",
+    "^/?muebles/",
+    "^/?dormitorio/",
+    "^/?tecnologia/"
+  ],
+  "departamentos_fuera_de_alcance": [
+    "electrohogar", "bebe e infantil", "ninos y bebes", "hogar", "muebles", "dormitorio", "tecnologia"
+  ],
+  "rutas_electrobelleza": [
+    "^j1102",
+    "^j1104",
+    "tecnologia\\s+para\\s+la\\s+belleza"
+  ],
+  "marcas_electrobelleza": [
+    "siegen", "beurer", "gama", "ga.ma", "philips", "remington",
+    "babyliss", "conair", "revlon", "wahl", "braun", "taurus",
+    "ludga", "deimel", "bezel", "mint", "ula", "oral-b", "sejoy", "vick"
+  ],
+  "exclusiones_consumibles": [
+    "\\blustra\\s*muebles?\\b",
+    "\\b(?:limpiador|quitamanchas|quita\\s*olor|suavizante|detergente|disolvedor)\\b",
+    "\\b(?:papel\\s+antiadherente|pop\\s*corn|popcorn|canchita|palomitas)\\b",
+    "\\b(?:cera\\s+depilatoria|crema\\s+depiladora|crema\\s+alisadora|shampoo|acondicionador|tratamiento|serum)\\b",
+    "\\b(?:repuesto|cabezal(?:es)?|bolsa\\s+para|funda\\s+para|protector\\s+termico)\\b",
+    "\\b(?:espuma\\s+limpiador|desodorante|colonia|vino|bombones|caramelos|galletas|torta|panuelos|mascara)\\b",
+    "\\b(?:rizador\\s+de\\s+pestanas?|pinza\\s+depiladora|depilador\\s+facial\\s+schick)\\b"
+  ],
+  "contexto_secadora_cabello": [
+    "\\b(?:cabello|pelo|smart\\s+dryer|multistyler|difusor|ionica?|turmalina|ceramica)\\b",
+    "\\b(?:220v|1200w|1400w|1600w|1700w|1800w|2000w|2200w|portatil|diva|eolic|helios|blume)\\b",
+    "\\b(?:sg-?\\d|hc\\d|bhd\\d|bhc\\d)\\b"
+  ],
+  "patrones_electrobelleza_titulo": [
+    "\\bsecadora?\\s+de\\s+(?:cabello|pelo)\\b",
+    "\\b(?:alisadora?|rizadora?|ondulador|depiladora|afeitadora|cortapelo|recortador|multistyler)\\b",
+    "\\bcepillo\\s+(?:dental\\s+)?electrico\\b",
+    "\\b(?:espejo\\s+cosmetico\\s+con\\s+luz|tensiometro|oximetro|glucometro|nebulizador)\\b",
+    "\\b(?:termometro\\s+(?:digital|infrarrojo)|vaporizador\\s+electrico|cojin\\s+de\\s+respaldo\\s+con\\s+calentador)\\b",
+    "\\bset\\s+de\\s+manicura\\s+y\\s+pedicura\\s+inalambrico\\b"
+  ],
+  "patrones_durable_hogar_titulo": [
+    "\\b(?:cama\\s+europea|cama\\s+americana|box\\s+tarima|tarima|colchon(?:es)?)\\b",
+    "\\b(?:sofa|sillon|ropero|escritorio|comedor|mueble)\\b",
+    "\\b(?:horno\\s+empotrable|horno\\s+electrico|cocina\\s+a\\s+gas|cocina\\s+electrica)\\b",
+    "\\b(?:campana\\s+extractora|campana\\s+de\\s+extraccion|refrigeradora|frigobar|congeladora)\\b",
+    "\\b(?:lavadora|lavaseca|secadora\\s+de\\s+ropa)\\b",
+    "\\b(?:televisor|smart\\s*tv|soundbar|laptop|notebook|tablet|smartphone|monitor|impresora)\\b",
+    "\\b(?:aire\\s+acondicionado|terma|bicicleta|scooter|trotadora|taladro|amoladora)\\b"
+  ],
+  "patrones_durable_hogar_orig_tipo": [
+    "\\b(?:camas?\\s+europeas?|box\\s+tarima|colchones?|muebles?|electrohogar)\\b"
+  ],
+  "patrones_durable_auto_titulo": [
+    "\\b(?:llave\\s+de\\s+ruedas|seguro\\s+(?:para\\s+)?timon|cable.*bateria\\s+\\d+\\s*amp)\\b",
+    "\\b(?:soporte\\s+para\\s+celular|cargador\\s+para\\s+auto|calibrador\\s+(?:para\\s+neumaticos|de\\s+presion))\\b",
+    "\\b(?:pisos?\\s+para\\s+autos?|triangulo\\s+emergencia)\\b"
+  ],
+  "patrones_durable_auto_orig_tipo": [
+    "\\b(?:soporte\\s+celulares?|cargadores?\\s+para\\s+auto|llaves?\\s+y\\s+herramientas?\\s+auto)\\b",
+    "\\b(?:medidores?\\s+de\\s+presion\\s+auto|baterias?\\s+para\\s+auto|kit\\s+de\\s+seguridad\\s+autos?|cubre\\s+piso\\s+de\\s+auto)\\b"
+  ]
+}

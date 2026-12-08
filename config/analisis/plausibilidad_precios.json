@@ -1,0 +1,23 @@
+{
+  "version_esquema": 1,
+  "techos_precio_unitario": {
+    "lacteos": {"kg": 450.0, "L": 150.0},
+    "abarrotes_alimentos": {"kg": 800.0, "L": 300.0},
+    "bebidas_sin_alcohol": {"L": 120.0},
+    "limpieza": {"kg": 500.0, "L": 350.0},
+    "carnes_pescados": {"kg": 650.0},
+    "frutas_verduras": {"kg": 300.0},
+    "panaderia": {"kg": 350.0},
+    "mascotas": {"kg": 350.0, "L": 400.0}
+  },
+  "techo_precio_absoluto_fmcg_sin_licores": 500.0,
+  "whitelist_microformatos_regex": [
+    "\\b(?:azafran|trufa|vainilla|cardamomo|canela|clavo|oregano|laurel|finas\\s+hierbas|paellero|anis\\s+chino|especia|sazonador)\\b",
+    "\\b(?:matcha|stevia|endulzante\\s+de\\s+stevia)\\b",
+    "\\b(?:ambientador|difusor|deshumedecedor|antipolilla|cucarachicida|hormiguicida|insecticida)\\b",
+    "\\b(?:pipeta|antipulgas|frontline|catnip)\\b",
+    "\\b(?:caviar|foie\\s+gras|wagyu|jamon\\s+iberico|queso\\s+parmesano.*snack)\\b",
+    "\\b(?:serum|aceite\\s+esencial|contorno|delineador|labial|balsamo|mascara|corrector|cejas|esmalte|unas|fotoprotector|protector\\s+solar|bloqueador|colonia|perfume)\\b"
+  ],
+  "factor_base_minimo_alimentos_sin_whitelist": 0.015
+}
