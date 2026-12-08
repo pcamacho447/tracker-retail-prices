@@ -3,7 +3,9 @@ import { describe, expect, it } from "vitest";
 import {
   buildDailyHistorySeries,
   buildStoreBarData,
+  computeRetailerPeriodStats,
   computeYDomain,
+  slicePointsLastDays,
 } from "@/lib/history";
 
 describe("history helpers", () => {
@@ -110,5 +112,45 @@ describe("history helpers", () => {
     const [yMinCard, yMaxCard] = computeYDomain(res.points, ["plazavea"], true);
     expect(yMinCard).toBeLessThan(2.9);
     expect(yMaxCard).toBeGreaterThan(3.6);
+  });
+
+  it("slices last N days and computes retailer period delta stats", () => {
+    const res = buildDailyHistorySeries([
+      {
+        retailer: "wong",
+        valid_from: "2026-12-01",
+        valid_to: "2026-12-03",
+        selling_price_cents: 20000,
+        list_price_cents: null,
+        card_price_cents: null,
+      },
+      {
+        retailer: "wong",
+        valid_from: "2026-12-04",
+        valid_to: "2026-12-05",
+        selling_price_cents: 15000,
+        list_price_cents: null,
+        card_price_cents: null,
+      },
+    ]);
+    const sliced = slicePointsLastDays(res.points, 3);
+    expect(sliced.map((p) => p.dt)).toEqual(["2026-12-03", "2026-12-04", "2026-12-05"]);
+
+    const stats = computeRetailerPeriodStats(sliced, "wong", {
+      retailer: "wong",
+      sku_id: "1",
+      raw_name: "Test",
+      availability_status: "in_stock",
+      selling_price_cents: 15000,
+      median_30d_cents: 20000,
+      promo_raw_labels: [],
+      is_fake_discount: false,
+    });
+    expect(stats).not.toBeNull();
+    expect(stats!.firstPen).toBe(200);
+    expect(stats!.currentPen).toBe(150);
+    expect(stats!.deltaPen).toBe(-50);
+    expect(stats!.deltaPct).toBe(-25);
+    expect(stats!.observations).toBe(3);
   });
 });

@@ -50,15 +50,17 @@ test.describe("CanastaPE CSE MVP E2E", () => {
       page.getByRole("heading", { name: "Comparativa por supermercado" }),
     ).toBeVisible();
     await expect(
-      page.getByRole("heading", { name: "Comportamiento e historial de precios" }),
+      page.getByRole("heading", { name: "Evolución de precios por supermercado" }),
     ).toBeVisible();
 
-    // External store link & lazy Recharts SVG (Por tienda bars + En el tiempo line)
+    // External store link & lazy Recharts SVG (Tendencia stock chart + 7d + Barras)
     await expect(
       page.getByRole("link", { name: "Ir a tienda" }).first(),
     ).toBeVisible();
     await expect(page.locator(".recharts-surface").first()).toBeVisible();
-    await page.getByRole("button", { name: "En el tiempo" }).click();
+    await page.getByRole("button", { name: "7d" }).click();
+    await expect(page.locator(".recharts-surface").first()).toBeVisible();
+    await page.getByRole("button", { name: "Barras" }).click();
     await expect(page.locator(".recharts-surface").first()).toBeVisible();
 
     // Add to Mi Lista

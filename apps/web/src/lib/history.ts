@@ -257,3 +257,63 @@ export function buildStoreBarData(
     })
     .sort((a, b) => a.todayPen - b.todayPen);
 }
+
+export type RetailerPeriodStats = {
+  retailer: Retailer;
+  firstPen: number;
+  currentPen: number;
+  deltaPen: number;
+  deltaPct: number;
+  minPen: number;
+  maxPen: number;
+  median30dPen: number | null;
+  observations: number;
+};
+
+export function slicePointsLastDays(
+  points: DailyHistoryPoint[],
+  maxDays: number | null,
+): DailyHistoryPoint[] {
+  if (maxDays == null || points.length <= maxDays) {
+    return points;
+  }
+  return points.slice(-maxDays);
+}
+
+export function computeRetailerPeriodStats(
+  points: DailyHistoryPoint[],
+  retailer: Retailer,
+  offer?: OfferDetail,
+): RetailerPeriodStats | null {
+  const vals: number[] = [];
+  for (const pt of points) {
+    const v = pt[retailer];
+    if (typeof v === "number" && Number.isFinite(v)) {
+      vals.push(v);
+    }
+  }
+  if (vals.length === 0) return null;
+  const firstPen = vals[0];
+  const currentPen = vals[vals.length - 1];
+  const deltaPen = Number((currentPen - firstPen).toFixed(2));
+  const deltaPct =
+    firstPen > 0 ? Number((((currentPen - firstPen) / firstPen) * 100).toFixed(1)) : 0;
+  const minPen = Math.min(...vals);
+  const maxPen = Math.max(...vals);
+  const median30dPen =
+    offer?.median_30d_cents != null && offer.median_30d_cents > 0
+      ? Number((offer.median_30d_cents / 100).toFixed(2))
+      : null;
+
+  return {
+    retailer,
+    firstPen,
+    currentPen,
+    deltaPen,
+    deltaPct,
+    minPen,
+    maxPen,
+    median30dPen,
+    observations: vals.length,
+  };
+}

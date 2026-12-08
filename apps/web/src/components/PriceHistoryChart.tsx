@@ -1,14 +1,14 @@
 import { useQuery } from "@tanstack/react-query";
 import { useEffect, useMemo, useState } from "react";
 import {
+  Area,
+  AreaChart,
   Bar,
   BarChart,
   CartesianGrid,
   Cell,
   LabelList,
   Legend,
-  Line,
-  LineChart,
   ReferenceLine,
   ResponsiveContainer,
   Tooltip,
@@ -17,12 +17,15 @@ import {
 } from "recharts";
 
 import { fetchProductHistory, type OfferDetail, type Retailer } from "@/api/client";
+import { RetailerBadge } from "@/components/RetailerBadge";
 import { Button } from "@/components/ui/button";
 import { formatDateShort, formatPEN, RETAILER_META } from "@/lib/format";
 import {
   buildDailyHistorySeries,
   buildStoreBarData,
+  computeRetailerPeriodStats,
   computeYDomain,
+  slicePointsLastDays,
   type DailyHistoryPoint,
   type StoreBarDatum,
 } from "@/lib/history";
@@ -32,17 +35,22 @@ type PriceHistoryChartProps = {
   offers: OfferDetail[];
 };
 
+type TimeframeOption = "7" | "30" | "90" | "all";
+
 export default function PriceHistoryChart({
   tradeItemId,
   offers,
 }: PriceHistoryChartProps) {
-  const [view, setView] = useState<"bars" | "timeline">("bars");
-  const [days, setDays] = useState<"30" | "90" | "all">("90");
+  const [view, setView] = useState<"stock" | "bars">("stock");
+  const [timeframe, setTimeframe] = useState<TimeframeOption>("90");
+  const [selectedRetailer, setSelectedRetailer] = useState<"all" | Retailer>("all");
   const [showCard, setShowCard] = useState(true);
 
+  const apiDays: "30" | "90" | "all" = timeframe === "7" ? "30" : timeframe;
+
   const historyQuery = useQuery({
-    queryKey: ["product-history", tradeItemId, days],
-    queryFn: () => fetchProductHistory(tradeItemId, days),
+    queryKey: ["product-history", tradeItemId, apiDays],
+    queryFn: () => fetchProductHistory(tradeItemId, apiDays),
   });
 
   const events = historyQuery.data?.events ?? [];
@@ -54,7 +62,7 @@ export default function PriceHistoryChart({
   const hasAnyMedian = barData.some((d) => d.median30dPen != null);
 
   const {
-    points,
+    points: rawPoints,
     activeRetailers,
     cardRetailers,
     hasCardHistory,
@@ -64,13 +72,34 @@ export default function PriceHistoryChart({
     cardPointDates,
   } = useMemo(() => buildDailyHistorySeries(events), [events]);
 
-  const [visibleRetailers, setVisibleRetailers] = useState<Retailer[]>([]);
-  useEffect(() => {
-    setVisibleRetailers(activeRetailers);
-  }, [activeRetailers]);
+  const points = useMemo(
+    () => slicePointsLastDays(rawPoints, timeframe === "7" ? 7 : null),
+    [rawPoints, timeframe],
+  );
 
-  const visibleList =
-    visibleRetailers.length > 0 ? visibleRetailers : activeRetailers;
+  useEffect(() => {
+    if (
+      selectedRetailer !== "all" &&
+      activeRetailers.length > 0 &&
+      !activeRetailers.includes(selectedRetailer)
+    ) {
+      setSelectedRetailer("all");
+    }
+  }, [activeRetailers, selectedRetailer]);
+
+  const effectiveSingleRetailer: Retailer | null =
+    activeRetailers.length === 1
+      ? activeRetailers[0]
+      : selectedRetailer !== "all"
+        ? selectedRetailer
+        : null;
+
+  const visibleList: Retailer[] = useMemo(
+    () =>
+      effectiveSingleRetailer ? [effectiveSingleRetailer] : activeRetailers,
+    [effectiveSingleRetailer, activeRetailers],
+  );
+
   const includeCardInDomain = showCard && hasCardHistory;
   const yDomain = useMemo(
     () => computeYDomain(points, visibleList, includeCardInDomain),
@@ -78,42 +107,47 @@ export default function PriceHistoryChart({
   );
   const yDecimals = yDomain[1] - yDomain[0] < 10 ? 2 : 0;
 
-  const mediansByRetailer = useMemo(
-    () =>
-      offers
-        .filter((o) => o.median_30d_cents != null && o.median_30d_cents > 0)
-        .map((o) => ({
-          retailer: o.retailer,
-          medianCents: o.median_30d_cents!,
-          medianPen: Number((o.median_30d_cents! / 100).toFixed(2)),
-        })),
+  const offersByRetailer = useMemo(
+    () => new Map(offers.map((o) => [o.retailer, o])),
     [offers],
   );
-  const singleMedian = mediansByRetailer.length === 1 ? mediansByRetailer[0] : null;
 
-  const toggleRetailer = (ret: Retailer) => {
-    setVisibleRetailers((prev) => {
-      if (prev.includes(ret)) {
-        return prev.length > 1 ? prev.filter((r) => r !== ret) : prev;
-      }
-      return [...prev, ret];
-    });
-  };
+  const singleStats = useMemo(
+    () =>
+      effectiveSingleRetailer
+        ? computeRetailerPeriodStats(
+            points,
+            effectiveSingleRetailer,
+            offersByRetailer.get(effectiveSingleRetailer),
+          )
+        : null,
+    [points, effectiveSingleRetailer, offersByRetailer],
+  );
+
+  const allStats = useMemo(
+    () =>
+      activeRetailers
+        .map((r) =>
+          computeRetailerPeriodStats(points, r, offersByRetailer.get(r)),
+        )
+        .filter((s): s is NonNullable<typeof s> => s !== null),
+    [points, activeRetailers, offersByRetailer],
+  );
 
   return (
     <section
-      aria-label="Historial de precios"
+      aria-label="Evolución de precios por supermercado"
       className="rounded-xl border border-slate-200 bg-white p-4 sm:p-6"
     >
-      <div className="mb-3 flex flex-wrap items-center justify-between gap-3">
+      <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
         <div>
           <h2 className="text-lg font-semibold text-[#0F172A]">
-            Comportamiento e historial de precios
+            Evolución de precios por supermercado
           </h2>
           <p className="text-xs text-[#475569]">
-            {view === "bars"
-              ? "Comparativa por supermercado: precio normal hoy vs mediana 30d"
-              : "Evolución diaria por supermercado (eje Y ajustado al rango real)"}
+            {view === "stock"
+              ? "Seguimiento diario de precios y variación en el periodo"
+              : "Comparativa por supermercado: precio normal hoy vs mediana 30d"}
           </p>
         </div>
 
@@ -121,30 +155,37 @@ export default function PriceHistoryChart({
           <div className="flex items-center gap-1" role="group" aria-label="Tipo de gráfico">
             <Button
               size="sm"
-              variant={view === "bars" ? "primary" : "secondary"}
-              onClick={() => setView("bars")}
+              variant={view === "stock" ? "primary" : "secondary"}
+              onClick={() => setView("stock")}
             >
-              Por tienda
+              Tendencia
             </Button>
             <Button
               size="sm"
-              variant={view === "timeline" ? "primary" : "secondary"}
-              onClick={() => setView("timeline")}
+              variant={view === "bars" ? "primary" : "secondary"}
+              onClick={() => setView("bars")}
             >
-              En el tiempo
+              Barras
             </Button>
           </div>
 
-          {view === "timeline" ? (
+          {view === "stock" ? (
             <div className="flex items-center gap-1" role="group" aria-label="Rango de historial">
-              {(["30", "90", "all"] as const).map((opt) => (
+              {(
+                [
+                  ["7", "7d"],
+                  ["30", "30d"],
+                  ["90", "90d"],
+                  ["all", "Todo"],
+                ] as const
+              ).map(([opt, label]) => (
                 <Button
                   key={opt}
                   size="sm"
-                  variant={days === opt ? "primary" : "secondary"}
-                  onClick={() => setDays(opt)}
+                  variant={timeframe === opt ? "primary" : "secondary"}
+                  onClick={() => setTimeframe(opt)}
                 >
-                  {opt === "all" ? "Todo" : `${opt}d`}
+                  {label}
                 </Button>
               ))}
             </div>
@@ -242,25 +283,42 @@ export default function PriceHistoryChart({
       ) : (
         <>
           {(activeRetailers.length > 1 || hasCardHistory) ? (
-            <div className="mb-3 flex flex-wrap items-center gap-1.5">
+            <div className="mb-3 flex flex-wrap items-center gap-1.5" role="group" aria-label="Seleccionar supermercado">
               {activeRetailers.length > 1 ? (
                 <>
-                  <span className="text-xs font-medium text-[#475569]">Tiendas:</span>
+                  <button
+                    type="button"
+                    aria-pressed={selectedRetailer === "all"}
+                    onClick={() => setSelectedRetailer("all")}
+                    className={`min-h-8 rounded-full border px-3 text-xs font-semibold cursor-pointer ${
+                      selectedRetailer === "all"
+                        ? "border-[#0F766E] bg-[#0F766E] text-white"
+                        : "border-slate-300 bg-white text-[#0F172A] hover:bg-slate-50"
+                    }`}
+                  >
+                    Todas ({activeRetailers.length})
+                  </button>
                   {activeRetailers.map((ret) => {
-                    const active = visibleList.includes(ret);
+                    const active = selectedRetailer === ret;
                     return (
                       <button
                         key={ret}
                         type="button"
                         aria-pressed={active}
-                        onClick={() => toggleRetailer(ret)}
-                        className={`min-h-8 rounded-full border px-2.5 text-xs font-semibold cursor-pointer ${
+                        onClick={() => setSelectedRetailer(ret)}
+                        className={`min-h-8 rounded-full border px-3 text-xs font-semibold cursor-pointer ${
                           active
-                            ? "border-slate-300 bg-white text-[#0F172A]"
-                            : "border-slate-200 bg-slate-100 text-[#475569] opacity-60"
+                            ? "border-[#0F172A] bg-[#0F172A] text-white"
+                            : "border-slate-300 bg-white text-[#0F172A] hover:bg-slate-50"
                         }`}
                       >
-                        <span style={{ color: RETAILER_META[ret].colorHex }}>● </span>
+                        <span
+                          style={{
+                            color: active ? "#FFFFFF" : RETAILER_META[ret].colorHex,
+                          }}
+                        >
+                          ●{" "}
+                        </span>
                         {RETAILER_META[ret].label}
                       </button>
                     );
@@ -272,7 +330,7 @@ export default function PriceHistoryChart({
                   type="button"
                   aria-pressed={showCard}
                   onClick={() => setShowCard((v) => !v)}
-                  className={`min-h-8 rounded-full border px-2.5 text-xs font-semibold cursor-pointer ${
+                  className={`min-h-8 rounded-full border px-3 text-xs font-semibold cursor-pointer ${
                     showCard
                       ? "border-[#0F766E] bg-[#CCFBF1] text-[#0F766E]"
                       : "border-slate-200 bg-slate-100 text-[#475569]"
@@ -284,21 +342,75 @@ export default function PriceHistoryChart({
             </div>
           ) : null}
 
-          {mediansByRetailer.length > 0 ? (
-            <div className="mb-4 flex flex-wrap items-center gap-x-4 gap-y-1 rounded-lg bg-slate-50 px-3 py-2 text-xs text-[#475569]">
-              <span className="font-semibold text-[#0F172A]">Mediana 30d:</span>
-              {mediansByRetailer.map((m) => (
-                <span key={m.retailer} className="inline-flex items-center gap-1.5 tabular-nums">
-                  <span
-                    className="font-semibold"
-                    style={{ color: RETAILER_META[m.retailer].colorHex }}
-                  >
-                    {RETAILER_META[m.retailer].label}:
-                  </span>
-                  <span className="font-medium text-[#0F172A]">
-                    {formatPEN(m.medianCents)}
-                  </span>
+          {singleStats ? (
+            <div className="mb-4 flex flex-wrap items-center justify-between gap-3 rounded-lg bg-slate-50 px-3.5 py-2.5">
+              <div className="flex flex-wrap items-center gap-2.5">
+                <RetailerBadge retailer={singleStats.retailer} />
+                <span className="text-2xl font-bold text-[#0F172A] tabular-nums">
+                  {formatPEN(Math.round(singleStats.currentPen * 100))}
                 </span>
+                {singleStats.deltaPen < 0 ? (
+                  <span className="rounded-md bg-[#DCFCE7] px-2 py-0.5 text-xs font-semibold text-[#15803D] tabular-nums">
+                    ▼ {formatPEN(Math.round(singleStats.deltaPen * 100))} ({singleStats.deltaPct}%)
+                  </span>
+                ) : singleStats.deltaPen > 0 ? (
+                  <span className="rounded-md bg-red-100 px-2 py-0.5 text-xs font-semibold text-[#DC2626] tabular-nums">
+                    ▲ +{formatPEN(Math.round(singleStats.deltaPen * 100))} (+{singleStats.deltaPct}%)
+                  </span>
+                ) : (
+                  <span className="rounded-md bg-slate-200 px-2 py-0.5 text-xs font-medium text-[#475569]">
+                    Sin cambio en el periodo
+                  </span>
+                )}
+              </div>
+
+              <div className="flex flex-wrap items-center gap-4 text-xs text-[#475569] tabular-nums">
+                <span>
+                  Mín: <strong className="text-[#0F172A]">S/ {singleStats.minPen.toFixed(2)}</strong>
+                </span>
+                {singleStats.median30dPen != null ? (
+                  <span>
+                    Mediana 30d:{" "}
+                    <strong className="text-[#0F172A]">
+                      S/ {singleStats.median30dPen.toFixed(2)}
+                    </strong>
+                  </span>
+                ) : null}
+                <span>
+                  Máx: <strong className="text-[#0F172A]">S/ {singleStats.maxPen.toFixed(2)}</strong>
+                </span>
+              </div>
+            </div>
+          ) : allStats.length > 0 ? (
+            <div className="mb-4 flex flex-wrap gap-2">
+              {allStats.map((st) => (
+                <button
+                  key={st.retailer}
+                  type="button"
+                  onClick={() => setSelectedRetailer(st.retailer)}
+                  className="flex items-center gap-2 rounded-lg border border-slate-200 bg-slate-50 px-3 py-1.5 text-xs hover:bg-slate-100 cursor-pointer tabular-nums"
+                >
+                  <span
+                    className="font-bold"
+                    style={{ color: RETAILER_META[st.retailer].colorHex }}
+                  >
+                    {RETAILER_META[st.retailer].label}
+                  </span>
+                  <span className="font-bold text-[#0F172A]">
+                    S/ {st.currentPen.toFixed(2)}
+                  </span>
+                  {st.deltaPen < 0 ? (
+                    <span className="font-semibold text-[#15803D]">
+                      {st.deltaPct}%
+                    </span>
+                  ) : st.deltaPen > 0 ? (
+                    <span className="font-semibold text-[#DC2626]">
+                      +{st.deltaPct}%
+                    </span>
+                  ) : (
+                    <span className="text-[#475569]">0%</span>
+                  )}
+                </button>
               ))}
             </div>
           ) : null}
@@ -314,8 +426,31 @@ export default function PriceHistoryChart({
           ) : (
             <div className="h-72 w-full min-w-0">
               <ResponsiveContainer width="100%" height="100%">
-                <LineChart data={points} margin={{ top: 8, right: 16, left: 0, bottom: 8 }}>
-                  <CartesianGrid strokeDasharray="3 3" stroke="#E2E8F0" />
+                <AreaChart data={points} margin={{ top: 8, right: 16, left: 0, bottom: 8 }}>
+                  <defs>
+                    {visibleList.map((ret) => (
+                      <linearGradient
+                        key={`grad-${ret}`}
+                        id={`stock-grad-${ret}`}
+                        x1="0"
+                        y1="0"
+                        x2="0"
+                        y2="1"
+                      >
+                        <stop
+                          offset="5%"
+                          stopColor={RETAILER_META[ret].colorHex}
+                          stopOpacity={0.2}
+                        />
+                        <stop
+                          offset="95%"
+                          stopColor={RETAILER_META[ret].colorHex}
+                          stopOpacity={0.01}
+                        />
+                      </linearGradient>
+                    ))}
+                  </defs>
+                  <CartesianGrid strokeDasharray="3 3" stroke="#E2E8F0" vertical={false} />
                   <XAxis
                     dataKey="dt"
                     padding={{ left: 16, right: 24 }}
@@ -330,6 +465,7 @@ export default function PriceHistoryChart({
                     domain={yDomain}
                   />
                   <Tooltip
+                    cursor={{ stroke: "#64748B", strokeWidth: 1, strokeDasharray: "3 3" }}
                     wrapperStyle={{ pointerEvents: "none" }}
                     content={({ active, payload, label }) => {
                       if (!active || !payload || payload.length === 0) return null;
@@ -341,12 +477,13 @@ export default function PriceHistoryChart({
                           </p>
                           {payload.map((entry) => {
                             const val = entry.value;
-                            const ret = entry.dataKey as Retailer;
-                            if (typeof val !== "number") return null;
+                            const key = String(entry.dataKey);
+                            if (typeof val !== "number" || key.startsWith("card_")) return null;
+                            const ret = key as Retailer;
                             const cardKey = `card_${ret}` as keyof DailyHistoryPoint;
                             const cardVal = row ? row[cardKey] : null;
                             return (
-                              <div key={String(entry.dataKey)} className="space-y-0.5">
+                              <div key={key} className="space-y-0.5">
                                 <p className="flex items-center justify-between gap-3 tabular-nums">
                                   <span style={{ color: entry.color }} className="font-medium">
                                     {entry.name}
@@ -368,13 +505,13 @@ export default function PriceHistoryChart({
                     }}
                   />
                   <Legend />
-                  {singleMedian ? (
+                  {singleStats?.median30dPen != null ? (
                     <ReferenceLine
-                      y={singleMedian.medianPen}
+                      y={singleStats.median30dPen}
                       stroke="#475569"
                       strokeDasharray="4 4"
                       label={{
-                        value: `Mediana 30d ${RETAILER_META[singleMedian.retailer].label}: S/ ${singleMedian.medianPen.toFixed(2)}`,
+                        value: `Mediana 30d: S/ ${singleStats.median30dPen.toFixed(2)}`,
                         position: "insideTopRight",
                         fill: "#475569",
                         fontSize: 11,
@@ -386,14 +523,17 @@ export default function PriceHistoryChart({
                     const isoSet = isolatedDates[ret];
                     const chgSet = changedDates[ret];
                     const stroke = RETAILER_META[ret].colorHex;
+                    const useFill = effectiveSingleRetailer !== null;
                     return (
-                      <Line
+                      <Area
                         key={ret}
-                        type="step"
+                        type="linear"
                         dataKey={ret}
                         name={RETAILER_META[ret].label}
                         stroke={stroke}
-                        strokeWidth={2}
+                        strokeWidth={2.25}
+                        fill={useFill ? `url(#stock-grad-${ret})` : "none"}
+                        fillOpacity={1}
                         connectNulls={false}
                         isAnimationActive={false}
                         dot={(dotProps: {
@@ -437,14 +577,15 @@ export default function PriceHistoryChart({
                           const cSet = cardPointDates[ret];
                           const stroke = RETAILER_META[ret].colorHex;
                           return (
-                            <Line
+                            <Area
                               key={`card-${ret}`}
-                              type="step"
+                              type="linear"
                               dataKey={cardKey}
                               name={`${RETAILER_META[ret].label} (Tarjeta)`}
                               stroke={stroke}
-                              strokeWidth={2}
+                              strokeWidth={1.75}
                               strokeDasharray="5 4"
+                              fill="none"
                               connectNulls={false}
                               isAnimationActive={false}
                               dot={(dotProps: {
@@ -479,7 +620,7 @@ export default function PriceHistoryChart({
                           );
                         })
                     : null}
-                </LineChart>
+                </AreaChart>
               </ResponsiveContainer>
             </div>
           )}
