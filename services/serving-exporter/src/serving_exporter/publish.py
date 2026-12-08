@@ -37,6 +37,7 @@ class PublishConfig:
     config_dir: Path
     typesense_url: str = ""
     typesense_api_key: str = ""
+    require_typesense: bool = True
     explicit_dt: str | None = None
     force: bool = False
     api_health_url: str | None = None
@@ -145,7 +146,7 @@ def _write_jsonl_log(cfg: PublishConfig, result: PublishResult) -> None:
 
 
 def _read_current_manifest(out_dir: Path) -> dict[str, Any] | None:
-    manifest_path = out_dir / "current" / "MANIFEST.json"
+    manifest_path = out_dir / "current" / "manifest.json"
     if not manifest_path.is_file():
         return None
     try:
@@ -180,6 +181,7 @@ def publish_snapshot(
             _write_jsonl_log(cfg, res)
             return res
 
+        target_dt: str | None = None
         try:
             target_dt = resolve_dt_fn(cfg.data_dir, cfg.explicit_dt)
 
@@ -188,7 +190,8 @@ def publish_snapshot(
                 if manifest and manifest.get("data_dt") == target_dt:
                     ts_ok = True
                     if cfg.typesense_url:
-                        expected_col = manifest.get("typesense_collection")
+                        ts_meta = manifest.get("typesense") or {}
+                        expected_col = ts_meta.get("collection_name") if isinstance(ts_meta, dict) else None
                         actual_col = alias_fn(
                             cfg.typesense_url,
                             cfg.typesense_api_key,
@@ -211,59 +214,60 @@ def publish_snapshot(
                 out_dir=cfg.out_dir,
                 config_dir=cfg.config_dir,
                 dt=target_dt,
-                typesense_url=cfg.typesense_url or None,
-                typesense_api_key=cfg.typesense_api_key or None,
+                typesense_url=cfg.typesense_url,
+                typesense_api_key=cfg.typesense_api_key,
+                skip_typesense=not cfg.require_typesense,
                 gates=cfg.gates or QualityGateConfig(),
             )
 
-            try:
-                exp_res = export_fn(exp_cfg)
-            except QualityGateError as exc:
-                _safe_notify(
-                    notify_fn,
-                    "Serving Export Quality Gate Failed",
-                    f"dt={target_dt}: {exc}",
-                    severity="CRITICAL",
-                )
-                res = PublishResult(
-                    exit_code=EXIT_QUALITY_GATE,
-                    status="quality_gate_failed",
-                    data_dt=target_dt,
-                    message=str(exc),
-                )
-                _write_jsonl_log(cfg, res)
-                return res
-            except TypesenseSyncError as exc:
-                _safe_notify(
-                    notify_fn,
-                    "Serving Export Typesense Failed",
-                    f"dt={target_dt}: {exc}",
-                    severity="CRITICAL",
-                )
-                res = PublishResult(
-                    exit_code=EXIT_TYPESENSE,
-                    status="typesense_failed",
-                    data_dt=target_dt,
-                    message=str(exc),
-                )
-                _write_jsonl_log(cfg, res)
-                return res
-            except Exception as exc:
-                _safe_notify(
-                    notify_fn,
-                    "Serving Export Unexpected Error",
-                    f"dt={target_dt}: {exc}",
-                    severity="CRITICAL",
-                )
-                res = PublishResult(
-                    exit_code=EXIT_UNEXPECTED,
-                    status="unexpected_error",
-                    data_dt=target_dt,
-                    message=str(exc),
-                )
-                _write_jsonl_log(cfg, res)
-                return res
+            exp_res = export_fn(exp_cfg)
+        except QualityGateError as exc:
+            _safe_notify(
+                notify_fn,
+                "Serving Export Quality Gate Failed",
+                f"dt={target_dt}: {exc}",
+                severity="CRITICAL",
+            )
+            res = PublishResult(
+                exit_code=EXIT_QUALITY_GATE,
+                status="quality_gate_failed",
+                data_dt=target_dt,
+                message=str(exc),
+            )
+            _write_jsonl_log(cfg, res)
+            return res
+        except TypesenseSyncError as exc:
+            _safe_notify(
+                notify_fn,
+                "Serving Export Typesense Failed",
+                f"dt={target_dt}: {exc}",
+                severity="CRITICAL",
+            )
+            res = PublishResult(
+                exit_code=EXIT_TYPESENSE,
+                status="typesense_failed",
+                data_dt=target_dt,
+                message=str(exc),
+            )
+            _write_jsonl_log(cfg, res)
+            return res
+        except Exception as exc:
+            _safe_notify(
+                notify_fn,
+                "Serving Export Unexpected Error",
+                f"dt={target_dt}: {exc}",
+                severity="CRITICAL",
+            )
+            res = PublishResult(
+                exit_code=EXIT_UNEXPECTED,
+                status="unexpected_error",
+                data_dt=target_dt,
+                message=str(exc),
+            )
+            _write_jsonl_log(cfg, res)
+            return res
 
+        try:
             ok, reload_details = reload_fn(
                 exp_res.snapshot_id,
                 api_health_url=cfg.api_health_url,

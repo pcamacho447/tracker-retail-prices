@@ -45,12 +45,12 @@ def _make_cfg(tmp_path: Path, **overrides: object) -> PublishConfig:
 def _write_manifest(out_dir: Path, snapshot_id: str, data_dt: str, ts_col: str) -> None:
     cur = out_dir / "current"
     cur.mkdir(parents=True, exist_ok=True)
-    (cur / "MANIFEST.json").write_text(
+    (cur / "manifest.json").write_text(
         json.dumps(
             {
                 "snapshot_id": snapshot_id,
                 "data_dt": data_dt,
-                "typesense_collection": ts_col,
+                "typesense": {"collection_name": ts_col},
             }
         ),
         encoding="utf-8",
@@ -126,6 +126,11 @@ def test_publish_rebuilds_when_typesense_alias_missing_or_mismatched(tmp_path: P
     assert res.status == "published"
     assert res.snapshot_id == "snap-2"
     export_fn.assert_called_once()
+    passed_cfg = export_fn.call_args.args[0]
+    assert passed_cfg.skip_typesense is False
+    logs = list((cfg.data_dir / "logs").glob("serving-export-*.jsonl"))
+    assert len(logs) == 1
+    assert '"status": "published"' in logs[0].read_text(encoding="utf-8")
 
 
 def test_publish_force_bypasses_idempotency(tmp_path: Path) -> None:
@@ -158,7 +163,7 @@ def test_publish_corrupt_manifest_rebuilds_cleanly(tmp_path: Path) -> None:
     cfg = _make_cfg(tmp_path)
     cur = cfg.out_dir / "current"
     cur.mkdir(parents=True, exist_ok=True)
-    (cur / "MANIFEST.json").write_text("{corrupt-json", encoding="utf-8")
+    (cur / "manifest.json").write_text("{corrupt-json", encoding="utf-8")
 
     export_fn = MagicMock(
         return_value=ExportResult(
@@ -258,7 +263,7 @@ def test_publish_quality_gate_failure_notifies_critical_and_preserves_current(
     assert res.status == "quality_gate_failed"
     notify_fn.assert_called_once()
     assert notify_fn.call_args.kwargs.get("severity") == "CRITICAL"
-    preserved = json.loads((cfg.out_dir / "current" / "MANIFEST.json").read_text(encoding="utf-8"))
+    preserved = json.loads((cfg.out_dir / "current" / "manifest.json").read_text(encoding="utf-8"))
     assert preserved["snapshot_id"] == "snap-1"
 
 
