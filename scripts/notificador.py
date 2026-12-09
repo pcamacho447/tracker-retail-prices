@@ -1,12 +1,17 @@
 """Notificador remoto fail-safe ($0/mes) vía ntfy, Telegram o notify-send local."""
 
+# NOTA: Mantener compatible con Python 3.10+ y stdlib pura;
+# retail-intel-fail-notify@.service lo ejecuta con /usr/bin/python3 para sobrevivir a fallos de .venv.
+
 from __future__ import annotations
 
+import argparse
+from collections.abc import Iterable, Sequence
 import json
 import os
 import shutil
 import subprocess
-from collections.abc import Iterable
+import sys
 import urllib.request
 
 CRITICAL_PREFIXES: tuple[str, ...] = (
@@ -101,3 +106,86 @@ def send_notification(
             results["local"] = False
 
     return results
+
+
+def _run_readonly_cmd(cmd: list[str], *, timeout: float, fallback: str) -> str:
+    try:
+        proc = subprocess.run(cmd, capture_output=True, text=True, timeout=timeout, check=False)
+    except Exception:
+        return fallback
+    output = (proc.stdout or "").strip()
+    if output:
+        return output
+    err = (proc.stderr or "").strip()
+    return err if err else fallback
+
+
+def collect_unit_failure_context(
+    unit_name: str,
+    *,
+    lines: int = 20,
+    max_chars: int = 3500,
+    cmd_timeout: float = 5.0,
+) -> str:
+    """Recopila estado systemd y cola del journal de una unidad fallida, acotado a max_chars."""
+    state_text = _run_readonly_cmd(
+        [
+            "systemctl",
+            "--user",
+            "show",
+            unit_name,
+            "--property=Result,ExecMainCode,ExecMainStatus,ActiveState,SubState",
+        ],
+        timeout=cmd_timeout,
+        fallback="(estado systemd no disponible)",
+    )
+    journal_text = _run_readonly_cmd(
+        ["journalctl", "--user", "-u", unit_name, "-n", str(lines), "--no-pager", "-o", "cat"],
+        timeout=cmd_timeout,
+        fallback="(journal no disponible)",
+    )
+
+    header = f"Unit: {unit_name}\n{state_text}\n\nJournal (ultimas {lines} lineas):\n"
+    if len(header) + len(journal_text) <= max_chars:
+        return header + journal_text
+
+    marker = "... [truncado] ...\n"
+    remaining = max_chars - len(header) - len(marker)
+    if remaining <= 0:
+        return (header + journal_text)[:max_chars]
+    return header + marker + journal_text[-remaining:]
+
+
+def notify_unit_failure(
+    unit_name: str,
+    *,
+    lines: int = 20,
+    max_chars: int = 3500,
+) -> dict[str, bool]:
+    """Envía notificación CRITICAL tras fallo de unidad systemd."""
+    body = collect_unit_failure_context(unit_name, lines=lines, max_chars=max_chars)
+    return send_notification(f"systemd unit failed: {unit_name}", body, severity="CRITICAL")
+
+
+def main(argv: Sequence[str] | None = None) -> int:
+    """Punto de entrada CLI fail-safe para notificaciones operativas."""
+    parser = argparse.ArgumentParser(description="Notificador operativo retail-intel-pe")
+    sub = parser.add_subparsers(dest="command", required=True)
+
+    p_unit = sub.add_parser("unit-failure", help="Notificar fallo de una unidad systemd --user")
+    p_unit.add_argument("unit", help="Nombre de la unidad systemd fallida (e.g. %i)")
+    p_unit.add_argument("--lines", type=int, default=20, help="Líneas finales de journalctl (default: 20)")
+
+    args = parser.parse_args(list(argv) if argv is not None else None)
+    if args.command == "unit-failure":
+        try:
+            notify_unit_failure(args.unit, lines=max(1, int(args.lines)))
+        except Exception as exc:
+            print(f"[notificador] WARN: no se pudo despachar unit-failure: {exc}", file=sys.stderr)
+        return 0
+
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

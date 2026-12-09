@@ -1,0 +1,14 @@
+[Unit]
+Description=Retail Pricing Intelligence Peru - Failure Notification for %i
+Documentation=file://%h/projects/tracker_retail_prices/docs/operacion-diaria.md
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=oneshot
+EnvironmentFile=-%h/.config/retail-intel-pe/env
+WorkingDirectory=%h/projects/tracker_retail_prices
+ExecStart=/usr/bin/python3 -m scripts.notificador unit-failure %i
+TimeoutStartSec=30s
+StandardOutput=journal
+StandardError=journal

@@ -28,6 +28,7 @@ install-timer:
 	install -D -m644 ops/systemd/retail-intel-weekly.service $(HOME)/.config/systemd/user/retail-intel-weekly.service
 	install -D -m644 ops/systemd/retail-intel-weekly.timer $(HOME)/.config/systemd/user/retail-intel-weekly.timer
 	install -D -m644 ops/systemd/retail-intel-serving-export.service $(HOME)/.config/systemd/user/retail-intel-serving-export.service
+	install -D -m644 ops/systemd/retail-intel-fail-notify@.service $(HOME)/.config/systemd/user/retail-intel-fail-notify@.service
 	systemctl --user daemon-reload
 
 tablas:
