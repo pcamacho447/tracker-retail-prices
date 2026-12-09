@@ -192,7 +192,7 @@ price-drop-notebook:
 	$(VENV_ML)/bin/python -m scripts.ml.price_drop.export_notebook_diagnostics --models-dir models/price_drop --docs-dir docs/ml/price_drop --seed 42
 	$(VENV_ANALISIS)/bin/python analisis/construir_notebook_price_drop.py
 
-.PHONY: bench serving-setup serving-export serving-publish serving-up serving-down serving-obs-up serving-obs-down verify-serving web-setup web-gen-types verify-web verify-e2e
+.PHONY: bench serving-setup serving-export serving-publish serving-up serving-down serving-obs-up serving-obs-down serving-obs-validate verify-serving web-setup web-gen-types verify-web verify-e2e
 bench:
 	cd rust-ingestor && cargo build --release --locked --bins
 	.venv/bin/python scripts/benchmark_ladder.py
@@ -224,14 +224,21 @@ serving-down:
 	docker compose -f docker-compose.serving.yml down
 
 serving-obs-up:
-	docker compose -f docker-compose.serving.yml --profile obs up -d
+	set -a; [ -f $(HOME)/.config/retail-intel-pe/env ] && . $(HOME)/.config/retail-intel-pe/env; set +a; docker compose -f docker-compose.serving.yml --profile obs up -d
 
 serving-obs-down:
-	docker compose -f docker-compose.serving.yml --profile obs stop grafana prometheus
+	docker compose -f docker-compose.serving.yml --profile obs stop grafana prometheus alertmanager alert-bridge
+
+serving-obs-validate:
+	docker compose -f docker-compose.serving.yml --profile obs config -q
+	docker run --rm --entrypoint promtool -v "$(CURDIR)/ops/serving/prometheus.yml:/etc/prometheus/prometheus.yml:ro" -v "$(CURDIR)/ops/serving/alert_rules.yml:/etc/prometheus/alert_rules.yml:ro" prom/prometheus:v2.55.1 check config /etc/prometheus/prometheus.yml
+	docker run --rm --entrypoint promtool -v "$(CURDIR)/ops/serving/alert_rules.yml:/etc/prometheus/alert_rules.yml:ro" prom/prometheus:v2.55.1 check rules /etc/prometheus/alert_rules.yml
+	docker run --rm --entrypoint amtool -v "$(CURDIR)/ops/serving/alertmanager.yml:/etc/alertmanager/alertmanager.yml:ro" prom/alertmanager:v0.35.1 check-config /etc/alertmanager/alertmanager.yml
 
 verify-serving:
-	$(VENV_SERVING)/bin/pytest -o addopts="" -q tests/test_pricing_core.py tests/test_serving_contracts.py tests/test_serving_exporter.py tests/test_serving_publish.py tests/test_catalog_deals_service.py tests/test_basket_optimizer_service.py tests/test_repo_hygiene.py
-	$(VENV_SERVING)/bin/ruff check packages/ services/ tests/test_pricing_core.py tests/test_serving_contracts.py tests/test_serving_exporter.py tests/test_serving_publish.py tests/test_catalog_deals_service.py tests/test_basket_optimizer_service.py
+	$(VENV_SERVING)/bin/pytest -o addopts="" -q tests/test_pricing_core.py tests/test_serving_contracts.py tests/test_serving_exporter.py tests/test_serving_publish.py tests/test_catalog_deals_service.py tests/test_basket_optimizer_service.py tests/test_repo_hygiene.py tests/test_notificador.py tests/test_alert_bridge.py tests/test_ops_alerting.py
+	$(VENV_SERVING)/bin/ruff check packages/ services/ tests/test_pricing_core.py tests/test_serving_contracts.py tests/test_serving_exporter.py tests/test_serving_publish.py tests/test_catalog_deals_service.py tests/test_basket_optimizer_service.py tests/test_notificador.py tests/test_alert_bridge.py tests/test_ops_alerting.py
+	$(VENV_SERVING)/bin/mypy packages/ services/
 
 web-setup:
 	cd apps/web && npm ci && npx playwright install chromium
