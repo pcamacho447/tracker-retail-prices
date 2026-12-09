@@ -3,6 +3,7 @@ Description=Retail Pricing Intelligence Peru - Serving Snapshot Export & Publish
 Documentation=file://%h/projects/tracker_retail_prices/docs/operacion-diaria.md
 After=network-online.target
 Wants=network-online.target
+OnFailure=retail-intel-fail-notify@%n.service
 
 [Service]
 Type=oneshot

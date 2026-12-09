@@ -81,6 +81,48 @@ services:
       retries: 3
       start_period: 5s
 
+  alert-bridge:
+    image: python:3.12-slim
+    profiles: ["obs"]
+    restart: unless-stopped
+    working_dir: /app
+    command: ["python", "-m", "scripts.alert_bridge", "--host", "0.0.0.0", "--port", "9095"]
+    environment:
+      PYTHONUNBUFFERED: "1"
+      RETAIL_NOTIFY_NTFY_URL: ${RETAIL_NOTIFY_NTFY_URL:-}
+      RETAIL_NOTIFY_TELEGRAM_TOKEN: ${RETAIL_NOTIFY_TELEGRAM_TOKEN:-}
+      RETAIL_NOTIFY_TELEGRAM_CHAT_ID: ${RETAIL_NOTIFY_TELEGRAM_CHAT_ID:-}
+    volumes:
+      - ./scripts:/app/scripts:ro
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:9095/healthz', timeout=2).read()"]
+      interval: 10s
+      timeout: 3s
+      retries: 3
+      start_period: 5s
+
+  alertmanager:
+    image: prom/alertmanager:v0.35.1
+    profiles: ["obs"]
+    restart: unless-stopped
+    ports:
+      - "127.0.0.1:9093:9093"
+    command:
+      - "--config.file=/etc/alertmanager/alertmanager.yml"
+      - "--storage.path=/alertmanager"
+    volumes:
+      - ./ops/serving/alertmanager.yml:/etc/alertmanager/alertmanager.yml:ro
+      - alertmanager_data:/alertmanager
+    depends_on:
+      alert-bridge:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD-SHELL", "wget -qO- http://127.0.0.1:9093/-/healthy >/dev/null 2>&1 || exit 1"]
+      interval: 10s
+      timeout: 3s
+      retries: 3
+      start_period: 5s
+
   prometheus:
     image: prom/prometheus:v2.55.1
     profiles: ["obs"]
@@ -94,6 +136,7 @@ services:
     depends_on:
       - catalog-deals-service
       - basket-optimizer-service
+      - alertmanager
 
   grafana:
     image: grafana/grafana:11.3.1
@@ -115,3 +158,4 @@ volumes:
   typesense_data:
   prometheus_data:
   grafana_data:
+  alertmanager_data:

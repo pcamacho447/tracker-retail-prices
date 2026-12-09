@@ -230,9 +230,10 @@ def export_snapshot(cfg: ExporterConfig) -> ExportResult:
             )
 
             # History date bounds
-            h_min_dt, h_max_dt = con.execute(
+            bounds_row = con.execute(
                 "SELECT CAST(min(dt) AS VARCHAR), CAST(max(dt) AS VARCHAR) FROM precios WHERE NOT coalesce(es_marketplace, false) AND selling_price > 0"
             ).fetchone()
+            h_min_dt, h_max_dt = bounds_row if bounds_row is not None else (None, None)
 
             # 30d audit window on target_dt
             con.execute(

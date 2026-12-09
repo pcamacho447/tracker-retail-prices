@@ -1,0 +1,28 @@
+global:
+  resolve_timeout: 5m
+
+route:
+  receiver: retail-alert-bridge
+  group_by: ["alertname", "job", "service"]
+  group_wait: 30s
+  group_interval: 5m
+  repeat_interval: 4h
+  routes:
+    - matchers:
+        - severity = "critical"
+      receiver: retail-alert-bridge
+      repeat_interval: 1h
+
+inhibit_rules:
+  - source_matchers:
+      - severity = "critical"
+    target_matchers:
+      - severity = "warning"
+    equal: ["job"]
+
+receivers:
+  - name: retail-alert-bridge
+    webhook_configs:
+      - url: "http://alert-bridge:9095/alertmanager"
+        send_resolved: true
+        max_alerts: 10

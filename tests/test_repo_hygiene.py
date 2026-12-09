@@ -61,8 +61,27 @@ def test_github_actions_ci_workflow() -> None:
         "pg-integration:",
         "postgres:14",
         "pytest -q -m pg_integration",
+        "serving:",
+        "make verify-serving",
+        "make serving-obs-validate",
+        "services/serving-exporter/requirements.txt",
+        "services/catalog-deals-service/requirements.txt",
+        "services/basket-optimizer-service/requirements.txt",
+        "web:",
+        "actions/setup-node@v7",
+        'node-version: "24"',
+        "npm ci",
+        "gen:types",
+        "git diff --exit-code -- apps/web/src/api/generated/",
+        "make verify-web",
     ):
         assert token in ci_text, f"Falta '{token}' en .github/workflows/ci.yml"
+
+    uses_refs = re.findall(r"^\s*(?:-\s*)?uses:\s*([^\s#]+)", ci_text, flags=re.MULTILINE)
+    assert uses_refs, "No se encontraron directivas uses: en ci.yml"
+    for ref in uses_refs:
+        if ref.startswith(("actions/checkout@", "actions/setup-python@", "actions/setup-node@")):
+            assert ref.endswith("@v7"), f"Action obsoleta (debe usar @v7 / Node 24): {ref}"
 
 
 def test_subdirectory_readmes_are_gitignored() -> None:
