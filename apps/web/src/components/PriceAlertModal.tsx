@@ -119,18 +119,18 @@ export function PriceAlertModal({
   return (
     <Dialog.Root open={open} onOpenChange={onOpenChange}>
       <Dialog.Portal>
-        <Dialog.Backdrop className="fixed inset-0 z-40 bg-slate-900/40" />
-        <Dialog.Popup className="fixed left-1/2 top-1/2 z-50 w-[calc(100%-2rem)] max-w-md -translate-x-1/2 -translate-y-1/2 max-h-[90vh] overflow-y-auto rounded-2xl bg-white p-5 shadow-xl">
+        <Dialog.Backdrop className="fixed inset-0 z-40 bg-neutral-900/35" />
+        <Dialog.Popup className="fixed left-1/2 top-1/2 z-50 w-[calc(100%-2rem)] max-w-md -translate-x-1/2 -translate-y-1/2 max-h-[90vh] overflow-y-auto rounded-2xl bg-white p-6 shadow-xl">
           <div className="flex items-start justify-between gap-3">
             <div className="flex items-center gap-2">
-              <Bell className="h-5 w-5 text-[#0F766E]" aria-hidden="true" />
-              <Dialog.Title className="text-base font-semibold text-[#0F172A]">
+              <Bell className="h-5 w-5 text-[#111827]" aria-hidden="true" />
+              <Dialog.Title className="text-base font-semibold text-[#111827]">
                 Alerta de bajada de precio
               </Dialog.Title>
             </div>
             <Dialog.Close
               aria-label="Cerrar modal de alerta"
-              className="inline-flex min-h-11 min-w-11 items-center justify-center rounded-lg text-[#475569] hover:bg-slate-100 cursor-pointer"
+              className="inline-flex min-h-11 min-w-11 items-center justify-center rounded-lg text-[#6B7280] hover:bg-neutral-100 hover:text-[#111827] cursor-pointer"
             >
               <X className="h-5 w-5" aria-hidden="true" />
             </Dialog.Close>
@@ -138,9 +138,9 @@ export function PriceAlertModal({
 
           {savedAlert ? (
             <div className="mt-4 space-y-4">
-              <div className="rounded-xl border border-emerald-200 bg-emerald-50 p-4 text-sm text-emerald-950">
+              <div className="rounded-xl bg-emerald-50/70 p-4 text-sm text-[#065F46]">
                 <div className="flex items-center gap-2 font-semibold">
-                  <CheckCircle2 className="h-5 w-5 text-emerald-700" aria-hidden="true" />
+                  <CheckCircle2 className="h-5 w-5 text-[#065F46]" aria-hidden="true" />
                   <span>Alerta guardada</span>
                 </div>
                 <p className="mt-2">
@@ -162,11 +162,11 @@ export function PriceAlertModal({
             </div>
           ) : (
             <>
-              <div className="mt-3 rounded-xl bg-slate-50 px-3.5 py-2.5 text-sm">
-                <p className="font-medium text-[#0F172A]">{productName}</p>
-                <p className="mt-0.5 text-xs text-[#475569]">
+              <div className="mt-3 rounded-xl bg-[#F6F6F4] px-3.5 py-2.5 text-sm">
+                <p className="font-medium text-[#111827]">{productName}</p>
+                <p className="mt-0.5 text-xs text-[#6B7280]">
                   Mínimo actual:{" "}
-                  <span className="price-pen font-semibold text-[#0F172A]">
+                  <span className="price-pen font-semibold text-[#111827]">
                     {formatPEN(currentMinCents)}
                   </span>
                 </p>
@@ -174,7 +174,7 @@ export function PriceAlertModal({
 
               <form noValidate onSubmit={handleSubmit} className="mt-4 space-y-4">
                 <div>
-                  <span className="block text-xs font-medium text-[#475569]">
+                  <span className="block text-xs font-medium text-[#6B7280]">
                     Atajos de precio objetivo
                   </span>
                   <div className="mt-1.5 flex flex-wrap gap-2">
@@ -182,7 +182,7 @@ export function PriceAlertModal({
                       <button
                         type="button"
                         onClick={() => applyPreset(preset10Cents)}
-                        className="inline-flex min-h-10 items-center rounded-lg border border-slate-300 bg-white px-3 text-xs font-medium text-[#0F172A] hover:bg-slate-50 cursor-pointer"
+                        className="inline-flex min-h-10 items-center rounded-lg bg-[#F6F6F4] px-3 text-xs font-medium text-[#111827] transition-colors hover:bg-neutral-200/70 cursor-pointer"
                       >
                         -10% ({formatPEN(preset10Cents)})
                       </button>
@@ -191,7 +191,7 @@ export function PriceAlertModal({
                       <button
                         type="button"
                         onClick={() => applyPreset(preset15Cents)}
-                        className="inline-flex min-h-10 items-center rounded-lg border border-slate-300 bg-white px-3 text-xs font-medium text-[#0F172A] hover:bg-slate-50 cursor-pointer"
+                        className="inline-flex min-h-10 items-center rounded-lg bg-[#F6F6F4] px-3 text-xs font-medium text-[#111827] transition-colors hover:bg-neutral-200/70 cursor-pointer"
                       >
                         -15% ({formatPEN(preset15Cents)})
                       </button>
@@ -200,7 +200,7 @@ export function PriceAlertModal({
                       <button
                         type="button"
                         onClick={() => applyPreset(presetMin30dCents)}
-                        className="inline-flex min-h-10 items-center rounded-lg border border-slate-300 bg-white px-3 text-xs font-medium text-[#0F172A] hover:bg-slate-50 cursor-pointer"
+                        className="inline-flex min-h-10 items-center rounded-lg bg-[#F6F6F4] px-3 text-xs font-medium text-[#111827] transition-colors hover:bg-neutral-200/70 cursor-pointer"
                       >
                         Mínimo 30d ({formatPEN(presetMin30dCents)})
                       </button>
@@ -211,7 +211,7 @@ export function PriceAlertModal({
                 <div>
                   <label
                     htmlFor="alert-target-price"
-                    className="block text-sm font-medium text-[#0F172A]"
+                    className="block text-sm font-medium text-[#111827]"
                   >
                     Avísame cuando baje de (S/)
                   </label>
@@ -225,14 +225,14 @@ export function PriceAlertModal({
                       setPriceInput(e.target.value);
                       setErrorMsg(null);
                     }}
-                    className="mt-1 block w-full min-h-11 rounded-lg border border-slate-300 px-3 text-sm text-[#0F172A] focus:border-[#0F766E] focus:outline-none"
+                    className="mt-1 block w-full min-h-11 rounded-lg border border-neutral-200 px-3 text-sm text-[#111827] focus:border-[#111827] focus:outline-none"
                   />
                 </div>
 
                 <div>
                   <label
                     htmlFor="alert-retailer"
-                    className="block text-sm font-medium text-[#0F172A]"
+                    className="block text-sm font-medium text-[#111827]"
                   >
                     Supermercado
                   </label>
@@ -240,7 +240,7 @@ export function PriceAlertModal({
                     id="alert-retailer"
                     value={retailer}
                     onChange={(e) => setRetailer(e.target.value as "any" | Retailer)}
-                    className="mt-1 block w-full min-h-11 rounded-lg border border-slate-300 bg-white px-3 text-sm text-[#0F172A] focus:border-[#0F766E] focus:outline-none"
+                    className="mt-1 block w-full min-h-11 rounded-lg border border-neutral-200 bg-white px-3 text-sm text-[#111827] focus:border-[#111827] focus:outline-none"
                   >
                     <option value="any">Cualquier supermercado</option>
                     {availableRetailers.map((r) => (
@@ -254,7 +254,7 @@ export function PriceAlertModal({
                 <div>
                   <label
                     htmlFor="alert-email"
-                    className="block text-sm font-medium text-[#0F172A]"
+                    className="block text-sm font-medium text-[#111827]"
                   >
                     Correo electrónico
                   </label>
@@ -267,17 +267,17 @@ export function PriceAlertModal({
                       setErrorMsg(null);
                     }}
                     placeholder="tu@correo.com"
-                    className="mt-1 block w-full min-h-11 rounded-lg border border-slate-300 px-3 text-sm text-[#0F172A] focus:border-[#0F766E] focus:outline-none"
+                    className="mt-1 block w-full min-h-11 rounded-lg border border-neutral-200 px-3 text-sm text-[#111827] focus:border-[#111827] focus:outline-none"
                   />
                 </div>
 
                 {errorMsg && (
-                  <p role="alert" className="text-xs font-medium text-[#B91C1C]">
+                  <p role="alert" className="text-xs font-medium text-rose-700">
                     {errorMsg}
                   </p>
                 )}
 
-                <p className="text-xs text-[#475569]">
+                <p className="text-xs text-[#6B7280]">
                   Sin contraseña ni registro. Guardamos tu alerta y te avisaremos apenas se active el servicio de notificaciones por correo.
                 </p>
 
@@ -287,11 +287,11 @@ export function PriceAlertModal({
               </form>
 
               {productAlerts.length > 0 && (
-                <div className="mt-5 border-t border-slate-200 pt-4">
-                  <h3 className="text-xs font-semibold uppercase tracking-wide text-[#475569]">
+                <div className="mt-5 border-t border-neutral-200/70 pt-4">
+                  <h3 className="text-xs font-semibold uppercase tracking-wide text-[#6B7280]">
                     Alertas guardadas para este producto
                   </h3>
-                  <ul className="mt-2 space-y-2">
+                  <ul className="mt-2 divide-y divide-neutral-100">
                     {productAlerts.map((alert) => {
                       const retailerLabel =
                         alert.retailer === "any"
@@ -302,19 +302,19 @@ export function PriceAlertModal({
                       return (
                         <li
                           key={alert.id}
-                          className="flex items-center justify-between gap-2 rounded-lg border border-slate-200 px-3 py-2 text-xs"
+                          className="flex items-center justify-between gap-2 py-2.5 text-xs"
                         >
                           <div className="min-w-0">
-                            <p className="font-medium text-[#0F172A]">
+                            <p className="font-medium text-[#111827]">
                               <span className="price-pen">{formattedPrice}</span> · {retailerLabel}
                             </p>
-                            <p className="truncate text-[#475569]">{alert.email}</p>
+                            <p className="truncate text-[#6B7280]">{alert.email}</p>
                           </div>
                           <button
                             type="button"
                             onClick={() => removeAlert(alert.id)}
                             aria-label={`Eliminar alerta de ${formattedPrice} en ${retailerLabel}`}
-                            className="inline-flex min-h-10 min-w-10 shrink-0 items-center justify-center rounded-lg text-[#475569] hover:bg-slate-100 hover:text-[#B91C1C] cursor-pointer"
+                            className="inline-flex min-h-10 min-w-10 shrink-0 items-center justify-center rounded-lg text-[#6B7280] hover:bg-neutral-100 hover:text-rose-700 cursor-pointer"
                           >
                             <Trash2 className="h-4 w-4" aria-hidden="true" />
                           </button>

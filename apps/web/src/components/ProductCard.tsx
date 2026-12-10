@@ -3,7 +3,6 @@ import { Heart, Minus, Plus } from "lucide-react";
 
 import type { TradeItemSummary } from "@/api/client";
 import { ProductImage } from "@/components/ProductImage";
-import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { formatDropPct, formatPEN } from "@/lib/format";
 import { cn } from "@/lib/utils";
@@ -26,7 +25,7 @@ export function ProductCard({ item, qtyInList, onAdd, onSetQty }: ProductCardPro
   const spreadSavingsCents = item.max_selling_cents - item.min_selling_cents;
 
   return (
-    <article className="flex min-w-0 flex-col justify-between rounded-xl border border-slate-200 bg-white p-2.5 sm:p-3.5">
+    <article className="group relative flex min-w-0 flex-col justify-between">
       <div className="relative min-w-0">
         <button
           type="button"
@@ -40,12 +39,12 @@ export function ProductCard({ item, qtyInList, onAdd, onSetQty }: ProductCardPro
               departmentSlug: item.department_slug,
             })
           }
-          className="absolute right-1.5 top-1.5 z-10 inline-flex min-h-9 min-w-9 items-center justify-center rounded-full border border-slate-200/80 bg-white/90 text-[#475569] shadow-xs transition-colors hover:bg-white hover:text-[#0F172A] cursor-pointer"
+          className="absolute right-2 top-2 z-10 inline-flex min-h-9 min-w-9 items-center justify-center rounded-full bg-white/85 text-[#4B5563] backdrop-blur-xs transition-colors hover:bg-white hover:text-[#111827] cursor-pointer"
         >
           <Heart
             className={cn(
               "h-4 w-4 transition-colors",
-              isFav ? "fill-current text-[#DC2626]" : "text-[#475569]",
+              isFav ? "fill-current text-rose-600" : "text-[#4B5563]",
             )}
             aria-hidden="true"
           />
@@ -53,56 +52,56 @@ export function ProductCard({ item, qtyInList, onAdd, onSetQty }: ProductCardPro
         <Link
           to="/producto/$tradeItemId"
           params={{ tradeItemId: item.trade_item_id }}
-          className="group block min-w-0"
+          className="block min-w-0"
         >
-          <div className="relative mb-2.5 overflow-hidden rounded-lg border border-slate-100 bg-white">
+          <div className="relative mb-3 overflow-hidden rounded-2xl bg-[#F6F6F4] transition-colors group-hover:bg-[#EFEFEC]">
             <ProductImage
               src={item.image_thumb_url}
               fallbackUrls={item.fallback_image_urls}
               departmentSlug={item.department_slug}
               alt={item.canonical_name}
-              className="aspect-auto h-32 w-full sm:h-40"
+              className="aspect-square h-36 w-full bg-transparent p-4 sm:h-44 sm:p-5"
             />
             {item.has_real_drop && item.best_drop_pct != null ? (
-              <Badge className="price-pen absolute left-1.5 top-1.5 border border-[#A7F3D0] bg-[#ECFDF5] text-[#047857]">
+              <span className="price-pen absolute left-2.5 top-2.5 rounded-full bg-white/90 px-2 py-0.5 text-[11px] font-semibold text-[#065F46] backdrop-blur-xs">
                 {formatDropPct(item.best_drop_pct)}
-              </Badge>
+              </span>
             ) : null}
           </div>
 
           <div className="mb-1 flex flex-wrap items-center gap-x-2 gap-y-0.5">
-            <span className="text-[11px] font-medium text-[#475569] tabular-nums">
+            <span className="text-[11px] font-medium text-[#6B7280] tabular-nums">
               {item.n_retailers} {item.n_retailers === 1 ? "tienda" : "tiendas"}
             </span>
             {showSpreadSavings ? (
-              <span className="price-pen text-[11px] font-semibold text-[#047857]">
+              <span className="price-pen text-[11px] font-medium text-[#065F46]">
                 Ahorra hasta {formatPEN(spreadSavingsCents)}
               </span>
             ) : null}
           </div>
 
-          <h2 className="line-clamp-2 text-xs font-semibold leading-snug text-[#0F172A] group-hover:text-[#0F766E] sm:text-sm">
+          <h2 className="line-clamp-2 text-sm font-medium leading-snug text-[#111827] transition-colors group-hover:text-[#0F3D36]">
             {item.canonical_name}
           </h2>
         </Link>
         {item.brand ? (
-          <p className="mt-0.5 truncate text-[11px] text-[#475569]">{item.brand}</p>
+          <p className="mt-0.5 truncate text-xs text-[#6B7280]">{item.brand}</p>
         ) : null}
       </div>
 
-      <div className="mt-2.5 flex flex-col gap-2 border-t border-slate-100 pt-2.5 sm:mt-3 sm:flex-row sm:items-end sm:justify-between sm:pt-3">
+      <div className="mt-3 flex flex-col gap-2 sm:flex-row sm:items-end sm:justify-between">
         <div className="min-w-0">
-          <p className="text-[11px] text-[#475569]">Desde</p>
-          <p className="price-pen text-lg font-bold leading-tight text-[#0F172A]">
+          <p className="text-[11px] text-[#6B7280]">Desde</p>
+          <p className="price-pen text-lg font-semibold leading-tight text-[#111827]">
             {formatPEN(item.min_selling_cents)}
           </p>
           {item.max_selling_cents > item.min_selling_cents ? (
-            <p className="price-pen text-[11px] text-[#64748B]">
+            <p className="price-pen text-[11px] text-[#6B7280]">
               hasta {formatPEN(item.max_selling_cents)}
             </p>
           ) : null}
           {item.min_effective_cents < item.min_selling_cents ? (
-            <p className="price-pen text-[11px] font-semibold text-[#4338CA]">
+            <p className="price-pen text-[11px] font-medium text-[#0F3D36]">
               Tarjeta/promo: {formatPEN(item.min_effective_cents)}
             </p>
           ) : null}
@@ -119,7 +118,7 @@ export function ProductCard({ item, qtyInList, onAdd, onSetQty }: ProductCardPro
             >
               <Minus className="h-3.5 w-3.5" aria-hidden="true" />
             </Button>
-            <span className="min-w-6 text-center text-xs font-bold tabular-nums sm:text-sm">
+            <span className="min-w-6 text-center text-xs font-semibold tabular-nums sm:text-sm">
               {qtyInList}
             </span>
             <Button
@@ -135,8 +134,8 @@ export function ProductCard({ item, qtyInList, onAdd, onSetQty }: ProductCardPro
         ) : (
           <Button
             size="sm"
-            variant="primary"
-            className="w-full px-2.5 text-xs sm:w-auto sm:text-sm"
+            variant="secondary"
+            className="w-full px-3 text-xs hover:bg-[#111111] hover:text-white sm:w-auto sm:text-sm"
             onClick={() => onAdd(item.trade_item_id, 1, item.canonical_name)}
           >
             <Plus className="h-3.5 w-3.5" aria-hidden="true" />

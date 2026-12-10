@@ -90,7 +90,7 @@ export function CategoryPage() {
 
   if (metaQuery.isLoading) {
     return (
-      <div className="rounded-xl border border-slate-200 bg-white p-8 text-center text-sm text-[#475569]">
+      <div className="py-16 text-center text-sm text-[#6B7280]">
         Cargando categoría...
       </div>
     );
@@ -98,15 +98,15 @@ export function CategoryPage() {
 
   if (isNotFound || !department) {
     return (
-      <div className="rounded-2xl border border-slate-200 bg-white p-8 text-center space-y-4">
-        <h1 className="text-xl font-bold text-[#0F172A]">Categoría no encontrada</h1>
-        <p className="text-sm text-[#475569]">
+      <div className="py-16 text-center space-y-4">
+        <h1 className="text-xl font-semibold text-[#111827]">Categoría no encontrada</h1>
+        <p className="text-sm text-[#6B7280]">
           No encontramos la categoría solicitada en el catálogo actual.
         </p>
         <Link
           to="/"
           search={DEFAULT_HOME_SEARCH}
-          className="inline-flex min-h-11 items-center rounded-lg bg-[#0F766E] px-4 text-sm font-semibold text-white hover:bg-[#115E59]"
+          className="inline-flex min-h-11 items-center rounded-lg bg-[#111111] px-4 text-sm font-medium text-white hover:bg-[#262626]"
         >
           Volver al inicio
         </Link>
@@ -118,20 +118,20 @@ export function CategoryPage() {
   const totalCount = searchQuery.data?.total ?? department.count;
 
   return (
-    <div className="space-y-6">
-      <nav aria-label="Breadcrumb" className="flex items-center gap-1.5 text-xs text-[#475569]">
-        <Link to="/" search={DEFAULT_HOME_SEARCH} className="hover:text-[#0F172A] hover:underline">
+    <div className="space-y-8">
+      <nav aria-label="Breadcrumb" className="flex items-center gap-1.5 text-xs text-[#6B7280]">
+        <Link to="/" search={DEFAULT_HOME_SEARCH} className="hover:text-[#111827] hover:underline">
           Inicio
         </Link>
         <ChevronRight className="h-3.5 w-3.5" aria-hidden="true" />
-        <span className="font-semibold text-[#0F172A]">{department.label}</span>
+        <span className="font-medium text-[#111827]">{department.label}</span>
       </nav>
 
-      <header className="rounded-2xl border border-slate-200 bg-white p-5 sm:p-6">
-        <h1 className="text-2xl font-bold tracking-tight text-[#0F172A] sm:text-3xl">
+      <header className="border-b border-neutral-200/70 pb-8">
+        <h1 className="text-2xl font-semibold tracking-tight text-[#111827] sm:text-3xl">
           Precios de {department.label} en supermercados del Perú
         </h1>
-        <p className="mt-1.5 text-sm text-[#475569] tabular-nums">
+        <p className="mt-2 text-sm text-[#6B7280] tabular-nums">
           {totalCount.toLocaleString("es-PE")} productos comparados en PlazaVea, Metro, Wong y
           Tottus.
         </p>
@@ -139,16 +139,16 @@ export function CategoryPage() {
 
       <section
         aria-label="Filtros de categoría"
-        className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-slate-200 bg-white p-4"
+        className="flex flex-wrap items-center justify-between gap-3 border-b border-neutral-200/70 pb-6"
       >
         <div className="flex flex-wrap items-center gap-2">
           <button
             type="button"
             onClick={() => updateSearch({ retailer: undefined, page: 1 })}
-            className={`min-h-9 rounded-lg border px-2.5 text-xs font-medium cursor-pointer ${
+            className={`min-h-9 rounded-lg px-2.5 text-xs font-medium transition-colors cursor-pointer ${
               !search.retailer
-                ? "border-[#0F766E] bg-[#0F766E] text-white"
-                : "border-slate-300 bg-white text-[#0F172A] hover:bg-slate-50"
+                ? "bg-[#111111] text-white"
+                : "bg-[#F6F6F4] text-[#111827] hover:bg-neutral-200/70"
             }`}
           >
             Todos
@@ -162,38 +162,38 @@ export function CategoryPage() {
                 onClick={() =>
                   updateSearch({ retailer: active ? undefined : (ret as Retailer), page: 1 })
                 }
-                className={`min-h-9 rounded-lg border px-2.5 text-xs font-medium cursor-pointer ${
+                className={`min-h-9 rounded-lg px-2.5 text-xs font-medium transition-colors cursor-pointer ${
                   active
-                    ? "border-[#0F766E] bg-[#0F766E] text-white"
-                    : "border-slate-300 bg-white text-[#0F172A] hover:bg-slate-50"
+                    ? "bg-[#111111] text-white"
+                    : "bg-[#F6F6F4] text-[#111827] hover:bg-neutral-200/70"
                 }`}
               >
                 {RETAILER_META[ret].label}
               </button>
             );
           })}
-          <label className="ml-1 flex cursor-pointer items-center gap-1.5 text-xs font-medium text-[#0F172A]">
+          <label className="ml-1 flex cursor-pointer items-center gap-1.5 text-xs font-medium text-[#111827]">
             <input
               type="checkbox"
               checked={onlyComparable}
               onChange={(e) => updateSearch({ only_comparable: e.target.checked, page: 1 })}
-              className="h-4 w-4 rounded border-slate-300 accent-[#0F766E]"
+              className="h-4 w-4 rounded border-neutral-300 accent-[#111111]"
             />
             <span>2+ tiendas</span>
           </label>
-          <label className="flex cursor-pointer items-center gap-1.5 text-xs font-medium text-[#0F172A]">
+          <label className="flex cursor-pointer items-center gap-1.5 text-xs font-medium text-[#111827]">
             <input
               type="checkbox"
               checked={hasRealDrop}
               onChange={(e) => updateSearch({ has_real_drop: e.target.checked, page: 1 })}
-              className="h-4 w-4 rounded border-slate-300 accent-[#0F766E]"
+              className="h-4 w-4 rounded border-neutral-300 accent-[#111111]"
             />
             <span>Bajadas reales</span>
           </label>
         </div>
 
         <div className="flex items-center gap-2">
-          <label htmlFor="category-sort-select" className="text-xs font-medium text-[#475569]">
+          <label htmlFor="category-sort-select" className="text-xs font-medium text-[#6B7280]">
             Ordenar:
           </label>
           <select
@@ -202,7 +202,7 @@ export function CategoryPage() {
             onChange={(e) =>
               updateSearch({ sort: e.target.value as CategorySearchParams["sort"], page: 1 })
             }
-            className="min-h-9 rounded-lg border border-slate-300 bg-white px-2.5 text-sm text-[#0F172A]"
+            className="min-h-9 rounded-lg border border-neutral-200 bg-white px-2.5 text-sm text-[#111827]"
           >
             <option value="relevance">Relevancia</option>
             <option value="price_asc">Menor precio</option>
@@ -213,20 +213,20 @@ export function CategoryPage() {
       </section>
 
       {searchQuery.isLoading ? (
-        <div className="rounded-xl border border-slate-200 bg-white p-8 text-center text-sm text-[#475569]">
+        <div className="py-12 text-center text-sm text-[#6B7280]">
           Cargando productos de {department.label}...
         </div>
       ) : searchQuery.isError ? (
-        <div className="rounded-xl border border-red-200 bg-red-50 p-6 text-center text-sm text-[#B91C1C]">
+        <div className="rounded-xl bg-rose-50/80 p-6 text-center text-sm text-rose-700">
           No pudimos cargar los productos de esta categoría.
         </div>
       ) : items.length === 0 ? (
-        <div className="rounded-xl border border-slate-200 bg-white p-8 text-center text-sm text-[#475569]">
+        <div className="py-12 text-center text-sm text-[#6B7280]">
           No hay productos que coincidan con los filtros seleccionados.
         </div>
       ) : (
         <>
-          <div className="grid grid-cols-2 gap-2.5 sm:gap-4 lg:grid-cols-3">
+          <div className="grid grid-cols-2 gap-x-4 gap-y-8 sm:gap-x-6 sm:gap-y-10 lg:grid-cols-3">
             {items.map((item) => (
               <ProductCard
                 key={item.trade_item_id}
@@ -248,7 +248,7 @@ export function CategoryPage() {
               >
                 Anterior
               </Button>
-              <span className="text-sm text-[#475569] tabular-nums">
+              <span className="text-sm text-[#6B7280] tabular-nums">
                 Página {currentPage}
               </span>
               <Button
@@ -266,35 +266,35 @@ export function CategoryPage() {
 
       <section
         aria-label={`Preguntas frecuentes sobre ${department.label}`}
-        className="rounded-2xl border border-slate-200 bg-white p-5 sm:p-6 space-y-3"
+        className="border-t border-neutral-200/70 pt-10 space-y-3"
       >
-        <h2 className="text-base font-bold text-[#0F172A]">
+        <h2 className="text-base font-semibold text-[#111827]">
           Preguntas frecuentes sobre {department.label}
         </h2>
-        <div className="divide-y divide-slate-100">
-          <details className="py-2.5">
-            <summary className="cursor-pointer text-sm font-semibold text-[#0F172A]">
+        <div className="divide-y divide-neutral-100">
+          <details className="py-3">
+            <summary className="cursor-pointer text-sm font-medium text-[#111827]">
               ¿Cómo detecta CanastaPE descuentos reales en {department.label}?
             </summary>
-            <p className="mt-1.5 text-sm text-[#475569]">
+            <p className="mt-1.5 text-sm text-[#6B7280]">
               Comparamos el precio actual frente a la mediana observada en los últimos 30 días en la
               misma tienda, filtrando precios tachados inflados.
             </p>
           </details>
-          <details className="py-2.5">
-            <summary className="cursor-pointer text-sm font-semibold text-[#0F172A]">
+          <details className="py-3">
+            <summary className="cursor-pointer text-sm font-medium text-[#111827]">
               ¿Puedo comparar presentaciones de distinto tamaño en {department.label}?
             </summary>
-            <p className="mt-1.5 text-sm text-[#475569]">
+            <p className="mt-1.5 text-sm text-[#6B7280]">
               Sí. En la ficha de cada producto calculamos el precio por unidad estándar (kg, litro o
               unidad) y mostramos equivalentes más baratos.
             </p>
           </details>
-          <details className="py-2.5">
-            <summary className="cursor-pointer text-sm font-semibold text-[#0F172A]">
+          <details className="py-3">
+            <summary className="cursor-pointer text-sm font-medium text-[#111827]">
               ¿Qué supermercados cubre la categoría {department.label}?
             </summary>
-            <p className="mt-1.5 text-sm text-[#475569]">
+            <p className="mt-1.5 text-sm text-[#6B7280]">
               Cubrimos diariamente los catálogos públicos en línea de PlazaVea, Metro, Wong y
               Tottus en el Perú.
             </p>

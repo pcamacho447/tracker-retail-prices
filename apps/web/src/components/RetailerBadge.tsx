@@ -1,5 +1,4 @@
 import type { Retailer } from "@/api/client";
-import { Badge } from "@/components/ui/badge";
 import { RETAILER_META } from "@/lib/format";
 import { cn } from "@/lib/utils";
 
@@ -12,12 +11,17 @@ export function RetailerBadge({
 }) {
   const meta = RETAILER_META[retailer];
   return (
-    <Badge className={cn("rounded-full", meta.badgeClass, className)}>
+    <span
+      className={cn(
+        "inline-flex items-center gap-1.5 text-xs font-medium text-[#111827]",
+        className,
+      )}
+    >
       <span
-        className={cn("mr-1.5 h-2 w-2 rounded-full shrink-0", meta.dotClass)}
+        className={cn("h-[7px] w-[7px] shrink-0 rounded-full", meta.dotClass)}
         aria-hidden="true"
       />
-      {meta.label}
-    </Badge>
+      <span>{meta.label}</span>
+    </span>
   );
 }

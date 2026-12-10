@@ -44,12 +44,12 @@ export function AdSlot({ slotId, variant, className }: AdSlotProps) {
       aria-label="Publicidad"
       data-ad-slot-variant={variant}
       className={cn(
-        "rounded-xl border border-slate-200/80 bg-slate-50/70 px-3 py-2",
+        "rounded-xl bg-[#F6F6F4] px-3 py-2",
         VARIANT_CLASSES[variant],
         className,
       )}
     >
-      <span className="text-[10px] uppercase tracking-wider text-[#64748B]">
+      <span className="text-[10px] uppercase tracking-wider text-[#6B7280]">
         Publicidad
       </span>
       {isRealAd ? (

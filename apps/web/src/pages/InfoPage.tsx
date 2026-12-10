@@ -56,10 +56,10 @@ export function InfoPage({ section }: { section: InfoSection }) {
   });
 
   return (
-    <div className="mx-auto max-w-3xl space-y-6">
+    <div className="mx-auto max-w-3xl space-y-8">
       <nav
         aria-label="Secciones informativas"
-        className="flex flex-wrap gap-2 rounded-xl border border-slate-200 bg-white p-2"
+        className="inline-flex flex-wrap gap-1 rounded-xl bg-[#F6F6F4] p-1"
       >
         {NAV_ITEMS.map((item) => {
           const active = item.id === section;
@@ -68,10 +68,10 @@ export function InfoPage({ section }: { section: InfoSection }) {
               key={item.id}
               to={item.to}
               aria-current={active ? "page" : undefined}
-              className={`inline-flex min-h-11 items-center rounded-lg px-3.5 text-sm font-medium transition-colors ${
+              className={`inline-flex min-h-10 items-center rounded-lg px-3.5 text-sm font-medium transition-colors ${
                 active
-                  ? "bg-[#0F766E] text-white"
-                  : "text-[#0F172A] hover:bg-slate-100"
+                  ? "bg-white text-[#111827] shadow-2xs"
+                  : "text-[#6B7280] hover:text-[#111827]"
               }`}
             >
               {item.label}
@@ -80,7 +80,7 @@ export function InfoPage({ section }: { section: InfoSection }) {
         })}
       </nav>
 
-      <article className="rounded-2xl border border-slate-200 bg-white p-6 sm:p-8 space-y-6">
+      <article className="space-y-8">
         {section === "metodologia" ? (
           <>
             <header className="space-y-2">
@@ -286,11 +286,11 @@ export function InfoPage({ section }: { section: InfoSection }) {
           </>
         ) : null}
 
-        <div className="border-t border-slate-100 pt-4">
+        <div className="border-t border-neutral-200/70 pt-6">
           <Link
             to="/"
             search={DEFAULT_HOME_SEARCH}
-            className="inline-flex min-h-11 items-center rounded-lg bg-[#0F766E] px-4 text-sm font-semibold text-white hover:bg-[#0D5D57]"
+            className="inline-flex min-h-11 items-center rounded-lg bg-[#111111] px-4 text-sm font-medium text-white hover:bg-[#262626]"
           >
             Volver al comparador
           </Link>

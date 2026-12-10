@@ -23,7 +23,7 @@ export function ToggleSwitch({
       onCheckedChange={onCheckedChange}
       className={cn(
         "relative inline-flex h-7 w-12 shrink-0 cursor-pointer items-center rounded-full border-2 border-transparent transition-colors",
-        checked ? "bg-[#0F766E]" : "bg-slate-300",
+        checked ? "bg-[#111111]" : "bg-neutral-300",
       )}
     >
       <Switch.Thumb

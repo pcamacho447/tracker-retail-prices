@@ -70,10 +70,10 @@ function QuickAddSearch() {
   const showResults = debouncedQuery.length >= 2;
 
   return (
-    <div className="rounded-xl border border-slate-200 bg-white p-4 text-left space-y-3">
+    <div className="rounded-2xl bg-[#F6F6F4] p-3 text-left space-y-3">
       <div className="relative">
         <Search
-          className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-[#64748B]"
+          className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-[#6B7280]"
           aria-hidden="true"
         />
         <input
@@ -82,38 +82,38 @@ function QuickAddSearch() {
           onChange={(e) => setQuery(e.target.value)}
           placeholder="Buscar producto para agregar (ej. arroz, leche, detergente)..."
           aria-label="Buscar producto para agregar a la lista"
-          className="min-h-11 w-full rounded-lg border border-slate-300 bg-white pl-9 pr-3 text-sm text-[#0F172A] placeholder:text-[#64748B] focus:border-[#0F766E] focus:outline-none focus:ring-2 focus:ring-[#0F766E]/20"
+          className="min-h-11 w-full rounded-xl border border-neutral-200/80 bg-white pl-9 pr-3 text-sm text-[#111827] placeholder:text-[#6B7280] focus:border-[#111827] focus:outline-none"
         />
       </div>
 
       {showResults ? (
         searchQuery.isLoading ? (
-          <div className="flex items-center gap-2 py-2 text-xs text-[#475569]">
+          <div className="flex items-center gap-2 py-2 text-xs text-[#6B7280]">
             <Loader2 className="h-3.5 w-3.5 animate-spin" aria-hidden="true" />
             Buscando productos...
           </div>
         ) : searchQuery.isError ? (
-          <p className="text-xs text-red-700">
+          <p className="text-xs text-rose-700">
             No se pudo buscar productos. Intenta nuevamente.
           </p>
         ) : results.length === 0 ? (
-          <p className="text-xs text-[#475569]">
+          <p className="text-xs text-[#6B7280]">
             No encontramos productos para &ldquo;{debouncedQuery}&rdquo;.
           </p>
         ) : (
-          <ul className="divide-y divide-slate-100">
+          <ul className="divide-y divide-neutral-200/70">
             {results.map((item) => (
               <li
                 key={item.trade_item_id}
-                className="flex flex-wrap items-center justify-between gap-2 py-2"
+                className="flex flex-wrap items-center justify-between gap-2 py-2.5"
               >
                 <div className="min-w-0 flex-1">
-                  <p className="truncate text-sm font-medium text-[#0F172A]">
+                  <p className="truncate text-sm font-medium text-[#111827]">
                     {item.canonical_name}
                   </p>
-                  <p className="text-xs text-[#475569]">
+                  <p className="text-xs text-[#6B7280]">
                     {item.n_retailers} {item.n_retailers === 1 ? "tienda" : "tiendas"} · desde{" "}
-                    <span className="price-pen font-semibold text-[#0F172A]">
+                    <span className="price-pen font-semibold text-[#111827]">
                       {formatPEN(item.min_effective_cents)}
                     </span>
                   </p>
@@ -123,7 +123,7 @@ function QuickAddSearch() {
                   size="sm"
                   variant="secondary"
                   onClick={() => addItem(item.trade_item_id, 1, item.canonical_name)}
-                  className="min-h-11 sm:min-h-9 shrink-0"
+                  className="min-h-11 sm:min-h-9 shrink-0 bg-white hover:bg-[#111111] hover:text-white"
                 >
                   + Agregar
                 </Button>
@@ -323,11 +323,11 @@ export function BasketPage() {
 
   if (itemEntries.length === 0) {
     return (
-      <div className="space-y-6">
-        <div className="rounded-2xl border border-slate-200 bg-white p-6 sm:p-8 text-center space-y-5">
+      <div className="space-y-8">
+        <div className="py-4 text-center space-y-6">
           <div>
-            <h1 className="text-xl font-bold text-[#0F172A]">Tu lista está vacía</h1>
-            <p className="mt-2 text-sm text-[#475569]">
+            <h1 className="text-2xl font-semibold tracking-tight text-[#111827]">Tu lista está vacía</h1>
+            <p className="mt-2 text-sm text-[#6B7280]">
               Busca productos o carga una canasta prearmada en 1 clic para comparar el costo total en PlazaVea, Metro, Wong y Tottus.
             </p>
           </div>
@@ -337,7 +337,7 @@ export function BasketPage() {
           {presetError ? (
             <div
               role="alert"
-              className="flex items-center gap-2 rounded-lg border border-amber-200 bg-amber-50 px-4 py-3 text-left text-sm text-[#92400E]"
+              className="flex items-center gap-2 rounded-xl bg-amber-50/80 px-4 py-3 text-left text-sm text-[#92400E]"
             >
               <AlertTriangle className="h-4 w-4 shrink-0" aria-hidden="true" />
               <span>{presetError}</span>
@@ -346,24 +346,24 @@ export function BasketPage() {
 
           <div className="text-left space-y-3 pt-2">
             <div className="flex items-center gap-2">
-              <ShoppingBasket className="h-4 w-4 text-[#0F766E]" aria-hidden="true" />
-              <h2 className="text-sm font-bold text-[#0F172A]">
+              <ShoppingBasket className="h-4 w-4 text-[#111827]" aria-hidden="true" />
+              <h2 className="text-sm font-semibold text-[#111827]">
                 Canastas prearmadas en 1 clic
               </h2>
             </div>
-            <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+            <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
               {PRESET_BASKETS.map((preset) => {
                 const isLoading = loadingPresetId === preset.id;
                 return (
                   <div
                     key={preset.id}
-                    className="flex flex-col justify-between gap-3 rounded-xl border border-slate-200 bg-slate-50/60 p-4"
+                    className="flex flex-col justify-between gap-3 rounded-2xl bg-[#F6F6F4] p-5"
                   >
                     <div>
-                      <h3 className="text-sm font-bold text-[#0F172A]">
+                      <h3 className="text-sm font-semibold text-[#111827]">
                         {preset.title}
                       </h3>
-                      <p className="mt-1 text-xs text-[#475569]">
+                      <p className="mt-1 text-xs text-[#6B7280]">
                         {preset.subtitle}
                       </p>
                     </div>
@@ -394,7 +394,7 @@ export function BasketPage() {
             <Link
               to="/"
               search={DEFAULT_HOME_SEARCH}
-              className="inline-flex min-h-11 items-center rounded-lg border border-slate-300 bg-white px-5 text-sm font-semibold text-[#0F172A] hover:bg-slate-50"
+              className="inline-flex min-h-11 items-center rounded-lg bg-neutral-100 px-5 text-sm font-medium text-[#111827] hover:bg-neutral-200/70"
             >
               Explorar catálogo
             </Link>
@@ -414,18 +414,20 @@ export function BasketPage() {
   }
 
   return (
-    <div className="space-y-6">
+    <div className="space-y-8">
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div>
-          <h1 className="text-2xl font-bold text-[#0F172A]">Mi Lista Inteligente</h1>
-          <p className="text-sm text-[#475569]">
+          <h1 className="text-2xl font-semibold tracking-tight text-[#111827] sm:text-3xl">
+            Mi Lista Inteligente
+          </h1>
+          <p className="mt-1 text-sm text-[#6B7280]">
             Cálculo exacto sin acumulación de tarjetas ni promos.
           </p>
         </div>
 
         <div className="flex flex-wrap items-center gap-2">
           {optimizeQuery.isPlaceholderData ? (
-            <span className="text-xs font-medium text-[#0F766E]">
+            <span className="text-xs font-medium text-[#065F46]">
               Actualizando precios...
             </span>
           ) : null}
@@ -435,7 +437,7 @@ export function BasketPage() {
                 href={sharePayload.whatsappUrl}
                 target="_blank"
                 rel="noopener noreferrer"
-                className="inline-flex min-h-11 items-center justify-center gap-2 rounded-lg bg-[#047857] px-4 text-sm font-semibold text-white transition-colors hover:bg-[#065F46]"
+                className="inline-flex min-h-11 items-center justify-center gap-2 rounded-lg bg-[#0F3D36] px-4 text-sm font-medium text-white transition-colors hover:bg-[#092924]"
               >
                 <Share2 className="h-4 w-4" aria-hidden="true" />
                 Compartir por WhatsApp
@@ -449,7 +451,7 @@ export function BasketPage() {
               >
                 {copiedLink ? (
                   <>
-                    <Check className="h-4 w-4 text-[#047857]" aria-hidden="true" />
+                    <Check className="h-4 w-4 text-[#065F46]" aria-hidden="true" />
                     Enlace copiado
                   </>
                 ) : (
@@ -468,10 +470,10 @@ export function BasketPage() {
 
       <section
         aria-label="Preferencias de optimización"
-        className="flex flex-wrap items-center justify-between gap-4 rounded-xl border border-slate-200 bg-white p-4"
+        className="flex flex-wrap items-center justify-between gap-4 border-y border-neutral-200/70 py-4"
       >
         <div className="flex flex-wrap items-center gap-2">
-          <span className="text-xs font-semibold uppercase tracking-wider text-[#475569]">
+          <span className="text-xs font-medium uppercase tracking-wider text-[#6B7280]">
             Mis tarjetas:
           </span>
           {(
@@ -486,10 +488,10 @@ export function BasketPage() {
               type="button"
               aria-pressed={cards[key]}
               onClick={() => toggleCard(key)}
-              className={`min-h-9 rounded-lg border px-3 text-xs font-semibold cursor-pointer ${
+              className={`min-h-9 rounded-lg px-3 text-xs font-medium transition-colors cursor-pointer ${
                 cards[key]
-                  ? "border-[#0F766E] bg-[#0F766E] text-white"
-                  : "border-slate-300 bg-white text-[#0F172A] hover:bg-slate-50"
+                  ? "bg-[#111111] text-white"
+                  : "bg-[#F6F6F4] text-[#111827] hover:bg-neutral-200/70"
               }`}
             >
               {label}
@@ -501,7 +503,7 @@ export function BasketPage() {
           <div className="flex items-center gap-2">
             <label
               htmlFor="toggle-listed-unknown"
-              className="text-xs font-medium text-[#0F172A]"
+              className="text-xs font-medium text-[#111827]"
             >
               Incluir Tottus sin stock online confirmado
             </label>
@@ -516,14 +518,14 @@ export function BasketPage() {
           </div>
 
           <div className="flex items-center gap-2">
-            <label htmlFor="max-stores-select" className="text-xs font-medium text-[#475569]">
+            <label htmlFor="max-stores-select" className="text-xs font-medium text-[#6B7280]">
               Máx. tiendas:
             </label>
             <select
               id="max-stores-select"
               value={maxStores}
               onChange={(e) => setMaxStores(Number(e.target.value) as 1 | 2 | 3 | 4)}
-              className="min-h-9 rounded-lg border border-slate-300 bg-white px-2.5 text-sm text-[#0F172A]"
+              className="min-h-9 rounded-lg border border-neutral-200 bg-white px-2.5 text-sm text-[#111827]"
             >
               <option value={1}>1 tienda</option>
               <option value={2}>2 tiendas</option>
@@ -536,44 +538,44 @@ export function BasketPage() {
 
       {data ? (
         <section className="grid grid-cols-1 gap-4 md:grid-cols-2">
-          <div className="rounded-xl border border-slate-200 bg-white p-4">
-            <p className="text-xs font-semibold uppercase tracking-wider text-[#475569]">
+          <div className="rounded-2xl bg-[#F6F6F4] p-5">
+            <p className="text-xs font-medium uppercase tracking-wider text-[#6B7280]">
               Mejor tienda única
             </p>
             {bestSingle ? (
-              <div className="mt-2 flex items-baseline justify-between">
+              <div className="mt-2.5 flex items-baseline justify-between">
                 <div className="flex items-center gap-2">
                   <RetailerBadge retailer={bestSingle.retailer} />
-                  <span className="text-xs text-[#475569]">
+                  <span className="text-xs text-[#6B7280] tabular-nums">
                     {bestSingle.covered_items}/{bestSingle.covered_items + bestSingle.missing_items_count} productos
                   </span>
                 </div>
-                <p className="price-pen text-2xl font-bold text-[#0F172A]">
+                <p className="price-pen text-2xl font-semibold tracking-tight text-[#111827]">
                   {formatPEN(bestSingle.total_cents)}
                 </p>
               </div>
             ) : null}
           </div>
 
-          <div className="rounded-xl border-2 border-[#0F766E] bg-white p-4">
+          <div className="rounded-2xl bg-emerald-50/50 p-5 ring-1 ring-emerald-900/10">
             <div className="flex items-center justify-between gap-2">
-              <p className="text-xs font-semibold uppercase tracking-wider text-[#0F766E]">
+              <p className="text-xs font-medium uppercase tracking-wider text-[#065F46]">
                 Split óptimo ({data.best_split.stores.length}{" "}
                 {data.best_split.stores.length === 1 ? "tienda" : "tiendas"})
               </p>
               {data.savings_vs_best_single_cents > 0 ? (
-                <Badge className="price-pen border border-[#A7F3D0] bg-[#ECFDF5] text-[#047857]">
+                <Badge variant="positive" className="price-pen">
                   Ahorras {formatPEN(data.savings_vs_best_single_cents)}
                 </Badge>
               ) : null}
             </div>
-            <div className="mt-2 flex flex-wrap items-baseline justify-between gap-2">
-              <div className="flex flex-wrap gap-1.5">
+            <div className="mt-2.5 flex flex-wrap items-baseline justify-between gap-2">
+              <div className="flex flex-wrap gap-2">
                 {data.best_split.stores.map((r) => (
                   <RetailerBadge key={r} retailer={r} />
                 ))}
               </div>
-              <p className="price-pen text-2xl font-bold text-[#0F172A]">
+              <p className="price-pen text-2xl font-semibold tracking-tight text-[#111827]">
                 {formatPEN(data.best_split.total_cents)}
               </p>
             </div>
@@ -584,34 +586,34 @@ export function BasketPage() {
       {data && data.single_store_ranking.length > 1 ? (
         <section
           aria-label="Comparación en una sola tienda"
-          className="rounded-xl border border-slate-200 bg-white p-4"
+          className="border-t border-neutral-200/70 pt-6"
         >
-          <h2 className="text-xs font-semibold uppercase tracking-wider text-[#475569]">
+          <h2 className="text-xs font-medium uppercase tracking-wider text-[#6B7280]">
             Comparación en una sola tienda
           </h2>
-          <div className="mt-3 grid grid-cols-1 gap-2 sm:grid-cols-2 lg:grid-cols-4">
+          <div className="mt-3 grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-4">
             {data.single_store_ranking.map((store) => {
               const isCheapest = bestSingle?.retailer === store.retailer;
               const diffCents = bestSingle ? store.total_cents - bestSingle.total_cents : 0;
               return (
                 <div
                   key={store.retailer}
-                  className="flex items-center justify-between gap-2 rounded-lg border border-slate-200 bg-slate-50/60 px-3 py-2"
+                  className="flex items-center justify-between gap-2 rounded-xl bg-[#F6F6F4] px-3.5 py-2.5"
                 >
                   <div className="min-w-0 space-y-1">
                     <RetailerBadge retailer={store.retailer} />
-                    <p className="text-xs text-[#475569] tabular-nums">
+                    <p className="text-xs text-[#6B7280] tabular-nums">
                       {store.covered_items}/{store.covered_items + store.missing_items_count} productos
                     </p>
                   </div>
                   <div className="text-right">
-                    <p className="price-pen text-sm font-bold text-[#0F172A]">
+                    <p className="price-pen text-sm font-semibold text-[#111827]">
                       {formatPEN(store.total_cents)}
                     </p>
                     {isCheapest ? (
-                      <p className="text-xs font-semibold text-[#047857]">Más barata</p>
+                      <p className="text-xs font-medium text-[#065F46]">Más barata</p>
                     ) : diffCents > 0 ? (
-                      <p className="price-pen text-xs font-medium text-[#64748B]">
+                      <p className="price-pen text-xs font-medium text-[#6B7280]">
                         +{formatPEN(diffCents)}
                       </p>
                     ) : !store.complete ? (
@@ -628,35 +630,35 @@ export function BasketPage() {
       {Array.from(groupedByRetailer.entries()).map(([retailer, lines]) => (
         <section
           key={retailer}
-          className="rounded-xl border border-slate-200 bg-white p-4 space-y-3"
+          className="border-t border-neutral-200/70 pt-6 space-y-3"
         >
-          <div className="flex items-center justify-between border-b border-slate-100 pb-2.5">
+          <div className="flex items-center justify-between pb-1">
             <RetailerBadge retailer={retailer as keyof typeof RETAILER_META} />
-            <span className="price-pen text-sm font-bold text-[#0F172A]">
+            <span className="price-pen text-sm font-semibold text-[#111827]">
               {formatPEN(lines.reduce((acc, l) => acc + l.line_total_cents, 0))}
             </span>
           </div>
 
-          <div className="divide-y divide-slate-100">
+          <div className="divide-y divide-neutral-100">
             {lines.map((line) => (
-              <div key={line.trade_item_id} className="py-3 space-y-2">
+              <div key={line.trade_item_id} className="py-3.5 space-y-2">
                 <div className="flex flex-wrap items-start justify-between gap-3">
                   <div className="min-w-0 flex-1">
                     <Link
                       to="/producto/$tradeItemId"
                       params={{ tradeItemId: line.trade_item_id }}
-                      className="text-sm font-semibold text-[#0F172A] hover:text-[#0F766E]"
+                      className="text-sm font-medium text-[#111827] hover:text-[#0F3D36]"
                     >
                       {line.canonical_name}
                     </Link>
-                    <div className="mt-1 flex flex-wrap items-center gap-1.5">
+                    <div className="mt-1 flex flex-wrap items-center gap-2">
                       <Badge
-                        className={
+                        variant={
                           line.applied_mechanism === "card"
-                            ? "bg-[#EEF2FF] text-[#4338CA]"
+                            ? "positive"
                             : line.applied_mechanism === "promo"
-                              ? "bg-[#FFFBEB] text-[#92400E]"
-                              : "bg-slate-100 text-[#475569]"
+                              ? "warning"
+                              : "neutral"
                         }
                       >
                         {line.applied_mechanism === "card"
@@ -666,12 +668,13 @@ export function BasketPage() {
                             : "Normal"}
                       </Badge>
                       {line.warnings.includes("STOCK_UNCONFIRMED_ONLINE") ? (
-                        <span className="inline-flex items-center gap-1">
-                          <span className="inline-flex items-center gap-1 rounded-md border border-[#FDE68A] bg-[#FFFBEB] px-2 py-0.5 text-xs font-medium text-[#92400E]">
-                            <AlertTriangle className="h-3 w-3" aria-hidden="true" />
-                            Stock sin confirmar
-                          </span>
-                          <InfoPopover label={`Información de stock para ${line.canonical_name}`}>
+                        <span className="inline-flex items-center gap-1 text-xs font-medium text-[#92400E]">
+                          <span className="h-1.5 w-1.5 shrink-0 rounded-full bg-amber-500" aria-hidden="true" />
+                          <span>Stock sin confirmar</span>
+                          <InfoPopover
+                            label={`Información de stock para ${line.canonical_name}`}
+                            className="-my-3 -ml-1 -mr-2"
+                          >
                             Esta tienda no confirma stock exacto online en el catálogo. Verifica disponibilidad al comprar.
                           </InfoPopover>
                         </span>
@@ -688,7 +691,7 @@ export function BasketPage() {
                     >
                       <Minus className="h-4 w-4" aria-hidden="true" />
                     </Button>
-                    <span className="min-w-6 text-center text-sm font-bold tabular-nums">
+                    <span className="min-w-6 text-center text-sm font-semibold tabular-nums">
                       {line.qty}
                     </span>
                     <Button
@@ -705,15 +708,15 @@ export function BasketPage() {
                       aria-label={`Eliminar ${line.canonical_name}`}
                       onClick={() => removeItem(line.trade_item_id)}
                     >
-                      <Trash2 className="h-4 w-4 text-[#475569]" aria-hidden="true" />
+                      <Trash2 className="h-4 w-4 text-[#6B7280]" aria-hidden="true" />
                     </Button>
                   </div>
 
                   <div className="text-right">
-                    <p className="price-pen text-base font-bold text-[#0F172A]">
+                    <p className="price-pen text-base font-semibold text-[#111827]">
                       {formatPEN(line.line_total_cents)}
                     </p>
-                    <p className="price-pen text-xs text-[#475569]">
+                    <p className="price-pen text-xs text-[#6B7280]">
                       {formatPEN(line.unit_effective_cents)} c/u
                     </p>
                   </div>
@@ -736,7 +739,7 @@ export function BasketPage() {
                         if (k) setCard(k, true);
                       }
                     }}
-                    className="inline-flex items-center gap-1.5 rounded-lg bg-[#CCFBF1] px-3 py-1.5 text-xs font-semibold text-[#0F766E] hover:bg-[#99F6E4] cursor-pointer"
+                    className="inline-flex items-center gap-1.5 rounded-lg bg-emerald-50/80 px-3 py-1.5 text-xs font-medium text-[#065F46] transition-colors hover:bg-emerald-100/70 cursor-pointer"
                   >
                     <Sparkles className="h-3.5 w-3.5" aria-hidden="true" />
                     {line.next_tier_hint.kind === "promo_tier" ? (
@@ -760,21 +763,21 @@ export function BasketPage() {
       ))}
 
       {data && data.missing_items.length > 0 ? (
-        <section className="rounded-xl border border-amber-200 bg-amber-50/50 p-4 space-y-3">
-          <h2 className="text-base font-bold text-[#0F172A]">
+        <section className="rounded-2xl bg-amber-50/50 p-5 space-y-3">
+          <h2 className="text-base font-semibold text-[#111827]">
             Productos no disponibles ({data.missing_items.length})
           </h2>
           {data.missing_items.map((miss) => {
             const knownName = items[miss.trade_item_id]?.name;
             return (
-              <div key={miss.trade_item_id} className="space-y-2 rounded-lg bg-white p-3">
+              <div key={miss.trade_item_id} className="space-y-2 rounded-xl bg-white p-3.5">
                 <div className="flex items-center justify-between gap-2">
                   <div>
-                    <span className="text-sm font-medium text-[#0F172A]">
+                    <span className="text-sm font-medium text-[#111827]">
                       {knownName ?? "Producto no disponible"} (x{miss.qty})
                     </span>
                     {!knownName ? (
-                      <p className="text-xs text-[#64748B]">ID: {miss.trade_item_id}</p>
+                      <p className="text-xs text-[#6B7280]">ID: {miss.trade_item_id}</p>
                     ) : null}
                   </div>
                   <Button
@@ -786,8 +789,8 @@ export function BasketPage() {
                   </Button>
                 </div>
                 {miss.substitutes.length > 0 ? (
-                  <div className="space-y-1.5 border-t border-slate-100 pt-2">
-                    <p className="text-xs font-medium text-[#475569]">
+                  <div className="space-y-1.5 border-t border-neutral-100 pt-2">
+                    <p className="text-xs font-medium text-[#6B7280]">
                       Sustitutos sugeridos:
                     </p>
                     {miss.substitutes.slice(0, 3).map((sub) => (
@@ -797,12 +800,12 @@ export function BasketPage() {
                       >
                         <div className="flex items-center gap-2">
                           <RetailerBadge retailer={sub.retailer} />
-                          <span className="font-medium text-[#0F172A]">
+                          <span className="font-medium text-[#111827]">
                             {sub.canonical_name}
                           </span>
                         </div>
                         <div className="flex items-center gap-2">
-                          <span className="price-pen font-bold">
+                          <span className="price-pen font-semibold">
                             {formatPEN(sub.selling_price_cents)}
                           </span>
                           <Button

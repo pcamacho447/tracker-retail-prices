@@ -14,15 +14,17 @@ export function MobileBottomNav({ totalQty }: { totalQty: number }) {
   return (
     <nav
       aria-label="Navegación móvil inferior"
-      className="fixed inset-x-0 bottom-0 z-30 border-t border-slate-200 bg-white/95 backdrop-blur md:hidden"
+      className="fixed inset-x-0 bottom-0 z-30 border-t border-neutral-200/80 bg-white/95 backdrop-blur-md md:hidden"
     >
       <div className="grid grid-cols-4">
         <Link
           to="/"
           search={DEFAULT_HOME_SEARCH}
           aria-current={isExplorar ? "page" : undefined}
-          className={`flex min-h-14 flex-col items-center justify-center gap-1 text-xs font-medium ${
-            isExplorar ? "text-[#0F766E]" : "text-[#475569] hover:text-[#0F172A]"
+          className={`flex min-h-14 flex-col items-center justify-center gap-1 text-xs ${
+            isExplorar
+              ? "font-semibold text-[#111827]"
+              : "font-medium text-[#6B7280] hover:text-[#111827]"
           }`}
         >
           <Search className="h-5 w-5" aria-hidden="true" />
@@ -32,8 +34,10 @@ export function MobileBottomNav({ totalQty }: { totalQty: number }) {
         <Link
           to="/ofertas"
           aria-current={isOfertas ? "page" : undefined}
-          className={`flex min-h-14 flex-col items-center justify-center gap-1 text-xs font-medium ${
-            isOfertas ? "text-[#0F766E]" : "text-[#475569] hover:text-[#0F172A]"
+          className={`flex min-h-14 flex-col items-center justify-center gap-1 text-xs ${
+            isOfertas
+              ? "font-semibold text-[#111827]"
+              : "font-medium text-[#6B7280] hover:text-[#111827]"
           }`}
         >
           <TrendingDown className="h-5 w-5" aria-hidden="true" />
@@ -43,8 +47,10 @@ export function MobileBottomNav({ totalQty }: { totalQty: number }) {
         <Link
           to="/ranking"
           aria-current={isRanking ? "page" : undefined}
-          className={`flex min-h-14 flex-col items-center justify-center gap-1 text-xs font-medium ${
-            isRanking ? "text-[#0F766E]" : "text-[#475569] hover:text-[#0F172A]"
+          className={`flex min-h-14 flex-col items-center justify-center gap-1 text-xs ${
+            isRanking
+              ? "font-semibold text-[#111827]"
+              : "font-medium text-[#6B7280] hover:text-[#111827]"
           }`}
         >
           <Trophy className="h-5 w-5" aria-hidden="true" />
@@ -55,14 +61,16 @@ export function MobileBottomNav({ totalQty }: { totalQty: number }) {
           to="/lista"
           aria-label={totalQty > 0 ? `Abrir canasta (${totalQty})` : "Abrir canasta"}
           aria-current={isLista ? "page" : undefined}
-          className={`relative flex min-h-14 flex-col items-center justify-center gap-1 text-xs font-medium ${
-            isLista ? "text-[#0F766E]" : "text-[#475569] hover:text-[#0F172A]"
+          className={`relative flex min-h-14 flex-col items-center justify-center gap-1 text-xs ${
+            isLista
+              ? "font-semibold text-[#111827]"
+              : "font-medium text-[#6B7280] hover:text-[#111827]"
           }`}
         >
           <span className="relative inline-flex">
             <ShoppingBasket className="h-5 w-5" aria-hidden="true" />
             {totalQty > 0 ? (
-              <span className="absolute -right-2.5 -top-1.5 inline-flex min-w-4 items-center justify-center rounded-full bg-[#0F766E] px-1 text-[10px] font-bold leading-4 text-white tabular-nums">
+              <span className="absolute -right-2.5 -top-1.5 inline-flex min-w-4 items-center justify-center rounded-full bg-[#111111] px-1 text-[10px] font-semibold leading-4 text-white tabular-nums">
                 {totalQty}
               </span>
             ) : null}

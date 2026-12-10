@@ -150,9 +150,9 @@ export function CompareChainsPage() {
 
   if (!pairConfig) {
     return (
-      <div className="rounded-2xl border border-slate-200 bg-white p-8 text-center space-y-4">
-        <h1 className="text-xl font-bold text-[#0F172A]">Comparativa no encontrada</h1>
-        <p className="text-sm text-[#475569]">
+      <div className="py-12 text-center space-y-4">
+        <h1 className="text-xl font-semibold text-[#111827]">Comparativa no encontrada</h1>
+        <p className="text-sm text-[#6B7280]">
           El par de supermercados solicitado no es válido. Elige una de nuestras comparativas:
         </p>
         <div className="flex flex-wrap justify-center gap-2">
@@ -161,7 +161,7 @@ export function CompareChainsPage() {
               key={p.slug}
               to="/comparar/$pair"
               params={{ pair: p.slug }}
-              className="inline-flex min-h-10 items-center rounded-lg border border-slate-300 bg-white px-3 text-sm font-medium text-[#0F172A] hover:border-[#0F766E]"
+              className="inline-flex min-h-10 items-center rounded-lg bg-[#F6F6F4] px-3 text-sm font-medium text-[#111827] hover:bg-neutral-200/70"
             >
               {p.label}
             </Link>
@@ -170,7 +170,7 @@ export function CompareChainsPage() {
         <div>
           <Link
             to="/ranking"
-            className="inline-flex min-h-11 items-center rounded-lg bg-[#0F766E] px-4 text-sm font-semibold text-white hover:bg-[#115E59]"
+            className="inline-flex min-h-11 items-center rounded-lg bg-[#111111] px-4 text-sm font-medium text-white hover:bg-[#262626]"
           >
             Ver ranking diario
           </Link>
@@ -199,16 +199,16 @@ export function CompareChainsPage() {
   const otherPairs = COMPARE_PAIRS.filter((p) => p.slug !== pairConfig.slug);
 
   return (
-    <div className="space-y-6">
-      <header className="rounded-2xl border border-slate-200 bg-white p-5 sm:p-6">
-        <div className="flex items-center gap-2 text-xs font-semibold uppercase tracking-wider text-[#0F766E]">
+    <div className="space-y-10">
+      <header className="border-b border-neutral-200/70 pb-8">
+        <div className="flex items-center gap-2 text-xs font-medium uppercase tracking-wider text-[#065F46]">
           <Scale className="h-4 w-4" aria-hidden="true" />
           <span>Comparativa cara a cara</span>
         </div>
-        <h1 className="mt-2 text-2xl font-bold tracking-tight text-[#0F172A] sm:text-3xl">
+        <h1 className="mt-2 text-2xl font-semibold tracking-tight text-[#111827] sm:text-3xl">
           {pairConfig.label}: comparativa de precios hoy
         </h1>
-        <p className="mt-1.5 text-sm text-[#475569]">
+        <p className="mt-2 text-sm text-[#6B7280]">
           Evaluación en vivo sobre la canasta básica peruana y productos con mayor diferencia de
           precio.
           {optimization?.data_dt ? ` Datos al ${formatDateShort(optimization.data_dt)}.` : ""}
@@ -216,11 +216,11 @@ export function CompareChainsPage() {
       </header>
 
       {basketQuery.isLoading ? (
-        <div className="rounded-xl border border-slate-200 bg-white p-8 text-center text-sm text-[#475569]">
+        <div className="py-12 text-center text-sm text-[#6B7280]">
           Calculando comparativa cara a cara...
         </div>
       ) : basketQuery.isError ? (
-        <div className="rounded-xl border border-red-200 bg-red-50 p-6 text-center text-sm text-[#B91C1C]">
+        <div className="rounded-xl bg-rose-50/80 p-6 text-center text-sm text-rose-700">
           No pudimos calcular la comparativa en este momento.
         </div>
       ) : leftSummary && rightSummary ? (
@@ -234,22 +234,22 @@ export function CompareChainsPage() {
                   key={store.retailer}
                   className={
                     isWinner
-                      ? "rounded-2xl border-2 border-[#0F766E] bg-[#F0FDFA]/70 p-5 space-y-2"
-                      : "rounded-2xl border border-slate-200 bg-white p-5 space-y-2"
+                      ? "rounded-2xl bg-emerald-50/50 p-6 ring-1 ring-emerald-900/10 space-y-2"
+                      : "rounded-2xl bg-[#F6F6F4] p-6 space-y-2"
                   }
                 >
                   <div className="flex items-center justify-between gap-2">
                     <RetailerBadge retailer={store.retailer} />
                     {isWinner ? (
-                      <Badge className="border border-[#5EEAD4] bg-white text-[#0F766E]">
+                      <Badge variant="positive">
                         Ganador hoy
                       </Badge>
                     ) : null}
                   </div>
-                  <p className="price-pen text-2xl font-bold text-[#0F172A]">
+                  <p className="price-pen text-3xl font-semibold tracking-tight text-[#111827]">
                     {formatPEN(store.total_cents)}
                   </p>
-                  <p className="text-xs text-[#475569] tabular-nums">
+                  <p className="text-xs text-[#6B7280] tabular-nums">
                     Cobertura: {store.covered_items}/{totalItems} productos
                   </p>
                 </div>
@@ -258,23 +258,23 @@ export function CompareChainsPage() {
           </div>
 
           {winner && savingsCents > 0 ? (
-            <div className="rounded-xl border border-[#A7F3D0] bg-[#ECFDF5] p-4 text-sm font-semibold text-[#047857]">
+            <div className="rounded-xl bg-emerald-50/60 px-4 py-3 text-sm font-medium text-[#065F46]">
               Hoy {RETAILER_META[winner].label} es{" "}
-              <span className="price-pen">{formatPEN(savingsCents)}</span> más barato en esta
+              <span className="price-pen font-semibold">{formatPEN(savingsCents)}</span> más barato en esta
               canasta básica.
             </div>
           ) : null}
         </section>
       ) : null}
 
-      <section aria-label="Productos con mayor diferencia de precio hoy" className="space-y-3">
-        <h2 className="text-lg font-bold text-[#0F172A]">
+      <section aria-label="Productos con mayor diferencia de precio hoy" className="space-y-4">
+        <h2 className="text-lg font-semibold tracking-tight text-[#111827]">
           Productos con mayor diferencia de precio hoy
         </h2>
         {spreadQuery.isLoading ? (
-          <p className="text-sm text-[#475569]">Cargando productos comparables...</p>
+          <p className="text-sm text-[#6B7280]">Cargando productos comparables...</p>
         ) : (
-          <div className="grid grid-cols-2 gap-2.5 sm:gap-4 lg:grid-cols-4">
+          <div className="grid grid-cols-2 gap-x-4 gap-y-8 sm:gap-x-6 sm:gap-y-10 lg:grid-cols-4">
             {(spreadQuery.data?.items ?? []).map((item) => (
               <ProductCard
                 key={item.trade_item_id}
@@ -290,13 +290,13 @@ export function CompareChainsPage() {
 
       <section
         aria-label="Otras comparativas"
-        className="rounded-2xl border border-slate-200 bg-white p-5 sm:p-6 space-y-3"
+        className="border-t border-neutral-200/70 pt-10 space-y-4"
       >
         <div className="flex flex-wrap items-center justify-between gap-2">
-          <h2 className="text-base font-bold text-[#0F172A]">Otras comparativas 1 vs 1</h2>
+          <h2 className="text-base font-semibold text-[#111827]">Otras comparativas 1 vs 1</h2>
           <Link
             to="/ranking"
-            className="inline-flex items-center gap-1 text-xs font-semibold text-[#0F766E] hover:underline"
+            className="inline-flex items-center gap-1 text-xs font-medium text-[#0F3D36] hover:underline"
           >
             <span>Ver ranking completo</span>
             <ArrowRight className="h-3.5 w-3.5" aria-hidden="true" />
@@ -308,10 +308,10 @@ export function CompareChainsPage() {
               key={p.slug}
               to="/comparar/$pair"
               params={{ pair: p.slug }}
-              className="flex items-center justify-between rounded-xl border border-slate-200 bg-slate-50/70 px-4 py-3 text-sm font-semibold text-[#0F172A] transition-colors hover:border-[#0F766E] hover:bg-[#F0FDFA]"
+              className="flex items-center justify-between rounded-xl bg-[#F6F6F4] px-4 py-3 text-sm font-medium text-[#111827] transition-colors hover:bg-neutral-200/70"
             >
               <span>{p.label}</span>
-              <ArrowRight className="h-4 w-4 text-[#0F766E]" aria-hidden="true" />
+              <ArrowRight className="h-4 w-4 text-[#6B7280]" aria-hidden="true" />
             </Link>
           ))}
         </div>

@@ -136,9 +136,9 @@ export function HomePage() {
     search.sort === "relevance";
 
   const filterContent = (
-    <div className="space-y-5">
+    <div className="space-y-6">
       <div>
-        <h3 className="mb-2 text-xs font-semibold uppercase tracking-wider text-[#475569]">
+        <h3 className="mb-2.5 text-xs font-medium uppercase tracking-wider text-[#6B7280]">
           Supermercado
         </h3>
         <div className="flex flex-wrap gap-1.5">
@@ -151,10 +151,10 @@ export function HomePage() {
                 onClick={() =>
                   updateSearch({ retailer: active ? undefined : ret })
                 }
-                className={`min-h-9 rounded-lg border px-2.5 text-xs font-medium cursor-pointer ${
+                className={`min-h-9 rounded-lg px-2.5 text-xs font-medium transition-colors cursor-pointer ${
                   active
-                    ? "border-[#0F766E] bg-[#0F766E] text-white"
-                    : "border-slate-300 bg-white text-[#0F172A] hover:bg-slate-50"
+                    ? "bg-[#111111] text-white"
+                    : "bg-[#F6F6F4] text-[#111827] hover:bg-neutral-200/70"
                 }`}
               >
                 {RETAILER_META[ret].label}
@@ -165,10 +165,10 @@ export function HomePage() {
       </div>
 
       <div>
-        <h3 className="mb-2 text-xs font-semibold uppercase tracking-wider text-[#475569]">
+        <h3 className="mb-2.5 text-xs font-medium uppercase tracking-wider text-[#6B7280]">
           Opciones
         </h3>
-        <div className="space-y-2 text-sm">
+        <div className="space-y-2.5 text-sm">
           {(
             [
               ["only_comparable", "Solo comparables (2+ tiendas)"],
@@ -184,9 +184,9 @@ export function HomePage() {
                   type="checkbox"
                   checked={checked}
                   onChange={(e) => updateSearch({ [key]: e.target.checked })}
-                  className="h-4 w-4 rounded border-slate-300 accent-[#0F766E]"
+                  className="h-4 w-4 rounded border-neutral-300 accent-[#111111]"
                 />
-                <span className="text-[#0F172A]">{label}</span>
+                <span className="text-[#111827]">{label}</span>
               </label>
             );
           })}
@@ -194,7 +194,7 @@ export function HomePage() {
       </div>
 
       <div>
-        <h3 className="mb-2 text-xs font-semibold uppercase tracking-wider text-[#475569]">
+        <h3 className="mb-2.5 text-xs font-medium uppercase tracking-wider text-[#6B7280]">
           Departamentos
         </h3>
         <div className="space-y-1">
@@ -207,16 +207,16 @@ export function HomePage() {
                 onClick={() =>
                   updateSearch({ department: active ? undefined : dept.slug })
                 }
-                className={`flex w-full items-center justify-between rounded-lg px-2.5 py-1.5 text-left text-sm cursor-pointer ${
+                className={`flex w-full items-center justify-between rounded-lg px-2.5 py-1.5 text-left text-sm transition-colors cursor-pointer ${
                   active
-                    ? "bg-[#0F766E] font-medium text-white"
-                    : "text-[#0F172A] hover:bg-slate-100"
+                    ? "bg-neutral-100 font-medium text-[#111827]"
+                    : "text-[#4B5563] hover:bg-neutral-50 hover:text-[#111827]"
                 }`}
               >
                 <span className="truncate">{dept.label}</span>
                 <span
                   className={`ml-2 text-xs tabular-nums ${
-                    active ? "text-white/90" : "text-[#475569]"
+                    active ? "text-[#111827]" : "text-[#6B7280]"
                   }`}
                 >
                   {dept.count}
@@ -230,17 +230,17 @@ export function HomePage() {
   );
 
   return (
-    <div className="space-y-8">
-      <section className="rounded-2xl border border-slate-200 bg-white p-4 sm:p-6">
+    <div className="space-y-10">
+      <section className="border-b border-neutral-200/70 pb-8">
         <div className="max-w-2xl">
-          <h1 className="text-2xl font-bold tracking-tight text-[#0F172A] sm:text-3xl">
+          <h1 className="text-2xl font-semibold tracking-tight text-[#111827] sm:text-4xl">
             Compara precios reales en supermercados del Perú
           </h1>
-          <p className="mt-1.5 text-sm text-[#475569]">
+          <p className="mt-2 text-sm leading-relaxed text-[#6B7280]">
             PlazaVea, Metro, Wong y Tottus en un solo lugar. Detecta descuentos reales vs mediana de 30 días y optimiza tu lista.
           </p>
           {metaQuery.data ? (
-            <p className="mt-2 text-xs font-medium text-[#475569] tabular-nums">
+            <p className="mt-2.5 text-xs font-medium text-[#6B7280] tabular-nums">
               4 supermercados · {metaQuery.data.trade_items.toLocaleString("es-PE")} productos ·{" "}
               {metaQuery.data.comparable_2plus.toLocaleString("es-PE")} comparables
             </p>
@@ -252,11 +252,11 @@ export function HomePage() {
             e.preventDefault();
             updateSearch({ q: inputVal.trim() || undefined });
           }}
-          className="mt-4 flex flex-col gap-2 sm:flex-row"
+          className="mt-6 flex flex-col gap-2 sm:flex-row"
         >
           <div className="relative flex-1">
             <Search
-              className="pointer-events-none absolute left-3.5 top-1/2 h-4 w-4 -translate-y-1/2 text-[#475569]"
+              className="pointer-events-none absolute left-3.5 top-1/2 h-4 w-4 -translate-y-1/2 text-[#6B7280]"
               aria-hidden="true"
             />
             <input
@@ -265,7 +265,7 @@ export function HomePage() {
               value={inputVal}
               onChange={(e) => setInputVal(e.target.value)}
               placeholder="Busca arroz, leche, palta, aceite..."
-              className="min-h-11 w-full rounded-lg border border-slate-300 bg-white pl-10 pr-10 text-sm text-[#0F172A] placeholder:text-[#475569]"
+              className="min-h-11 w-full rounded-xl border border-neutral-200/80 bg-[#F6F6F4] pl-10 pr-10 text-sm text-[#111827] placeholder:text-[#6B7280] transition-colors focus:border-[#111827] focus:bg-white focus:outline-none"
             />
             {inputVal ? (
               <button
@@ -275,7 +275,7 @@ export function HomePage() {
                   setInputVal("");
                   updateSearch({ q: undefined });
                 }}
-                className="absolute right-2 top-1/2 -translate-y-1/2 rounded p-1.5 text-[#475569] hover:bg-slate-100 cursor-pointer"
+                className="absolute right-2 top-1/2 -translate-y-1/2 rounded p-1.5 text-[#6B7280] hover:bg-neutral-200/70 cursor-pointer"
               >
                 <X className="h-4 w-4" aria-hidden="true" />
               </button>
@@ -284,8 +284,8 @@ export function HomePage() {
           <Button type="submit">Buscar</Button>
         </form>
 
-        <div className="mt-3 flex flex-wrap items-center gap-2 text-xs">
-          <span className="text-[#475569]">Búsquedas rápidas:</span>
+        <div className="mt-3.5 flex flex-wrap items-center gap-2 text-xs">
+          <span className="text-[#6B7280]">Búsquedas rápidas:</span>
           {QUICK_SUGGESTIONS.map((term) => (
             <button
               key={term}
@@ -294,7 +294,7 @@ export function HomePage() {
                 setInputVal(term);
                 updateSearch({ q: term });
               }}
-              className="rounded-full border border-slate-200 bg-slate-50 px-3 py-1 font-medium text-[#0F172A] hover:bg-slate-100 cursor-pointer"
+              className="rounded-full bg-[#F6F6F4] px-3 py-1 font-medium text-[#4B5563] transition-colors hover:bg-neutral-200/70 hover:text-[#111827] cursor-pointer"
             >
               {term}
             </button>
@@ -308,72 +308,72 @@ export function HomePage() {
         onSelect={(slug) => updateSearch({ department: slug })}
       />
 
-      <div className="flex items-start gap-6">
-        <aside className="hidden w-64 shrink-0 rounded-xl border border-slate-200 bg-white p-4 md:block">
+      <div className="flex items-start gap-8">
+        <aside className="hidden w-60 shrink-0 border-r border-neutral-200/70 pr-6 md:block">
           {filterContent}
           {searchQuery.data && searchQuery.data.items.length > 0 && !searchQuery.isError ? (
-            <AdSlot slotId="home-sidebar" variant="sidebar" className="mt-5" />
+            <AdSlot slotId="home-sidebar" variant="sidebar" className="mt-6" />
           ) : null}
         </aside>
 
-        <div className="min-w-0 flex-1 space-y-6">
+        <div className="min-w-0 flex-1 space-y-8">
           {isDiscoveryMode ? (
             <>
-              <section aria-label="Bajadas reales de hoy" className="space-y-3">
+              <section aria-label="Bajadas reales de hoy" className="space-y-4">
                 <div className="flex flex-wrap items-center justify-between gap-2">
                   <div className="flex items-center gap-2">
-                    <TrendingDown className="h-5 w-5 text-[#047857]" aria-hidden="true" />
-                    <h2 className="text-lg font-bold text-[#0F172A]">
+                    <TrendingDown className="h-4 w-4 text-[#065F46]" aria-hidden="true" />
+                    <h2 className="text-lg font-semibold tracking-tight text-[#111827]">
                       Bajadas reales de hoy
                     </h2>
                   </div>
                   <Link
                     to="/ofertas"
-                    className="inline-flex min-h-11 sm:min-h-9 items-center rounded-lg px-3 text-sm font-semibold text-[#0F766E] transition-colors hover:bg-[#F0FDFA]"
+                    className="inline-flex min-h-11 sm:min-h-9 items-center rounded-lg px-3 text-sm font-medium text-[#0F3D36] transition-colors hover:bg-neutral-100"
                   >
                     Ver todas las bajadas →
                   </Link>
                 </div>
-                <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3">
+                <div className="grid grid-cols-1 gap-x-6 gap-y-5 sm:grid-cols-2 lg:grid-cols-3">
                   {(dealsQuery.data?.items ?? []).slice(0, 6).map((deal) => (
                     <article
                       key={`${deal.trade_item_id}-${deal.retailer}`}
-                      className="flex flex-col justify-between rounded-xl border border-slate-200 bg-white p-3.5"
+                      className="flex flex-col justify-between border-b border-neutral-100 pb-4"
                     >
                       <div className="flex gap-3">
                         <ProductImage
                           src={deal.image_thumb_url}
                           departmentSlug={deal.department_slug}
                           alt={deal.canonical_name}
-                          className="h-20 w-20 shrink-0 border border-slate-100"
+                          className="h-20 w-20 shrink-0 rounded-xl p-2"
                         />
                         <div className="min-w-0 flex-1">
-                          <div className="mb-1 flex flex-wrap items-center gap-1.5">
+                          <div className="mb-1 flex flex-wrap items-center gap-2">
                             <RetailerBadge retailer={deal.retailer} />
-                            <Badge className="price-pen border border-[#A7F3D0] bg-[#ECFDF5] text-[#047857]">
+                            <Badge variant="positive" className="price-pen">
                               {formatDropPct(deal.drop_vs_median_pct)}
                             </Badge>
                           </div>
                           <Link
                             to="/producto/$tradeItemId"
                             params={{ tradeItemId: deal.trade_item_id }}
-                            className="line-clamp-2 text-sm font-semibold text-[#0F172A] hover:text-[#0F766E]"
+                            className="line-clamp-2 text-sm font-medium text-[#111827] hover:text-[#0F3D36]"
                           >
                             {deal.canonical_name}
                           </Link>
                         </div>
                       </div>
 
-                      <div className="mt-3 flex items-end justify-between border-t border-slate-100 pt-2.5">
+                      <div className="mt-3 flex items-end justify-between pt-1">
                         <div>
-                          <span className="text-xs text-[#475569]">
+                          <span className="text-xs text-[#6B7280]">
                             Mediana 30d:{" "}
                             <span className="price-pen line-through">
                               {formatPEN(deal.ref_price_cents ?? deal.median_30d_cents)}
                             </span>{" "}
                             ({deal.n_obs_30d}d)
                           </span>
-                          <p className="price-pen text-base font-bold text-[#0F172A]">
+                          <p className="price-pen text-base font-semibold text-[#111827]">
                             {formatPEN(deal.selling_price_cents)}
                           </p>
                         </div>
@@ -392,9 +392,9 @@ export function HomePage() {
 
               <section
                 aria-label="Canastas listas en 1 clic"
-                className="flex flex-col gap-3 rounded-xl border border-slate-200 bg-[#F0FDFA] p-4 sm:flex-row sm:items-center sm:justify-between"
+                className="flex flex-col gap-3 rounded-2xl bg-[#F6F6F4] px-5 py-4 sm:flex-row sm:items-center sm:justify-between"
               >
-                <p className="text-sm font-semibold text-[#0F172A]">
+                <p className="text-sm font-medium text-[#111827]">
                   ¿Compras de la semana? Prueba una canasta lista en 1 clic
                 </p>
                 <div className="flex flex-wrap gap-2">
@@ -410,7 +410,7 @@ export function HomePage() {
                       key={id}
                       to="/lista"
                       search={{ preset: id }}
-                      className="inline-flex min-h-11 sm:min-h-10 items-center rounded-lg border border-slate-300 bg-white px-3 text-xs sm:text-sm font-medium text-[#0F172A] transition-colors hover:border-[#0F766E] hover:bg-slate-50"
+                      className="inline-flex min-h-11 sm:min-h-10 items-center rounded-lg bg-white px-3 text-xs sm:text-sm font-medium text-[#111827] shadow-2xs transition-colors hover:bg-neutral-50"
                     >
                       {label}
                     </Link>
@@ -435,12 +435,12 @@ export function HomePage() {
                 <SlidersHorizontal className="h-4 w-4" aria-hidden="true" />
                 <span>Filtros</span>
                 {activeFilterCount > 0 ? (
-                  <span className="rounded-full bg-[#0F766E] px-1.5 text-xs text-white">
+                  <span className="rounded-full bg-[#111111] px-1.5 text-xs text-white">
                     {activeFilterCount}
                   </span>
                 ) : null}
               </Button>
-              <p className="text-sm text-[#475569] tabular-nums">
+              <p className="text-sm text-[#6B7280] tabular-nums">
                 {searchQuery.data
                   ? `${searchQuery.data.total.toLocaleString("es-PE")} productos`
                   : "Cargando catálogo..."}
@@ -448,7 +448,7 @@ export function HomePage() {
             </div>
 
             <div className="flex items-center gap-2">
-              <label htmlFor="sort-select" className="text-xs font-medium text-[#475569]">
+              <label htmlFor="sort-select" className="text-xs font-medium text-[#6B7280]">
                 Ordenar:
               </label>
               <select
@@ -459,7 +459,7 @@ export function HomePage() {
                     sort: e.target.value as HomeSearchParams["sort"],
                   })
                 }
-                className="min-h-9 rounded-lg border border-slate-300 bg-white px-2.5 text-sm text-[#0F172A]"
+                className="min-h-9 rounded-lg border border-neutral-200 bg-white px-2.5 text-sm text-[#111827]"
               >
                 <option value="relevance">Relevancia</option>
                 <option value="price_asc">Menor precio</option>
@@ -475,7 +475,7 @@ export function HomePage() {
                 <button
                   type="button"
                   onClick={() => updateSearch({ retailer: undefined })}
-                  className="inline-flex items-center gap-1 rounded-full bg-slate-200 px-3 py-1 text-xs font-medium text-[#0F172A] cursor-pointer"
+                  className="inline-flex items-center gap-1 rounded-full bg-[#F6F6F4] px-3 py-1 text-xs font-medium text-[#111827] hover:bg-neutral-200/70 cursor-pointer"
                 >
                   <span>Tienda: {RETAILER_META[search.retailer as Retailer].label}</span>
                   <X className="h-3.5 w-3.5" aria-hidden="true" />
@@ -486,7 +486,7 @@ export function HomePage() {
                   <button
                     type="button"
                     onClick={() => updateSearch({ department: undefined })}
-                    className="inline-flex items-center gap-1 rounded-full bg-slate-200 px-3 py-1 text-xs font-medium text-[#0F172A] cursor-pointer"
+                    className="inline-flex items-center gap-1 rounded-full bg-[#F6F6F4] px-3 py-1 text-xs font-medium text-[#111827] hover:bg-neutral-200/70 cursor-pointer"
                   >
                     <span>Depto: {activeDepartmentLabel}</span>
                     <X className="h-3.5 w-3.5" aria-hidden="true" />
@@ -495,7 +495,7 @@ export function HomePage() {
                     <Link
                       to="/categoria/$slug"
                       params={{ slug: search.department }}
-                      className="inline-flex items-center text-xs font-semibold text-[#0F766E] hover:underline"
+                      className="inline-flex items-center text-xs font-medium text-[#0F3D36] hover:underline"
                     >
                       Ver página de {activeDepartmentLabel} →
                     </Link>
@@ -506,7 +506,7 @@ export function HomePage() {
                 <button
                   type="button"
                   onClick={() => updateSearch({ only_comparable: false })}
-                  className="inline-flex items-center gap-1 rounded-full bg-slate-200 px-3 py-1 text-xs font-medium text-[#0F172A] cursor-pointer"
+                  className="inline-flex items-center gap-1 rounded-full bg-[#F6F6F4] px-3 py-1 text-xs font-medium text-[#111827] hover:bg-neutral-200/70 cursor-pointer"
                 >
                   <span>2+ tiendas</span>
                   <X className="h-3.5 w-3.5" aria-hidden="true" />
@@ -516,7 +516,7 @@ export function HomePage() {
                 <button
                   type="button"
                   onClick={() => updateSearch({ has_card: false })}
-                  className="inline-flex items-center gap-1 rounded-full bg-slate-200 px-3 py-1 text-xs font-medium text-[#0F172A] cursor-pointer"
+                  className="inline-flex items-center gap-1 rounded-full bg-[#F6F6F4] px-3 py-1 text-xs font-medium text-[#111827] hover:bg-neutral-200/70 cursor-pointer"
                 >
                   <span>Con tarjeta</span>
                   <X className="h-3.5 w-3.5" aria-hidden="true" />
@@ -526,7 +526,7 @@ export function HomePage() {
                 <button
                   type="button"
                   onClick={() => updateSearch({ has_promo: false })}
-                  className="inline-flex items-center gap-1 rounded-full bg-slate-200 px-3 py-1 text-xs font-medium text-[#0F172A] cursor-pointer"
+                  className="inline-flex items-center gap-1 rounded-full bg-[#F6F6F4] px-3 py-1 text-xs font-medium text-[#111827] hover:bg-neutral-200/70 cursor-pointer"
                 >
                   <span>Con promo</span>
                   <X className="h-3.5 w-3.5" aria-hidden="true" />
@@ -536,7 +536,7 @@ export function HomePage() {
                 <button
                   type="button"
                   onClick={() => updateSearch({ has_real_drop: false })}
-                  className="inline-flex items-center gap-1 rounded-full bg-slate-200 px-3 py-1 text-xs font-medium text-[#0F172A] cursor-pointer"
+                  className="inline-flex items-center gap-1 rounded-full bg-[#F6F6F4] px-3 py-1 text-xs font-medium text-[#111827] hover:bg-neutral-200/70 cursor-pointer"
                 >
                   <span>Bajada real 30d</span>
                   <X className="h-3.5 w-3.5" aria-hidden="true" />
@@ -545,7 +545,7 @@ export function HomePage() {
             </div>
           ) : null}
 
-          <div className="grid grid-cols-2 gap-2.5 sm:gap-4 lg:grid-cols-3">
+          <div className="grid grid-cols-2 gap-x-4 gap-y-8 sm:gap-x-6 sm:gap-y-10 lg:grid-cols-3">
             {(searchQuery.data?.items ?? []).map((item) => (
               <ProductCard
                 key={item.trade_item_id}
@@ -567,7 +567,7 @@ export function HomePage() {
               >
                 Anterior
               </Button>
-              <span className="text-sm text-[#475569] tabular-nums">
+              <span className="text-sm text-[#6B7280] tabular-nums">
                 Página {search.page}
               </span>
               <Button

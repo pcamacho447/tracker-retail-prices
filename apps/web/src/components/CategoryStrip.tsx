@@ -59,22 +59,22 @@ export function CategoryStrip({
               type="button"
               aria-pressed={isActive}
               onClick={() => onSelect(isActive ? undefined : dept.slug)}
-              className={`min-h-11 sm:min-h-10 shrink-0 inline-flex items-center gap-1.5 rounded-full border px-3.5 text-xs sm:text-sm font-medium transition-colors cursor-pointer ${
+              className={`min-h-11 sm:min-h-10 shrink-0 inline-flex items-center gap-1.5 rounded-full px-3.5 text-xs sm:text-sm font-medium transition-colors cursor-pointer ${
                 isActive
-                  ? "border-[#0F766E] bg-[#0F766E] text-white"
-                  : "border-slate-200 bg-white text-[#0F172A] hover:border-slate-300 hover:bg-slate-50"
+                  ? "bg-[#111111] text-white"
+                  : "bg-[#F6F6F4] text-[#111827] hover:bg-neutral-200/70"
               }`}
             >
               <Icon
                 className={`h-4 w-4 shrink-0 ${
-                  isActive ? "text-white" : "text-[#0F766E]"
+                  isActive ? "text-white" : "text-[#4B5563]"
                 }`}
                 aria-hidden="true"
               />
               <span>{dept.label}</span>
               <span
                 className={`text-xs tabular-nums ${
-                  isActive ? "text-white/90" : "text-[#475569]"
+                  isActive ? "text-white/80" : "text-[#4B5563]"
                 }`}
               >
                 {dept.count}

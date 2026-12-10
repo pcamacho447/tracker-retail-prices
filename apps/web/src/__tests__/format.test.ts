@@ -28,7 +28,7 @@ describe("format helpers", () => {
     expect(RETAILER_META.tottus.colorHex).not.toBe("#047857");
     expect(RETAILER_META.metro.colorHex).toBe("#D97706");
     for (const r of ALL_RETAILERS) {
-      expect(RETAILER_META[r].badgeClass).toContain("border");
+      expect(RETAILER_META[r].badgeClass).not.toContain("border");
       expect(RETAILER_META[r].dotClass).toContain("bg-");
     }
   });
