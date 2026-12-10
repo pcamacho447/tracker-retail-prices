@@ -9,7 +9,11 @@
     "gen:types": "openapi-typescript ../../contracts/openapi/catalog-deals.v1.json -o src/api/generated/catalog.d.ts && openapi-typescript ../../contracts/openapi/basket-optimizer.v1.json -o src/api/generated/basket.d.ts",
     "lint": "tsc --noEmit",
     "test": "vitest run",
-    "test:e2e": "playwright test"
+    "test:e2e": "playwright test",
+    "test:e2e:ui": "playwright test --ui",
+    "test:e2e:desktop": "playwright test --project=desktop-chromium",
+    "test:e2e:mobile": "playwright test --project=mobile-chromium",
+    "test:e2e:visual": "playwright test --grep @visual"
   },
   "dependencies": {
     "@base-ui/react": "^1.0.0",
