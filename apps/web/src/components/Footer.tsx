@@ -5,30 +5,32 @@ import { DEFAULT_HOME_SEARCH } from "@/router";
 
 export function Footer({ dataDt }: { dataDt?: string }) {
   return (
-    <footer className="mt-12 border-t border-slate-200 bg-white">
-      <div className="mx-auto max-w-7xl px-4 py-8 sm:px-6">
+    <footer className="mt-16 border-t border-[var(--hairline)]">
+      <div className="mx-auto max-w-[1200px] px-4 py-10 sm:px-6">
         <div className="grid grid-cols-1 gap-8 md:grid-cols-3">
           <div className="space-y-2">
-            <p className="text-base font-bold tracking-tight text-[#0F172A]">CanastaPE</p>
-            <p className="text-sm leading-relaxed text-[#475569]">
+            <p className="text-sm font-semibold tracking-tight text-[var(--ink)]">CanastaPE</p>
+            <p className="text-sm leading-relaxed text-[var(--ink-muted)]">
               Comparador independiente de precios en supermercados de Perú. No estamos afiliados ni
               patrocinados por PlazaVea, Metro, Wong ni Tottus.
             </p>
             {dataDt ? (
-              <p className="text-xs font-medium text-[#475569]">
+              <p className="text-xs text-[var(--ink-muted)] tabular-nums">
                 Última actualización de datos: {formatDateShort(dataDt)}
               </p>
             ) : null}
           </div>
 
-          <div className="space-y-2">
-            <h2 className="text-sm font-semibold text-[#0F172A]">Explorar</h2>
+          <div className="space-y-2.5">
+            <h2 className="text-[11px] font-semibold uppercase tracking-wider text-[var(--ink-muted)]">
+              Explorar
+            </h2>
             <ul className="space-y-1.5 text-sm">
               <li>
                 <Link
                   to="/"
                   search={DEFAULT_HOME_SEARCH}
-                  className="text-[#475569] transition-colors hover:text-[#0F172A]"
+                  className="text-[var(--ink-muted)] transition-colors hover:text-[var(--ink)]"
                 >
                   Buscador
                 </Link>
@@ -36,7 +38,7 @@ export function Footer({ dataDt }: { dataDt?: string }) {
               <li>
                 <Link
                   to="/ofertas"
-                  className="text-[#475569] transition-colors hover:text-[#0F172A]"
+                  className="text-[var(--ink-muted)] transition-colors hover:text-[var(--ink)]"
                 >
                   Ofertas
                 </Link>
@@ -44,7 +46,7 @@ export function Footer({ dataDt }: { dataDt?: string }) {
               <li>
                 <Link
                   to="/ranking"
-                  className="text-[#475569] transition-colors hover:text-[#0F172A]"
+                  className="text-[var(--ink-muted)] transition-colors hover:text-[var(--ink)]"
                 >
                   Ranking diario
                 </Link>
@@ -53,7 +55,7 @@ export function Footer({ dataDt }: { dataDt?: string }) {
                 <Link
                   to="/comparar/$pair"
                   params={{ pair: "plaza-vea-vs-tottus" }}
-                  className="text-[#475569] transition-colors hover:text-[#0F172A]"
+                  className="text-[var(--ink-muted)] transition-colors hover:text-[var(--ink)]"
                 >
                   PlazaVea vs Tottus
                 </Link>
@@ -62,7 +64,7 @@ export function Footer({ dataDt }: { dataDt?: string }) {
                 <Link
                   to="/comparar/$pair"
                   params={{ pair: "metro-vs-tottus" }}
-                  className="text-[#475569] transition-colors hover:text-[#0F172A]"
+                  className="text-[var(--ink-muted)] transition-colors hover:text-[var(--ink)]"
                 >
                   Metro vs Tottus
                 </Link>
@@ -71,7 +73,7 @@ export function Footer({ dataDt }: { dataDt?: string }) {
                 <Link
                   to="/comparar/$pair"
                   params={{ pair: "wong-vs-tottus" }}
-                  className="text-[#475569] transition-colors hover:text-[#0F172A]"
+                  className="text-[var(--ink-muted)] transition-colors hover:text-[var(--ink)]"
                 >
                   Wong vs Tottus
                 </Link>
@@ -80,7 +82,7 @@ export function Footer({ dataDt }: { dataDt?: string }) {
                 <Link
                   to="/lista"
                   aria-label="Ir al optimizador de canasta"
-                  className="text-[#475569] transition-colors hover:text-[#0F172A]"
+                  className="text-[var(--ink-muted)] transition-colors hover:text-[var(--ink)]"
                 >
                   Mi Lista
                 </Link>
@@ -88,13 +90,15 @@ export function Footer({ dataDt }: { dataDt?: string }) {
             </ul>
           </div>
 
-          <div className="space-y-2">
-            <h2 className="text-sm font-semibold text-[#0F172A]">Transparencia</h2>
+          <div className="space-y-2.5">
+            <h2 className="text-[11px] font-semibold uppercase tracking-wider text-[var(--ink-muted)]">
+              Transparencia
+            </h2>
             <ul className="space-y-1.5 text-sm">
               <li>
                 <Link
                   to="/metodologia"
-                  className="text-[#475569] transition-colors hover:text-[#0F172A]"
+                  className="text-[var(--ink-muted)] transition-colors hover:text-[var(--ink)]"
                 >
                   Metodología
                 </Link>
@@ -102,7 +106,7 @@ export function Footer({ dataDt }: { dataDt?: string }) {
               <li>
                 <Link
                   to="/privacidad"
-                  className="text-[#475569] transition-colors hover:text-[#0F172A]"
+                  className="text-[var(--ink-muted)] transition-colors hover:text-[var(--ink)]"
                 >
                   Privacidad
                 </Link>
@@ -110,7 +114,7 @@ export function Footer({ dataDt }: { dataDt?: string }) {
               <li>
                 <Link
                   to="/terminos"
-                  className="text-[#475569] transition-colors hover:text-[#0F172A]"
+                  className="text-[var(--ink-muted)] transition-colors hover:text-[var(--ink)]"
                 >
                   Términos de uso
                 </Link>
@@ -118,7 +122,7 @@ export function Footer({ dataDt }: { dataDt?: string }) {
               <li>
                 <Link
                   to="/contacto"
-                  className="text-[#475569] transition-colors hover:text-[#0F172A]"
+                  className="text-[var(--ink-muted)] transition-colors hover:text-[var(--ink)]"
                 >
                   Contacto
                 </Link>

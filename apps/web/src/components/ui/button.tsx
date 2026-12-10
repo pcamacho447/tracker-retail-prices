@@ -4,20 +4,21 @@ import type { ButtonHTMLAttributes } from "react";
 import { cn } from "@/lib/utils";
 
 const buttonVariants = cva(
-  "inline-flex items-center justify-center gap-2 rounded-lg font-medium transition-colors disabled:pointer-events-none disabled:opacity-50 cursor-pointer",
+  "inline-flex items-center justify-center gap-2 rounded-md font-medium transition-colors disabled:pointer-events-none disabled:opacity-50 cursor-pointer",
   {
     variants: {
       variant: {
-        primary: "bg-[#0F766E] text-white hover:bg-[#0D5D57]",
+        primary: "bg-[var(--ink)] text-[var(--canvas)] hover:opacity-90",
         secondary:
-          "bg-white text-[#0F172A] border border-slate-300 hover:bg-slate-50",
-        ghost: "text-[#0F172A] hover:bg-slate-100",
-        danger: "bg-red-700 text-white hover:bg-red-800",
+          "bg-transparent text-[var(--ink)] border border-[var(--hairline-strong)] hover:bg-[var(--surface-subtle)]",
+        ghost:
+          "bg-transparent text-[var(--ink-muted)] hover:text-[var(--ink)] hover:bg-[var(--surface-subtle)]",
+        danger: "bg-[var(--bad)] text-white hover:opacity-90",
       },
       size: {
-        sm: "min-h-9 px-3 text-sm",
-        md: "min-h-11 px-4 text-sm",
-        icon: "min-h-11 min-w-11 p-2",
+        sm: "min-h-9 px-3 text-xs sm:text-sm",
+        md: "min-h-10 px-4 text-sm",
+        icon: "min-h-10 min-w-10 p-2",
       },
     },
     defaultVariants: {

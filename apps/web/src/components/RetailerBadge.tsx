@@ -1,23 +1,30 @@
 import type { Retailer } from "@/api/client";
-import { Badge } from "@/components/ui/badge";
 import { RETAILER_META } from "@/lib/format";
 import { cn } from "@/lib/utils";
 
 export function RetailerBadge({
   retailer,
+  variant = "plain",
   className,
 }: {
   retailer: Retailer;
+  variant?: "plain" | "subtle";
   className?: string;
 }) {
   const meta = RETAILER_META[retailer];
   return (
-    <Badge className={cn("rounded-full", meta.badgeClass, className)}>
+    <span
+      className={cn(
+        "inline-flex items-center gap-1.5 text-xs font-medium text-[var(--ink)]",
+        variant === "subtle" && "rounded-sm bg-[var(--ink)]/[0.05] px-1.5 py-0.5",
+        className,
+      )}
+    >
       <span
-        className={cn("mr-1.5 h-2 w-2 rounded-full shrink-0", meta.dotClass)}
+        className={cn("h-1.5 w-1.5 shrink-0 rounded-full", meta.dotClass)}
         aria-hidden="true"
       />
       {meta.label}
-    </Badge>
+    </span>
   );
 }
