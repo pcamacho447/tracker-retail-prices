@@ -1,34 +1,53 @@
 import { useQuery } from "@tanstack/react-query";
 import { Link, useParams } from "@tanstack/react-router";
-import { ArrowLeft, ExternalLink, Minus, Plus } from "lucide-react";
-import { lazy, Suspense } from "react";
+import { ArrowLeft, Bell, ExternalLink, Heart, Minus, Plus, Share2 } from "lucide-react";
+import { lazy, Suspense, useMemo, useState } from "react";
 
 import {
   fetchProductDetail,
   fetchProductEquivalents,
   type OfferDetail,
 } from "@/api/client";
+import { AdSlot } from "@/components/AdSlot";
+import { PriceAlertModal } from "@/components/PriceAlertModal";
 import { ProductImage } from "@/components/ProductImage";
 import { RetailerBadge } from "@/components/RetailerBadge";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { InfoPopover } from "@/components/ui/info-popover";
-import { formatPEN, formatUnitPrice } from "@/lib/format";
+import { formatDateShort, formatPEN, formatUnitPrice, RETAILER_META } from "@/lib/format";
+import { buildProductJsonLd, getSiteOrigin, useDocumentMeta } from "@/lib/seo";
 import { DEFAULT_HOME_SEARCH } from "@/router";
+import { useAlertsStore } from "@/store/alertsStore";
 import { useBasketStore } from "@/store/basketStore";
+import { useFavoritesStore } from "@/store/favoritesStore";
 
 const PriceHistoryChart = lazy(() => import("@/components/PriceHistoryChart"));
 
+function getOfferEffectiveCents(offer: OfferDetail): number {
+  return Math.min(
+    offer.selling_price_cents,
+    offer.card_price_cents ?? Infinity,
+    offer.promo_effective_unit_cents ?? Infinity,
+  );
+}
+
 function AvailabilityCell({ status }: { status: OfferDetail["availability_status"] }) {
   if (status === "in_stock") {
-    return <Badge className="bg-[#DCFCE7] text-[#15803D]">En stock</Badge>;
+    return (
+      <Badge className="border border-[#A7F3D0] bg-[#ECFDF5] text-[#047857]">
+        En stock
+      </Badge>
+    );
   }
   if (status === "out_of_stock") {
     return <Badge className="bg-slate-200 text-[#475569]">Sin stock</Badge>;
   }
   return (
     <div className="inline-flex items-center gap-1">
-      <Badge className="bg-amber-100 text-[#B45309]">Stock sin confirmar</Badge>
+      <Badge className="border border-[#FDE68A] bg-[#FFFBEB] text-[#92400E]">
+        Stock sin confirmar
+      </Badge>
       <InfoPopover label="Información sobre stock online sin confirmar">
         Tottus no reporta disponibilidad exacta en línea en este catálogo. El precio es válido, pero verifica stock antes de comprar.
       </InfoPopover>
@@ -38,7 +57,6 @@ function AvailabilityCell({ status }: { status: OfferDetail["availability_status
 
 export function ProductDetailPage() {
   const { tradeItemId } = useParams({ from: "/producto/$tradeItemId" });
-  const qtyInBasket = useBasketStore((s) => s.items[tradeItemId]?.qty ?? 0);
   const addItem = useBasketStore((s) => s.addItem);
   const setQty = useBasketStore((s) => s.setQty);
 
@@ -47,10 +65,52 @@ export function ProductDetailPage() {
     queryFn: () => fetchProductDetail(tradeItemId),
   });
 
+  const resolvedKey = detailQuery.data?.trade_item_id ?? tradeItemId;
+  const resolvedQty = useBasketStore((s) => s.items[resolvedKey]?.qty ?? 0);
+  const isFav = useFavoritesStore((s) => Boolean(s.items[resolvedKey]));
+  const toggleFavorite = useFavoritesStore((s) => s.toggleFavorite);
+  const allAlerts = useAlertsStore((s) => s.alerts);
+  const productAlerts = useMemo(
+    () => allAlerts.filter((a) => a.tradeItemId === resolvedKey),
+    [allAlerts, resolvedKey],
+  );
+  const activeAlert = productAlerts[productAlerts.length - 1];
+
+  const [alertModalOpen, setAlertModalOpen] = useState(false);
+  const [alertInitialCents, setAlertInitialCents] = useState<number | undefined>(undefined);
+
   const equivalentsQuery = useQuery({
     queryKey: ["product-equivalents", tradeItemId],
     queryFn: () => fetchProductEquivalents(tradeItemId),
     enabled: Boolean(detailQuery.data),
+  });
+
+  const loadedProduct = detailQuery.data;
+  const loadedMinSelling =
+    loadedProduct && loadedProduct.offers.length > 0
+      ? Math.min(...loadedProduct.offers.map((o) => o.selling_price_cents))
+      : 0;
+  const loadedRetailersCount = loadedProduct
+    ? new Set(loadedProduct.offers.map((o) => o.retailer)).size
+    : 0;
+  const loadedOgImage =
+    loadedProduct?.image_url ??
+    loadedProduct?.image_thumb_url ??
+    loadedProduct?.fallback_image_urls[0] ??
+    null;
+
+  useDocumentMeta({
+    title: loadedProduct
+      ? `${loadedProduct.canonical_name} desde ${formatPEN(loadedMinSelling)}`
+      : detailQuery.isError
+        ? "Producto no encontrado"
+        : "Cargando producto",
+    description: loadedProduct
+      ? `Compara ${loadedProduct.canonical_name} en ${loadedRetailersCount} ${loadedRetailersCount === 1 ? "supermercado" : "supermercados"} del Perú desde ${formatPEN(loadedMinSelling)}. Revisa su historial de 30 días en CanastaPE.`
+      : "Compara precios reales por supermercado en Perú.",
+    canonicalPath: `/producto/${encodeURIComponent(loadedProduct?.trade_item_id ?? tradeItemId)}`,
+    ogImage: loadedOgImage,
+    jsonLd: loadedProduct ? buildProductJsonLd(loadedProduct, getSiteOrigin()) : null,
   });
 
   if (detailQuery.isLoading) {
@@ -72,11 +132,41 @@ export function ProductDetailPage() {
 
   const product = detailQuery.data;
   const resolvedId = product.trade_item_id;
-  const resolvedQty = useBasketStore.getState().items[resolvedId]?.qty ?? qtyInBasket;
-  const minSelling = Math.min(...product.offers.map((o) => o.selling_price_cents));
+  const sortedOffers = [...product.offers].sort(
+    (a, b) =>
+      getOfferEffectiveCents(a) - getOfferEffectiveCents(b) ||
+      a.selling_price_cents - b.selling_price_cents,
+  );
+  const bestAvailableOffer = sortedOffers.find(
+    (o) => o.availability_status !== "out_of_stock",
+  );
+  const minSelling =
+    sortedOffers.length > 0
+      ? Math.min(...sortedOffers.map((o) => o.selling_price_cents))
+      : 0;
+
+  const hasFakeDiscount = sortedOffers.some((o) => o.is_fake_discount === true);
+  const verdictTarget = bestAvailableOffer ?? sortedOffers[0];
+  const hasGoodDrop =
+    verdictTarget?.delta_vs_median_30d_pct != null &&
+    verdictTarget.delta_vs_median_30d_pct <= -5;
+  const hasMedianData = sortedOffers.some((o) => o.median_30d_cents != null);
+
+  const min30dCandidates = sortedOffers
+    .map((o) => o.prev_min_30d_cents)
+    .filter((v): v is number => typeof v === "number" && Number.isFinite(v) && v > 0);
+  const min30dCents = min30dCandidates.length > 0 ? Math.min(...min30dCandidates) : null;
+  const availableRetailers = Array.from(new Set(sortedOffers.map((o) => o.retailer)));
+  const shareUrl =
+    typeof window !== "undefined"
+      ? `${window.location.origin}/producto/${encodeURIComponent(resolvedId)}`
+      : `/producto/${encodeURIComponent(resolvedId)}`;
+  const shareText = `Mira el precio de ${product.canonical_name}: desde ${formatPEN(minSelling)} en CanastaPE ${shareUrl}`;
+  const whatsappHref = `https://wa.me/?text=${encodeURIComponent(shareText)}`;
+  const stickyOffer = bestAvailableOffer ?? sortedOffers[0];
 
   return (
-    <div className="space-y-6">
+    <div className="space-y-6 pb-16 sm:pb-0">
       <div>
         <Link
           to="/"
@@ -103,11 +193,27 @@ export function ProductDetailPage() {
               <Badge className="bg-slate-100 text-[#0F172A]">
                 {product.department_label}
               </Badge>
+              {hasFakeDiscount ? (
+                <Badge className="border border-[#FECACA] bg-[#FEF2F2] text-[#B91C1C]">
+                  Posible oferta inflada detectada
+                </Badge>
+              ) : hasGoodDrop ? (
+                <Badge className="border border-[#A7F3D0] bg-[#ECFDF5] text-[#047857]">
+                  Buen momento para comprar
+                </Badge>
+              ) : hasMedianData ? (
+                <Badge className="bg-slate-100 text-[#475569]">
+                  Precio dentro de su rango habitual
+                </Badge>
+              ) : null}
               {product.primary_gtin ? (
                 <span className="text-xs text-[#475569] tabular-nums">
                   EAN {product.primary_gtin}
                 </span>
               ) : null}
+              <span className="text-xs text-[#475569]">
+                Actualizado {formatDateShort(product.data_dt)}
+              </span>
             </div>
             <h1 className="mt-2 text-xl font-bold text-[#0F172A] sm:text-2xl">
               {product.canonical_name}
@@ -120,39 +226,101 @@ export function ProductDetailPage() {
           <div className="flex flex-wrap items-center justify-between gap-4 border-t border-slate-100 pt-4">
             <div>
               <p className="text-xs text-[#475569]">Mejor precio normal</p>
-              <p className="text-2xl font-bold text-[#0F172A] tabular-nums">
+              <p className="price-pen text-2xl font-bold text-[#0F172A]">
                 {formatPEN(minSelling)}
               </p>
             </div>
 
-            {resolvedQty > 0 ? (
-              <div className="flex items-center gap-2">
-                <Button
-                  size="icon"
-                  variant="secondary"
-                  aria-label="Disminuir cantidad"
-                  onClick={() => setQty(resolvedId, resolvedQty - 1)}
-                >
-                  <Minus className="h-4 w-4" aria-hidden="true" />
-                </Button>
-                <span className="min-w-8 text-center text-base font-bold tabular-nums">
-                  {resolvedQty}
-                </span>
-                <Button
-                  size="icon"
-                  variant="secondary"
-                  aria-label="Aumentar cantidad"
-                  onClick={() => setQty(resolvedId, resolvedQty + 1)}
-                >
+            <div className="flex flex-wrap items-center gap-2">
+              {resolvedQty > 0 ? (
+                <div className="flex items-center gap-2">
+                  <Button
+                    size="icon"
+                    variant="secondary"
+                    aria-label="Disminuir cantidad"
+                    onClick={() => setQty(resolvedId, resolvedQty - 1)}
+                  >
+                    <Minus className="h-4 w-4" aria-hidden="true" />
+                  </Button>
+                  <span className="min-w-8 text-center text-base font-bold tabular-nums">
+                    {resolvedQty}
+                  </span>
+                  <Button
+                    size="icon"
+                    variant="secondary"
+                    aria-label="Aumentar cantidad"
+                    onClick={() => setQty(resolvedId, resolvedQty + 1)}
+                  >
+                    <Plus className="h-4 w-4" aria-hidden="true" />
+                  </Button>
+                </div>
+              ) : (
+                <Button onClick={() => addItem(resolvedId, 1, product.canonical_name)}>
                   <Plus className="h-4 w-4" aria-hidden="true" />
+                  <span>Añadir a Mi Lista</span>
                 </Button>
-              </div>
-            ) : (
-              <Button onClick={() => addItem(resolvedId, 1)}>
-                <Plus className="h-4 w-4" aria-hidden="true" />
-                <span>Añadir a Mi Lista</span>
+              )}
+
+              {activeAlert ? (
+                <Button
+                  type="button"
+                  variant="secondary"
+                  className="min-h-11 border border-[#5EEAD4] bg-[#F0FDFA] text-[#0F766E] hover:bg-[#CCFBF1]/60"
+                  onClick={() => {
+                    setAlertInitialCents(undefined);
+                    setAlertModalOpen(true);
+                  }}
+                >
+                  <Bell className="h-4 w-4" aria-hidden="true" />
+                  <span className="price-pen">Alerta: {formatPEN(activeAlert.targetPriceCents)}</span>
+                </Button>
+              ) : (
+                <Button
+                  type="button"
+                  variant="secondary"
+                  className="min-h-11"
+                  onClick={() => {
+                    setAlertInitialCents(undefined);
+                    setAlertModalOpen(true);
+                  }}
+                >
+                  <Bell className="h-4 w-4" aria-hidden="true" />
+                  <span>Crear alerta</span>
+                </Button>
+              )}
+
+              <Button
+                type="button"
+                variant="secondary"
+                size="icon"
+                className="min-h-11 min-w-11"
+                aria-pressed={isFav}
+                aria-label={isFav ? "Quitar de favoritos" : "Guardar en favoritos"}
+                onClick={() =>
+                  toggleFavorite({
+                    tradeItemId: resolvedId,
+                    name: product.canonical_name,
+                    imageThumbUrl: product.image_thumb_url ?? product.image_url,
+                    departmentSlug: product.department_slug,
+                  })
+                }
+              >
+                <Heart
+                  className={isFav ? "h-4 w-4 fill-current text-[#DC2626]" : "h-4 w-4"}
+                  aria-hidden="true"
+                />
               </Button>
-            )}
+
+              <a
+                href={whatsappHref}
+                target="_blank"
+                rel="noopener noreferrer"
+                aria-label="Compartir por WhatsApp"
+                className="inline-flex min-h-11 min-w-11 items-center justify-center rounded-lg border border-slate-300 bg-white p-2 text-[#0F172A] transition-colors hover:bg-slate-50"
+              >
+                <Share2 className="h-4 w-4" aria-hidden="true" />
+              </a>
+            </div>
           </div>
         </div>
       </section>
@@ -164,24 +332,62 @@ export function ProductDetailPage() {
 
         {/* Mobile stacked cards (<640px) */}
         <div className="space-y-3 sm:hidden">
-          {product.offers.map((offer) => {
+          {sortedOffers.map((offer) => {
             const unitStr = formatUnitPrice(offer.unit_price_pen, offer.unit_measure);
+            const isBest = bestAvailableOffer?.retailer === offer.retailer;
+            const diffCents = offer.selling_price_cents - minSelling;
             return (
               <article
                 key={offer.retailer}
-                className="rounded-xl border border-slate-200 bg-white p-4 space-y-2.5"
+                className={
+                  isBest
+                    ? "space-y-2.5 rounded-xl border border-[#5EEAD4] border-l-4 border-l-[#0F766E] bg-[#F0FDFA]/60 p-4"
+                    : "space-y-2.5 rounded-xl border border-slate-200 bg-white p-4"
+                }
               >
-                <div className="flex items-center justify-between gap-2">
-                  <RetailerBadge retailer={offer.retailer} />
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div className="flex flex-wrap items-center gap-1.5">
+                    <RetailerBadge retailer={offer.retailer} />
+                    {isBest ? (
+                      <Badge className="border border-[#5EEAD4] bg-[#F0FDFA] text-[#0F766E]">
+                        Mejor precio
+                      </Badge>
+                    ) : null}
+                  </div>
                   <AvailabilityCell status={offer.availability_status} />
                 </div>
-                <div className="flex items-baseline justify-between tabular-nums">
+                <div className="flex items-baseline justify-between gap-2">
                   <div>
-                    <span className="text-xl font-bold text-[#0F172A]">
-                      {formatPEN(offer.selling_price_cents)}
-                    </span>
+                    <div className="flex flex-wrap items-baseline gap-2">
+                      <span className="price-pen text-xl font-bold text-[#0F172A]">
+                        {formatPEN(offer.selling_price_cents)}
+                      </span>
+                      {offer.list_price_cents != null &&
+                      offer.list_price_cents > offer.selling_price_cents ? (
+                        <span className="price-pen text-xs text-[#64748B] line-through">
+                          {formatPEN(offer.list_price_cents)}
+                        </span>
+                      ) : null}
+                      {diffCents > 0 ? (
+                        <span className="price-pen text-xs text-[#64748B]">
+                          +{formatPEN(diffCents)}
+                        </span>
+                      ) : null}
+                    </div>
+                    {offer.is_fake_discount ? (
+                      <div className="mt-1 inline-flex items-center gap-1">
+                        <Badge className="border border-[#FECACA] bg-[#FEF2F2] text-[#B91C1C]">
+                          Oferta inflada
+                        </Badge>
+                        <InfoPopover
+                          label={`Detalle de oferta inflada en ${RETAILER_META[offer.retailer].label}`}
+                        >
+                          El descuento anunciado sobre el precio de lista no representa una rebaja real frente a su mediana de los últimos 30 días.
+                        </InfoPopover>
+                      </div>
+                    ) : null}
                     {offer.median_30d_cents != null ? (
-                      <p className="text-[11px] text-[#475569]">
+                      <p className="price-pen mt-0.5 text-[11px] text-[#475569]">
                         Mediana 30d: {formatPEN(offer.median_30d_cents)}
                         {offer.delta_vs_median_30d_pct != null &&
                         Math.abs(offer.delta_vs_median_30d_pct) >= 1
@@ -191,16 +397,16 @@ export function ProductDetailPage() {
                     ) : null}
                   </div>
                   {unitStr ? (
-                    <span className="text-xs text-[#475569]">{unitStr}</span>
+                    <span className="text-xs text-[#475569] tabular-nums">{unitStr}</span>
                   ) : null}
                 </div>
                 {offer.card_price_cents != null ? (
-                  <p className="text-xs font-medium text-[#0F766E] tabular-nums">
+                  <p className="price-pen text-xs font-medium text-[#4338CA]">
                     Tarjeta {offer.card_program}: {formatPEN(offer.card_price_cents)}
                   </p>
                 ) : null}
                 {offer.promo_effective_unit_cents != null ? (
-                  <p className="text-xs font-medium text-[#15803D] tabular-nums">
+                  <p className="price-pen text-xs font-medium text-[#92400E]">
                     Promo {offer.promo_type}: {formatPEN(offer.promo_effective_unit_cents)} c/u
                   </p>
                 ) : null}
@@ -209,7 +415,7 @@ export function ProductDetailPage() {
                     href={offer.product_url}
                     target="_blank"
                     rel="noopener noreferrer"
-                    className="inline-flex min-h-11 w-full items-center justify-center gap-1.5 rounded-lg border border-slate-300 text-sm font-medium text-[#0F172A] hover:bg-slate-50"
+                    className="inline-flex min-h-11 w-full items-center justify-center gap-1.5 rounded-lg border border-slate-300 bg-white text-sm font-medium text-[#0F172A] hover:bg-slate-50"
                   >
                     <span>Ir a tienda</span>
                     <ExternalLink className="h-4 w-4" aria-hidden="true" />
@@ -234,19 +440,58 @@ export function ProductDetailPage() {
               </tr>
             </thead>
             <tbody className="divide-y divide-slate-100">
-              {product.offers.map((offer) => {
+              {sortedOffers.map((offer) => {
                 const unitStr = formatUnitPrice(offer.unit_price_pen, offer.unit_measure);
+                const isBest = bestAvailableOffer?.retailer === offer.retailer;
+                const diffCents = offer.selling_price_cents - minSelling;
                 return (
-                  <tr key={offer.retailer}>
+                  <tr
+                    key={offer.retailer}
+                    className={
+                      isBest ? "border-l-4 border-l-[#0F766E] bg-[#F0FDFA]/60" : undefined
+                    }
+                  >
                     <td className="px-4 py-3">
-                      <RetailerBadge retailer={offer.retailer} />
-                    </td>
-                    <td className="px-4 py-3 tabular-nums">
-                      <div className="font-bold text-[#0F172A]">
-                        {formatPEN(offer.selling_price_cents)}
+                      <div className="flex flex-wrap items-center gap-1.5">
+                        <RetailerBadge retailer={offer.retailer} />
+                        {isBest ? (
+                          <Badge className="border border-[#5EEAD4] bg-[#F0FDFA] text-[#0F766E]">
+                            Mejor precio
+                          </Badge>
+                        ) : null}
                       </div>
+                    </td>
+                    <td className="px-4 py-3">
+                      <div className="flex flex-wrap items-baseline gap-2">
+                        <span className="price-pen font-bold text-[#0F172A]">
+                          {formatPEN(offer.selling_price_cents)}
+                        </span>
+                        {offer.list_price_cents != null &&
+                        offer.list_price_cents > offer.selling_price_cents ? (
+                          <span className="price-pen text-xs text-[#64748B] line-through">
+                            {formatPEN(offer.list_price_cents)}
+                          </span>
+                        ) : null}
+                        {diffCents > 0 ? (
+                          <span className="price-pen text-xs text-[#64748B]">
+                            +{formatPEN(diffCents)}
+                          </span>
+                        ) : null}
+                      </div>
+                      {offer.is_fake_discount ? (
+                        <div className="mt-1 inline-flex items-center gap-1">
+                          <Badge className="border border-[#FECACA] bg-[#FEF2F2] text-[#B91C1C]">
+                            Oferta inflada
+                          </Badge>
+                          <InfoPopover
+                            label={`Detalle de oferta inflada en ${RETAILER_META[offer.retailer].label}`}
+                          >
+                            El descuento anunciado sobre el precio de lista no representa una rebaja real frente a su mediana de los últimos 30 días.
+                          </InfoPopover>
+                        </div>
+                      ) : null}
                       {offer.median_30d_cents != null ? (
-                        <div className="text-[11px] text-[#475569]">
+                        <div className="price-pen text-[11px] text-[#475569]">
                           Mediana 30d: {formatPEN(offer.median_30d_cents)}
                           {offer.delta_vs_median_30d_pct != null &&
                           Math.abs(offer.delta_vs_median_30d_pct) >= 1
@@ -255,14 +500,14 @@ export function ProductDetailPage() {
                         </div>
                       ) : null}
                     </td>
-                    <td className="px-4 py-3 tabular-nums">
+                    <td className="px-4 py-3">
                       {offer.card_price_cents != null ? (
-                        <div className="text-xs font-medium text-[#0F766E]">
+                        <div className="price-pen text-xs font-medium text-[#4338CA]">
                           {offer.card_program}: {formatPEN(offer.card_price_cents)}
                         </div>
                       ) : null}
                       {offer.promo_effective_unit_cents != null ? (
-                        <div className="text-xs font-medium text-[#15803D]">
+                        <div className="price-pen text-xs font-medium text-[#92400E]">
                           {offer.promo_type}: {formatPEN(offer.promo_effective_unit_cents)} c/u
                         </div>
                       ) : null}
@@ -299,6 +544,10 @@ export function ProductDetailPage() {
         </div>
       </section>
 
+      {product.offers.length > 0 ? (
+        <AdSlot slotId="product-mid-detail" variant="mid-detail" />
+      ) : null}
+
       <Suspense
         fallback={
           <div className="rounded-xl border border-slate-200 bg-white p-6 text-center text-sm text-[#475569]">
@@ -306,7 +555,14 @@ export function ProductDetailPage() {
           </div>
         }
       >
-        <PriceHistoryChart tradeItemId={resolvedId} offers={product.offers} />
+        <PriceHistoryChart
+          tradeItemId={resolvedId}
+          offers={product.offers}
+          onRequestAlert={(suggested) => {
+            setAlertInitialCents(suggested);
+            setAlertModalOpen(true);
+          }}
+        />
       </Suspense>
 
       {equivalentsQuery.data && equivalentsQuery.data.items.length > 0 ? (
@@ -338,17 +594,26 @@ export function ProductDetailPage() {
                     {eq.canonical_name}
                   </Link>
                 </div>
-                <div className="flex items-center gap-3 tabular-nums">
-                  <span className="text-sm font-bold text-[#0F172A]">
+                <div className="flex items-center gap-3">
+                  <span className="price-pen text-sm font-bold text-[#0F172A]">
                     {formatPEN(eq.selling_price_cents)}
                   </span>
-                  <span className="text-xs text-[#475569]">
+                  <span className="price-pen text-xs text-[#475569]">
                     S/ {eq.unit_price_pen.toFixed(2)}/{equivalentsQuery.data?.comparison_unit}
                   </span>
+                  {eq.gap_vs_cheapest_pct != null && eq.gap_vs_cheapest_pct > 0 ? (
+                    <Badge className="bg-slate-100 text-[#475569] tabular-nums">
+                      +
+                      {eq.gap_vs_cheapest_pct >= 1
+                        ? Math.round(eq.gap_vs_cheapest_pct)
+                        : Number(eq.gap_vs_cheapest_pct.toFixed(1))}
+                      %
+                    </Badge>
+                  ) : null}
                   <Button
                     size="sm"
                     variant="secondary"
-                    onClick={() => addItem(eq.trade_item_id, 1)}
+                    onClick={() => addItem(eq.trade_item_id, 1, eq.canonical_name)}
                   >
                     + Lista
                   </Button>
@@ -357,6 +622,70 @@ export function ProductDetailPage() {
             ))}
           </div>
         </section>
+      ) : null}
+
+      {minSelling > 0 ? (
+        <PriceAlertModal
+          open={alertModalOpen}
+          onOpenChange={setAlertModalOpen}
+          tradeItemId={resolvedId}
+          productName={product.canonical_name}
+          currentMinCents={minSelling}
+          min30dCents={min30dCents}
+          availableRetailers={availableRetailers}
+          initialTargetCents={alertInitialCents}
+        />
+      ) : null}
+
+      {stickyOffer ? (
+        <div
+          data-testid="mobile-sticky-bar"
+          className="fixed inset-x-0 bottom-14 z-20 flex items-center justify-between gap-3 border-t border-slate-200 bg-white/95 px-4 py-2.5 backdrop-blur sm:hidden"
+        >
+          <div className="min-w-0">
+            <p className="price-pen text-sm font-bold leading-tight text-[#0F172A]">
+              Desde {formatPEN(stickyOffer.selling_price_cents)}
+            </p>
+            <p className="truncate text-xs text-[#475569]">
+              en {RETAILER_META[stickyOffer.retailer].label}
+            </p>
+          </div>
+          {resolvedQty > 0 ? (
+            <div className="flex items-center gap-1.5">
+              <Button
+                size="icon"
+                variant="secondary"
+                className="min-h-10 min-w-10"
+                aria-label={`Disminuir cantidad de ${product.canonical_name}`}
+                onClick={() => setQty(resolvedId, resolvedQty - 1)}
+              >
+                <Minus className="h-4 w-4" aria-hidden="true" />
+              </Button>
+              <span className="min-w-7 text-center text-sm font-bold tabular-nums">
+                {resolvedQty}
+              </span>
+              <Button
+                size="icon"
+                variant="secondary"
+                className="min-h-10 min-w-10"
+                aria-label={`Aumentar cantidad de ${product.canonical_name}`}
+                onClick={() => setQty(resolvedId, resolvedQty + 1)}
+              >
+                <Plus className="h-4 w-4" aria-hidden="true" />
+              </Button>
+            </div>
+          ) : (
+            <Button
+              size="sm"
+              variant="primary"
+              className="min-h-10 px-3.5"
+              onClick={() => addItem(resolvedId, 1, product.canonical_name)}
+            >
+              <Plus className="h-4 w-4" aria-hidden="true" />
+              <span>Lista</span>
+            </Button>
+          )}
+        </div>
       ) : null}
     </div>
   );

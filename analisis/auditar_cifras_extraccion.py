@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import argparse
 import csv
+import hashlib
 import json
 from pathlib import Path
 import re
@@ -57,7 +58,7 @@ def validate_report_links(report_text: str, base_dir: Path) -> list[str]:
         clean = target.strip().split("#", 1)[0].split("?", 1)[0]
         if not clean or clean.startswith(("http://", "https://", "mailto:")):
             continue
-        if not clean.endswith((".png", ".csv", ".md")):
+        if not clean.endswith((".png", ".csv", ".md", ".json")):
             continue
         resolved = (base_dir / clean).resolve()
         if not resolved.exists():
@@ -88,6 +89,7 @@ def validate_csv_against_db(
         )
 
     if not pairs:
+        errors.append(f"CSV has 0 data rows: {csv_path}")
         return errors
 
     con = duckdb.connect(str(db_path), read_only=True)
@@ -130,6 +132,9 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
     parser.add_argument("--db", type=Path, default=Path("data/historial.duckdb"))
     parser.add_argument("--target-dt", default="2026-12-01")
     parser.add_argument("--base-dir", type=Path, default=None)
+    parser.add_argument("--require-cifras", action="store_true")
+    parser.add_argument("--verify-closure", action="store_true")
+    parser.add_argument("--baseline-json", type=Path, default=None)
     return parser.parse_args(argv)
 
 
@@ -147,6 +152,8 @@ def main(argv: list[str] | None = None) -> int:
             print(f"ERROR: Report not found: {args.report}", file=sys.stderr)
             return 1
         report_text = args.report.read_text(encoding="utf-8")
+        if args.require_cifras and not CIFRA_RE.findall(report_text):
+            errors.append("Report has 0 <!-- cifra:... --> markers (--require-cifras)")
         base_dir = args.base_dir if args.base_dir is not None else args.report.parent
         errors.extend(validate_report_cifras(report_text, json_data))
         errors.extend(validate_report_links(report_text, base_dir))
@@ -155,6 +162,16 @@ def main(argv: list[str] | None = None) -> int:
         errors.append(f"CSV not found: {args.csv}")
     else:
         errors.extend(validate_csv_against_db(args.csv, args.db, args.target_dt))
+
+    if args.verify_closure:
+        if args.baseline_json is None or not args.baseline_json.exists():
+            errors.append("--verify-closure requires existing --baseline-json")
+        else:
+            expected_sha = hashlib.sha256(args.baseline_json.read_bytes()).hexdigest()
+            if json_data.get("baseline_sha256") != expected_sha:
+                errors.append(
+                    f"baseline_sha256 mismatch: json={json_data.get('baseline_sha256')} vs file={expected_sha}"
+                )
 
     if errors:
         for err in errors:

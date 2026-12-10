@@ -4,6 +4,8 @@ import argparse
 from collections import Counter
 import json
 import math
+from datetime import datetime, timezone
+import hashlib
 from pathlib import Path
 import sys
 from typing import Any
@@ -22,6 +24,7 @@ if str(ROOT_DIR) not in sys.path:
 from analisis.auditoria_extraccion_lib import (
     audit_bronze_vs_precios,
     build_today_review_list,
+    compare_audit_snapshots,
     run_duckdb_forensics,
     write_review_list_csv,
     write_review_list_md,
@@ -312,6 +315,9 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
     parser.add_argument("--target-dt", default="2026-12-01")
     parser.add_argument("--window-start", default="2026-11-26")
     parser.add_argument("--out-dir", type=Path, default=Path("docs/analisis"))
+    parser.add_argument("--tag", default="", help="Sufijo opcional para no sobrescribir artefactos base.")
+    parser.add_argument("--skip-review-list", action="store_true", help="Omite generar lista-revision-links CSV/MD.")
+    parser.add_argument("--baseline-json", type=Path, default=None, help="JSON baseline para generar comparacion_impacto.")
     return parser.parse_args(argv)
 
 
@@ -320,6 +326,7 @@ def main(argv: list[str] | None = None) -> int:
     assets_dir = args.out_dir / "assets"
     assets_dir.mkdir(parents=True, exist_ok=True)
 
+    tag_suffix = f"__{args.tag.strip()}" if args.tag.strip() else ""
     con = duckdb.connect(str(args.db), read_only=True)
     try:
         bronze_audit = audit_bronze_vs_precios(
@@ -332,23 +339,31 @@ def main(argv: list[str] | None = None) -> int:
             target_dt=args.target_dt,
             window_start=args.window_start,
         )
-        review_rows = build_today_review_list(
-            con=con,
-            bronze_audit=bronze_audit,
-            forensics=forensics,
-            target_dt=args.target_dt,
+        review_rows = (
+            []
+            if args.skip_review_list
+            else build_today_review_list(
+                con=con,
+                bronze_audit=bronze_audit,
+                forensics=forensics,
+                target_dt=args.target_dt,
+            )
         )
+        fichas_rule_versions = [
+            str(r[0]) for r in con.execute("SELECT DISTINCT version_reglas FROM fichas ORDER BY 1").fetchall()
+        ]
     finally:
         con.close()
 
-    csv_path = assets_dir / f"lista-revision-links-{args.target_dt}.csv"
-    md_path = args.out_dir / f"lista-revision-links-{args.target_dt}.md"
-    write_review_list_csv(review_rows, csv_path)
-    write_review_list_md(review_rows, md_path, target_dt=args.target_dt)
+    csv_path = assets_dir / f"lista-revision-links-{args.target_dt}{tag_suffix}.csv"
+    md_path = args.out_dir / f"lista-revision-links-{args.target_dt}{tag_suffix}.md"
+    if not args.skip_review_list:
+        write_review_list_csv(review_rows, csv_path)
+        write_review_list_md(review_rows, md_path, target_dt=args.target_dt)
 
-    fig01_path = assets_dir / "fig_aud01_distribucion_canal.png"
-    fig02_path = assets_dir / "fig_aud02_causas_precio_unitario.png"
-    fig03_path = assets_dir / "fig_aud03_al_peso_y_saltos.png"
+    fig01_path = assets_dir / f"fig_aud01_distribucion_canal{tag_suffix}.png"
+    fig02_path = assets_dir / f"fig_aud02_causas_precio_unitario{tag_suffix}.png"
+    fig03_path = assets_dir / f"fig_aud03_al_peso_y_saltos{tag_suffix}.png"
 
     _plot_fig01_distribucion_canal(args.db, args.target_dt, fig01_path)
     _plot_fig02_causas_precio_unitario(forensics, fig02_path)
@@ -357,7 +372,13 @@ def main(argv: list[str] | None = None) -> int:
     )
 
     priority_counts = dict(Counter(r.prioridad for r in review_rows))
-    payload = {
+    payload: dict[str, Any] = {
+        "meta": {
+            "tag": args.tag.strip() or None,
+            "target_dt": args.target_dt,
+            "fichas_rule_versions": fichas_rule_versions,
+            "generated_at": datetime.now(timezone.utc).isoformat(),
+        },
         "target_dt": args.target_dt,
         "window_start": args.window_start,
         "bronze_vs_precios": bronze_audit,
@@ -365,28 +386,53 @@ def main(argv: list[str] | None = None) -> int:
         "review_list_summary": {
             "total_links": len(review_rows),
             "por_prioridad": priority_counts,
-            "csv_path": str(csv_path),
-            "md_path": str(md_path),
+            "csv_path": csv_path.name if not args.skip_review_list else None,
+            "md_path": md_path.name if not args.skip_review_list else None,
         },
     }
-    json_path = assets_dir / f"auditoria_extraccion_{args.target_dt}.json"
+    json_path = assets_dir / f"auditoria_extraccion_{args.target_dt}{tag_suffix}.json"
     json_path.write_text(
         json.dumps(payload, indent=2, ensure_ascii=False, default=str),
         encoding="utf-8",
     )
 
+    if args.baseline_json is not None and args.baseline_json.exists():
+        b_bytes = args.baseline_json.read_bytes()
+        b_sha = hashlib.sha256(b_bytes).hexdigest()
+        b_payload = json.loads(b_bytes.decode("utf-8"))
+        con_cmp = duckdb.connect(str(args.db), read_only=True)
+        try:
+            cmp_payload = compare_audit_snapshots(
+                b_payload,
+                payload,
+                con=con_cmp,
+                target_dt=args.target_dt,
+                baseline_sha256=b_sha,
+            )
+        finally:
+            con_cmp.close()
+        cmp_path = assets_dir / f"comparacion_impacto_{args.target_dt}{tag_suffix}.json"
+        cmp_path.write_text(
+            json.dumps(cmp_payload, indent=2, ensure_ascii=False, default=str),
+            encoding="utf-8",
+        )
+
     print("=== Auditoria de extraccion de precios ===")
     print(f"Fecha objetivo: {args.target_dt} (ventana desde {args.window_start})")
+    total_disc = int(bronze_audit.get("payload_vs_bronze_mismatches", 0)) + int(
+        bronze_audit.get("bronze_vs_precios_mismatches", 0)
+    )
     print(
-        f"Bronze auditado: {bronze_audit.get('total_bronze_rows', 0):,} filas | "
-        f"Discrepancias: {bronze_audit.get('total_discrepancies', 0):,}"
+        f"Bronze auditado: {bronze_audit.get('total_audited', 0):,} filas | "
+        f"Discrepancias: {total_disc:,}"
     )
     pu_causes = forensics.get("precio_unitario", {}).get("por_causa", {})
     print(f"Causas raiz precio_unitario >= S/ 500: {pu_causes}")
-    print(
-        f"Links exportados: {len(review_rows)} "
-        f"(por prioridad: {priority_counts}) -> {md_path} y {csv_path}"
-    )
+    if not args.skip_review_list:
+        print(
+            f"Links exportados: {len(review_rows)} "
+            f"(por prioridad: {priority_counts}) -> {md_path} y {csv_path}"
+        )
     return 0
 
 

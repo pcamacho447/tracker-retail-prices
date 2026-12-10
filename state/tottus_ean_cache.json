@@ -8,6 +8,33 @@
     "pdp_checked": true,
     "updated_at": "2026-11-14T01:36:06.244031671Z"
   },
+  "113706451": {
+    "ean": null,
+    "available_qty": 24,
+    "in_stock": true,
+    "seller_sku_id": "42828871",
+    "source": "tottus_pdp_ssr",
+    "pdp_checked": true,
+    "updated_at": "2026-11-14T08:34:58.361352927Z"
+  },
+  "113708427": {
+    "ean": null,
+    "available_qty": 24,
+    "in_stock": true,
+    "seller_sku_id": "41137621",
+    "source": "tottus_pdp_ssr",
+    "pdp_checked": true,
+    "updated_at": "2026-11-14T08:34:58.361361347Z"
+  },
+  "113709314": {
+    "ean": null,
+    "available_qty": 10,
+    "in_stock": true,
+    "seller_sku_id": "40444878",
+    "source": "tottus_pdp_ssr",
+    "pdp_checked": true,
+    "updated_at": "2026-11-14T08:34:58.361362179Z"
+  },
   "115807116": {
     "ean": null,
     "available_qty": 24,
@@ -35,6 +62,87 @@
     "pdp_checked": true,
     "updated_at": "2026-11-14T01:36:06.244028Z"
   },
+  "129087754": {
+    "ean": null,
+    "available_qty": 24,
+    "in_stock": true,
+    "seller_sku_id": "43273656",
+    "source": "tottus_pdp_ssr",
+    "pdp_checked": true,
+    "updated_at": "2026-11-14T08:34:58.361353604Z"
+  },
+  "129087767": {
+    "ean": null,
+    "available_qty": 24,
+    "in_stock": true,
+    "seller_sku_id": "43273659",
+    "source": "tottus_pdp_ssr",
+    "pdp_checked": true,
+    "updated_at": "2026-11-14T08:34:58.361356206Z"
+  },
+  "129087768": {
+    "ean": null,
+    "available_qty": 24,
+    "in_stock": true,
+    "seller_sku_id": "43273657",
+    "source": "tottus_pdp_ssr",
+    "pdp_checked": true,
+    "updated_at": "2026-11-14T08:34:58.361356689Z"
+  },
+  "129087922": {
+    "ean": null,
+    "available_qty": 24,
+    "in_stock": true,
+    "seller_sku_id": "43273629",
+    "source": "tottus_pdp_ssr",
+    "pdp_checked": true,
+    "updated_at": "2026-11-14T08:34:58.361362439Z"
+  },
+  "129087925": {
+    "ean": null,
+    "available_qty": 24,
+    "in_stock": true,
+    "seller_sku_id": "43273630",
+    "source": "tottus_pdp_ssr",
+    "pdp_checked": true,
+    "updated_at": "2026-11-14T08:34:58.361346043Z"
+  },
+  "129087926": {
+    "ean": null,
+    "available_qty": 10,
+    "in_stock": true,
+    "seller_sku_id": "43273631",
+    "source": "tottus_pdp_ssr",
+    "pdp_checked": true,
+    "updated_at": "2026-11-14T08:34:58.361359037Z"
+  },
+  "129087931": {
+    "ean": null,
+    "available_qty": 24,
+    "in_stock": true,
+    "seller_sku_id": "43273634",
+    "source": "tottus_pdp_ssr",
+    "pdp_checked": true,
+    "updated_at": "2026-11-14T08:34:58.361352636Z"
+  },
+  "129087937": {
+    "ean": null,
+    "available_qty": 24,
+    "in_stock": true,
+    "seller_sku_id": "43273632",
+    "source": "tottus_pdp_ssr",
+    "pdp_checked": true,
+    "updated_at": "2026-11-14T08:34:58.361361091Z"
+  },
+  "129087940": {
+    "ean": null,
+    "available_qty": 10,
+    "in_stock": true,
+    "seller_sku_id": "43273633",
+    "source": "tottus_pdp_ssr",
+    "pdp_checked": true,
+    "updated_at": "2026-11-14T08:34:58.361355272Z"
+  },
   "129729731": {
     "ean": null,
     "available_qty": 24,
@@ -43,6 +151,60 @@
     "source": "tottus_pdp_ssr",
     "pdp_checked": true,
     "updated_at": "2026-11-14T01:36:06.244031078Z"
+  },
+  "130135919": {
+    "ean": null,
+    "available_qty": 24,
+    "in_stock": true,
+    "seller_sku_id": "43314212",
+    "source": "tottus_pdp_ssr",
+    "pdp_checked": true,
+    "updated_at": "2026-11-14T08:34:58.361354268Z"
+  },
+  "130135921": {
+    "ean": null,
+    "available_qty": 24,
+    "in_stock": true,
+    "seller_sku_id": "43314211",
+    "source": "tottus_pdp_ssr",
+    "pdp_checked": true,
+    "updated_at": "2026-11-14T08:34:58.361360278Z"
+  },
+  "130135935": {
+    "ean": null,
+    "available_qty": 24,
+    "in_stock": true,
+    "seller_sku_id": "43314214",
+    "source": "tottus_pdp_ssr",
+    "pdp_checked": true,
+    "updated_at": "2026-11-14T08:34:58.361355567Z"
+  },
+  "130326765": {
+    "ean": null,
+    "available_qty": 24,
+    "in_stock": true,
+    "seller_sku_id": "43323185",
+    "source": "tottus_pdp_ssr",
+    "pdp_checked": true,
+    "updated_at": "2026-11-14T08:34:58.361353340Z"
+  },
+  "138656507": {
+    "ean": null,
+    "available_qty": 24,
+    "in_stock": true,
+    "seller_sku_id": "43438960",
+    "source": "tottus_pdp_ssr",
+    "pdp_checked": true,
+    "updated_at": "2026-11-14T08:34:58.361354804Z"
+  },
+  "144752508": {
+    "ean": null,
+    "available_qty": 24,
+    "in_stock": true,
+    "seller_sku_id": "43545495",
+    "source": "tottus_pdp_ssr",
+    "pdp_checked": true,
+    "updated_at": "2026-11-14T08:34:58.361360561Z"
   },
   "144752516": {
     "ean": null,
@@ -53,6 +215,60 @@
     "pdp_checked": true,
     "updated_at": "2026-11-14T01:36:06.244026728Z"
   },
+  "144752519": {
+    "ean": null,
+    "available_qty": 24,
+    "in_stock": true,
+    "seller_sku_id": "43545496",
+    "source": "tottus_pdp_ssr",
+    "pdp_checked": true,
+    "updated_at": "2026-11-14T08:34:58.361347539Z"
+  },
+  "144752522": {
+    "ean": null,
+    "available_qty": 24,
+    "in_stock": true,
+    "seller_sku_id": "43545498",
+    "source": "tottus_pdp_ssr",
+    "pdp_checked": true,
+    "updated_at": "2026-11-14T08:34:58.361353145Z"
+  },
+  "144752538": {
+    "ean": null,
+    "available_qty": 24,
+    "in_stock": true,
+    "seller_sku_id": "43545497",
+    "source": "tottus_pdp_ssr",
+    "pdp_checked": true,
+    "updated_at": "2026-11-14T08:34:58.361357270Z"
+  },
+  "144942677": {
+    "ean": null,
+    "available_qty": 24,
+    "in_stock": true,
+    "seller_sku_id": "43548145",
+    "source": "tottus_pdp_ssr",
+    "pdp_checked": true,
+    "updated_at": "2026-11-14T08:34:58.361356974Z"
+  },
+  "144942691": {
+    "ean": null,
+    "available_qty": 24,
+    "in_stock": true,
+    "seller_sku_id": "43548149",
+    "source": "tottus_pdp_ssr",
+    "pdp_checked": true,
+    "updated_at": "2026-11-14T08:34:58.361353992Z"
+  },
+  "144942699": {
+    "ean": null,
+    "available_qty": 24,
+    "in_stock": true,
+    "seller_sku_id": "43548147",
+    "source": "tottus_pdp_ssr",
+    "pdp_checked": true,
+    "updated_at": "2026-11-14T08:34:58.361358798Z"
+  },
   "144942713": {
     "ean": null,
     "available_qty": 24,
@@ -61,6 +277,96 @@
     "source": "tottus_pdp_ssr",
     "pdp_checked": true,
     "updated_at": "2026-11-14T01:36:06.244025351Z"
+  },
+  "144942882": {
+    "ean": null,
+    "available_qty": 24,
+    "in_stock": true,
+    "seller_sku_id": "43548143",
+    "source": "tottus_pdp_ssr",
+    "pdp_checked": true,
+    "updated_at": "2026-11-14T08:34:58.361357981Z"
+  },
+  "144942888": {
+    "ean": null,
+    "available_qty": 24,
+    "in_stock": true,
+    "seller_sku_id": "43548139",
+    "source": "tottus_pdp_ssr",
+    "pdp_checked": true,
+    "updated_at": "2026-11-14T08:34:58.361360004Z"
+  },
+  "144942890": {
+    "ean": null,
+    "available_qty": 24,
+    "in_stock": true,
+    "seller_sku_id": "43548144",
+    "source": "tottus_pdp_ssr",
+    "pdp_checked": true,
+    "updated_at": "2026-11-14T08:34:58.361358520Z"
+  },
+  "144942894": {
+    "ean": null,
+    "available_qty": 24,
+    "in_stock": true,
+    "seller_sku_id": "43548142",
+    "source": "tottus_pdp_ssr",
+    "pdp_checked": true,
+    "updated_at": "2026-11-14T08:34:58.361356434Z"
+  },
+  "144942896": {
+    "ean": null,
+    "available_qty": 3,
+    "in_stock": true,
+    "seller_sku_id": "43548141",
+    "source": "tottus_pdp_ssr",
+    "pdp_checked": true,
+    "updated_at": "2026-11-14T08:34:58.361357707Z"
+  },
+  "144942900": {
+    "ean": null,
+    "available_qty": 9,
+    "in_stock": true,
+    "seller_sku_id": "43548140",
+    "source": "tottus_pdp_ssr",
+    "pdp_checked": true,
+    "updated_at": "2026-11-14T08:34:58.361359300Z"
+  },
+  "144946381": {
+    "ean": null,
+    "available_qty": 24,
+    "in_stock": true,
+    "seller_sku_id": "43548268",
+    "source": "tottus_pdp_ssr",
+    "pdp_checked": true,
+    "updated_at": "2026-11-14T08:34:58.361358266Z"
+  },
+  "145796765": {
+    "ean": null,
+    "available_qty": 24,
+    "in_stock": true,
+    "seller_sku_id": "43554981",
+    "source": "tottus_pdp_ssr",
+    "pdp_checked": true,
+    "updated_at": "2026-11-14T08:34:58.361355920Z"
+  },
+  "145796790": {
+    "ean": null,
+    "available_qty": 24,
+    "in_stock": true,
+    "seller_sku_id": "43554982",
+    "source": "tottus_pdp_ssr",
+    "pdp_checked": true,
+    "updated_at": "2026-11-14T08:34:58.361359539Z"
+  },
+  "148088542": {
+    "ean": null,
+    "available_qty": 24,
+    "in_stock": true,
+    "seller_sku_id": "43583534",
+    "source": "tottus_pdp_ssr",
+    "pdp_checked": true,
+    "updated_at": "2026-11-14T08:34:58.361362683Z"
   },
   "148636944": {
     "ean": null,
@@ -79,5 +385,50 @@
     "source": "tottus_pdp_ssr",
     "pdp_checked": true,
     "updated_at": "2026-11-14T01:36:06.244027683Z"
+  },
+  "153527557": {
+    "ean": null,
+    "available_qty": 24,
+    "in_stock": true,
+    "seller_sku_id": "43674669",
+    "source": "tottus_pdp_ssr",
+    "pdp_checked": true,
+    "updated_at": "2026-11-14T08:34:58.361347813Z"
+  },
+  "153527576": {
+    "ean": null,
+    "available_qty": 24,
+    "in_stock": true,
+    "seller_sku_id": "43674668",
+    "source": "tottus_pdp_ssr",
+    "pdp_checked": true,
+    "updated_at": "2026-11-14T08:34:58.361361602Z"
+  },
+  "153527632": {
+    "ean": null,
+    "available_qty": 10,
+    "in_stock": true,
+    "seller_sku_id": "43674667",
+    "source": "tottus_pdp_ssr",
+    "pdp_checked": true,
+    "updated_at": "2026-11-14T08:34:58.361360818Z"
+  },
+  "153649962": {
+    "ean": null,
+    "available_qty": 2,
+    "in_stock": true,
+    "seller_sku_id": "43680438",
+    "source": "tottus_pdp_ssr",
+    "pdp_checked": true,
+    "updated_at": "2026-11-14T08:34:58.361361871Z"
+  },
+  "155338891": {
+    "ean": null,
+    "available_qty": 24,
+    "in_stock": true,
+    "seller_sku_id": "43707938",
+    "source": "tottus_pdp_ssr",
+    "pdp_checked": true,
+    "updated_at": "2026-11-14T08:34:58.361354572Z"
   }
 }

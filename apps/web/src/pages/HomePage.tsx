@@ -1,15 +1,19 @@
 import { useQuery } from "@tanstack/react-query";
 import { Link, useNavigate, useSearch } from "@tanstack/react-router";
-import { Plus, Search, SlidersHorizontal, TrendingDown, X } from "lucide-react";
+import { Search, SlidersHorizontal, TrendingDown, X } from "lucide-react";
 import { useEffect, useState } from "react";
 
 import { fetchDeals, fetchMeta, fetchSearch, type Retailer } from "@/api/client";
+import { AdSlot } from "@/components/AdSlot";
+import { CategoryStrip } from "@/components/CategoryStrip";
+import { ProductCard } from "@/components/ProductCard";
 import { ProductImage } from "@/components/ProductImage";
 import { RetailerBadge } from "@/components/RetailerBadge";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { FilterDrawer } from "@/components/ui/drawer";
 import { ALL_RETAILERS, formatDropPct, formatPEN, RETAILER_META } from "@/lib/format";
+import { useDocumentMeta } from "@/lib/seo";
 import type { HomeSearchParams } from "@/router";
 import { useBasketStore } from "@/store/basketStore";
 
@@ -23,6 +27,7 @@ export function HomePage() {
 
   const itemsInBasket = useBasketStore((s) => s.items);
   const addItem = useBasketStore((s) => s.addItem);
+  const setQty = useBasketStore((s) => s.setQty);
 
   useEffect(() => {
     setInputVal(search.q ?? "");
@@ -92,6 +97,29 @@ export function HomePage() {
     });
   };
 
+  const activeDepartmentLabel = search.department
+    ? (metaQuery.data?.departments.find((d) => d.slug === search.department)?.label ??
+      search.department)
+    : undefined;
+
+  const trimmedQuery = (search.q ?? "").trim();
+  const seoTitle = trimmedQuery
+    ? `Resultados para "${trimmedQuery}" en supermercados`
+    : activeDepartmentLabel
+      ? `Precios de ${activeDepartmentLabel} en supermercados`
+      : "Comparador de Supermercados en Perú";
+  const seoDescription = trimmedQuery
+    ? `Compara precios de ${trimmedQuery} en PlazaVea, Metro, Wong y Tottus en Perú.`
+    : activeDepartmentLabel
+      ? `Compara precios de ${activeDepartmentLabel} en PlazaVea, Metro, Wong y Tottus en Perú.`
+      : "Compara precios reales en PlazaVea, Metro, Wong y Tottus en Perú. Detecta descuentos reales frente a la mediana de 30 días y optimiza tu lista de compras.";
+
+  useDocumentMeta({
+    title: seoTitle,
+    description: seoDescription,
+    canonicalPath: "/",
+  });
+
   const activeFilterCount = [
     search.department,
     search.retailer,
@@ -100,6 +128,12 @@ export function HomePage() {
     search.has_promo ? "1" : undefined,
     search.has_real_drop ? "1" : undefined,
   ].filter(Boolean).length;
+
+  const isDiscoveryMode =
+    !search.q &&
+    activeFilterCount === 0 &&
+    search.page === 1 &&
+    search.sort === "relevance";
 
   const filterContent = (
     <div className="space-y-5">
@@ -205,6 +239,12 @@ export function HomePage() {
           <p className="mt-1.5 text-sm text-[#475569]">
             PlazaVea, Metro, Wong y Tottus en un solo lugar. Detecta descuentos reales vs mediana de 30 días y optimiza tu lista.
           </p>
+          {metaQuery.data ? (
+            <p className="mt-2 text-xs font-medium text-[#475569] tabular-nums">
+              4 supermercados · {metaQuery.data.trade_items.toLocaleString("es-PE")} productos ·{" "}
+              {metaQuery.data.comparable_2plus.toLocaleString("es-PE")} comparables
+            </p>
+          ) : null}
         </div>
 
         <form
@@ -262,12 +302,128 @@ export function HomePage() {
         </div>
       </section>
 
+      <CategoryStrip
+        departments={metaQuery.data?.departments ?? []}
+        activeSlug={search.department}
+        onSelect={(slug) => updateSearch({ department: slug })}
+      />
+
       <div className="flex items-start gap-6">
         <aside className="hidden w-64 shrink-0 rounded-xl border border-slate-200 bg-white p-4 md:block">
           {filterContent}
+          {searchQuery.data && searchQuery.data.items.length > 0 && !searchQuery.isError ? (
+            <AdSlot slotId="home-sidebar" variant="sidebar" className="mt-5" />
+          ) : null}
         </aside>
 
         <div className="min-w-0 flex-1 space-y-6">
+          {isDiscoveryMode ? (
+            <>
+              <section aria-label="Bajadas reales de hoy" className="space-y-3">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div className="flex items-center gap-2">
+                    <TrendingDown className="h-5 w-5 text-[#047857]" aria-hidden="true" />
+                    <h2 className="text-lg font-bold text-[#0F172A]">
+                      Bajadas reales de hoy
+                    </h2>
+                  </div>
+                  <Link
+                    to="/ofertas"
+                    className="inline-flex min-h-11 sm:min-h-9 items-center rounded-lg px-3 text-sm font-semibold text-[#0F766E] transition-colors hover:bg-[#F0FDFA]"
+                  >
+                    Ver todas las bajadas →
+                  </Link>
+                </div>
+                <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3">
+                  {(dealsQuery.data?.items ?? []).slice(0, 6).map((deal) => (
+                    <article
+                      key={`${deal.trade_item_id}-${deal.retailer}`}
+                      className="flex flex-col justify-between rounded-xl border border-slate-200 bg-white p-3.5"
+                    >
+                      <div className="flex gap-3">
+                        <ProductImage
+                          src={deal.image_thumb_url}
+                          departmentSlug={deal.department_slug}
+                          alt={deal.canonical_name}
+                          className="h-20 w-20 shrink-0 border border-slate-100"
+                        />
+                        <div className="min-w-0 flex-1">
+                          <div className="mb-1 flex flex-wrap items-center gap-1.5">
+                            <RetailerBadge retailer={deal.retailer} />
+                            <Badge className="price-pen border border-[#A7F3D0] bg-[#ECFDF5] text-[#047857]">
+                              {formatDropPct(deal.drop_vs_median_pct)}
+                            </Badge>
+                          </div>
+                          <Link
+                            to="/producto/$tradeItemId"
+                            params={{ tradeItemId: deal.trade_item_id }}
+                            className="line-clamp-2 text-sm font-semibold text-[#0F172A] hover:text-[#0F766E]"
+                          >
+                            {deal.canonical_name}
+                          </Link>
+                        </div>
+                      </div>
+
+                      <div className="mt-3 flex items-end justify-between border-t border-slate-100 pt-2.5">
+                        <div>
+                          <span className="text-xs text-[#475569]">
+                            Mediana 30d:{" "}
+                            <span className="price-pen line-through">
+                              {formatPEN(deal.ref_price_cents ?? deal.median_30d_cents)}
+                            </span>{" "}
+                            ({deal.n_obs_30d}d)
+                          </span>
+                          <p className="price-pen text-base font-bold text-[#0F172A]">
+                            {formatPEN(deal.selling_price_cents)}
+                          </p>
+                        </div>
+                        <Button
+                          size="sm"
+                          variant="secondary"
+                          onClick={() => addItem(deal.trade_item_id, 1, deal.canonical_name)}
+                        >
+                          + Lista
+                        </Button>
+                      </div>
+                    </article>
+                  ))}
+                </div>
+              </section>
+
+              <section
+                aria-label="Canastas listas en 1 clic"
+                className="flex flex-col gap-3 rounded-xl border border-slate-200 bg-[#F0FDFA] p-4 sm:flex-row sm:items-center sm:justify-between"
+              >
+                <p className="text-sm font-semibold text-[#0F172A]">
+                  ¿Compras de la semana? Prueba una canasta lista en 1 clic
+                </p>
+                <div className="flex flex-wrap gap-2">
+                  {(
+                    [
+                      ["canasta-basica", "Canasta Básica INEI"],
+                      ["desayuno", "Desayuno"],
+                      ["limpieza", "Limpieza"],
+                      ["bebe", "Bebé"],
+                    ] as const
+                  ).map(([id, label]) => (
+                    <Link
+                      key={id}
+                      to="/lista"
+                      search={{ preset: id }}
+                      className="inline-flex min-h-11 sm:min-h-10 items-center rounded-lg border border-slate-300 bg-white px-3 text-xs sm:text-sm font-medium text-[#0F172A] transition-colors hover:border-[#0F766E] hover:bg-slate-50"
+                    >
+                      {label}
+                    </Link>
+                  ))}
+                </div>
+              </section>
+            </>
+          ) : null}
+
+          {searchQuery.data && searchQuery.data.items.length >= 3 && !searchQuery.isError ? (
+            <AdSlot slotId="home-in-feed" variant="in-feed" />
+          ) : null}
+
           <div className="flex flex-wrap items-center justify-between gap-3">
             <div className="flex items-center gap-2">
               <Button
@@ -326,14 +482,25 @@ export function HomePage() {
                 </button>
               ) : null}
               {search.department ? (
-                <button
-                  type="button"
-                  onClick={() => updateSearch({ department: undefined })}
-                  className="inline-flex items-center gap-1 rounded-full bg-slate-200 px-3 py-1 text-xs font-medium text-[#0F172A] cursor-pointer"
-                >
-                  <span>Depto: {search.department}</span>
-                  <X className="h-3.5 w-3.5" aria-hidden="true" />
-                </button>
+                <>
+                  <button
+                    type="button"
+                    onClick={() => updateSearch({ department: undefined })}
+                    className="inline-flex items-center gap-1 rounded-full bg-slate-200 px-3 py-1 text-xs font-medium text-[#0F172A] cursor-pointer"
+                  >
+                    <span>Depto: {activeDepartmentLabel}</span>
+                    <X className="h-3.5 w-3.5" aria-hidden="true" />
+                  </button>
+                  {activeDepartmentLabel ? (
+                    <Link
+                      to="/categoria/$slug"
+                      params={{ slug: search.department }}
+                      className="inline-flex items-center text-xs font-semibold text-[#0F766E] hover:underline"
+                    >
+                      Ver página de {activeDepartmentLabel} →
+                    </Link>
+                  ) : null}
+                </>
               ) : null}
               {search.only_comparable ? (
                 <button
@@ -378,70 +545,16 @@ export function HomePage() {
             </div>
           ) : null}
 
-          <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3">
-            {(searchQuery.data?.items ?? []).map((item) => {
-              const inListQty = itemsInBasket[item.trade_item_id]?.qty ?? 0;
-              return (
-                <article
-                  key={item.trade_item_id}
-                  className="flex flex-col justify-between rounded-xl border border-slate-200 bg-white p-3.5"
-                >
-                  <div>
-                    <Link
-                      to="/producto/$tradeItemId"
-                      params={{ tradeItemId: item.trade_item_id }}
-                      className="block"
-                    >
-                      <ProductImage
-                        src={item.image_thumb_url}
-                        fallbackUrls={item.fallback_image_urls}
-                        departmentSlug={item.department_slug}
-                        alt={item.canonical_name}
-                        className="mb-3 border border-slate-100"
-                      />
-                      <div className="mb-1.5 flex flex-wrap items-center gap-1.5">
-                        <Badge className="bg-slate-100 text-[#0F172A]">
-                          {item.n_retailers} {item.n_retailers === 1 ? "tienda" : "tiendas"}
-                        </Badge>
-                        {item.has_real_drop && item.best_drop_pct != null ? (
-                          <Badge className="bg-[#DCFCE7] text-[#15803D]">
-                            {formatDropPct(item.best_drop_pct)}
-                          </Badge>
-                        ) : null}
-                      </div>
-                      <h2 className="line-clamp-2 text-sm font-semibold text-[#0F172A] hover:text-[#0F766E]">
-                        {item.canonical_name}
-                      </h2>
-                    </Link>
-                    {item.brand ? (
-                      <p className="mt-0.5 text-xs text-[#475569]">{item.brand}</p>
-                    ) : null}
-                  </div>
-
-                  <div className="mt-3 flex items-end justify-between gap-2 border-t border-slate-100 pt-3">
-                    <div>
-                      <p className="text-xs text-[#475569]">Desde</p>
-                      <p className="text-lg font-bold text-[#0F172A] tabular-nums">
-                        {formatPEN(item.min_selling_cents)}
-                      </p>
-                      {item.min_effective_cents < item.min_selling_cents ? (
-                        <p className="text-[11px] font-medium text-[#0F766E] tabular-nums">
-                          Con tarjeta/promo: {formatPEN(item.min_effective_cents)}
-                        </p>
-                      ) : null}
-                    </div>
-                    <Button
-                      size="sm"
-                      variant={inListQty > 0 ? "secondary" : "primary"}
-                      onClick={() => addItem(item.trade_item_id, 1)}
-                    >
-                      <Plus className="h-4 w-4" aria-hidden="true" />
-                      <span>{inListQty > 0 ? `En lista (${inListQty})` : "Lista"}</span>
-                    </Button>
-                  </div>
-                </article>
-              );
-            })}
+          <div className="grid grid-cols-2 gap-2.5 sm:gap-4 lg:grid-cols-3">
+            {(searchQuery.data?.items ?? []).map((item) => (
+              <ProductCard
+                key={item.trade_item_id}
+                item={item}
+                qtyInList={itemsInBasket[item.trade_item_id]?.qty ?? 0}
+                onAdd={addItem}
+                onSetQty={setQty}
+              />
+            ))}
           </div>
 
           {searchQuery.data && searchQuery.data.total > 24 ? (
@@ -467,78 +580,6 @@ export function HomePage() {
               </Button>
             </div>
           ) : null}
-
-          <section aria-label="Bajadas reales de hoy" className="space-y-3 pt-2">
-            <div className="flex items-center gap-2">
-              <TrendingDown className="h-5 w-5 text-[#15803D]" aria-hidden="true" />
-              <h2 className="text-lg font-bold text-[#0F172A]">
-                Bajadas reales de hoy
-              </h2>
-            </div>
-            <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3">
-              {(dealsQuery.data?.items ?? []).map((deal) => (
-                <article
-                  key={`${deal.trade_item_id}-${deal.retailer}`}
-                  className="flex flex-col justify-between rounded-xl border border-slate-200 bg-white p-3.5"
-                >
-                  <div className="flex gap-3">
-                    <ProductImage
-                      src={deal.image_thumb_url}
-                      departmentSlug={deal.department_slug}
-                      alt={deal.canonical_name}
-                      className="h-20 w-20 shrink-0 border border-slate-100"
-                    />
-                    <div className="min-w-0 flex-1">
-                      <div className="mb-1 flex flex-wrap items-center gap-1.5">
-                        <RetailerBadge retailer={deal.retailer} />
-                        <Badge className="bg-[#DCFCE7] text-[#15803D] tabular-nums">
-                          {formatDropPct(deal.drop_vs_median_pct)}
-                        </Badge>
-                        {deal.deal_tier === "new_low" || deal.is_new_30d_low ? (
-                          <Badge className="bg-[#CCFBF1] text-[#0F766E]">
-                            Mínimo 30d
-                          </Badge>
-                        ) : (
-                          <Badge className="bg-amber-100 text-[#B45309]">
-                            Volvió a oferta
-                          </Badge>
-                        )}
-                      </div>
-                      <Link
-                        to="/producto/$tradeItemId"
-                        params={{ tradeItemId: deal.trade_item_id }}
-                        className="line-clamp-2 text-sm font-semibold text-[#0F172A] hover:text-[#0F766E]"
-                      >
-                        {deal.canonical_name}
-                      </Link>
-                    </div>
-                  </div>
-
-                  <div className="mt-3 flex items-end justify-between border-t border-slate-100 pt-2.5">
-                    <div className="tabular-nums">
-                      <span className="text-xs text-[#475569]">
-                        Mediana 30d:{" "}
-                        <span className="line-through">
-                          {formatPEN(deal.ref_price_cents ?? deal.median_30d_cents)}
-                        </span>{" "}
-                        ({deal.n_obs_30d}d)
-                      </span>
-                      <p className="text-base font-bold text-[#0F172A]">
-                        {formatPEN(deal.selling_price_cents)}
-                      </p>
-                    </div>
-                    <Button
-                      size="sm"
-                      variant="secondary"
-                      onClick={() => addItem(deal.trade_item_id, 1)}
-                    >
-                      + Lista
-                    </Button>
-                  </div>
-                </article>
-              ))}
-            </div>
-          </section>
         </div>
       </div>
 

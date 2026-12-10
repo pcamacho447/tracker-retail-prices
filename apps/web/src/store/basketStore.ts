@@ -8,6 +8,7 @@ export type CardKey = "oh" | "cmr" | "cencosud";
 export type PersistedBasketItem = {
   qty: number;
   addedAt: string;
+  name?: string;
 };
 
 export type PersistedBasketState = {
@@ -22,10 +23,14 @@ export type PersistedBasketState = {
 };
 
 export type BasketStore = PersistedBasketState & {
-  addItem: (tradeItemId: string, qty?: number) => void;
+  addItem: (tradeItemId: string, qty?: number, name?: string) => void;
   setQty: (tradeItemId: string, qty: number) => void;
   removeItem: (tradeItemId: string) => void;
-  replaceItem: (oldId: string, newId: string) => void;
+  replaceItem: (oldId: string, newId: string, newName?: string) => void;
+  loadItems: (
+    entries: Array<{ id: string; qty: number; name?: string }>,
+    mode?: "replace" | "merge",
+  ) => void;
   toggleCard: (card: CardKey) => void;
   setCard: (card: CardKey, enabled: boolean) => void;
   setIncludeListedUnknown: (val: boolean) => void;
@@ -63,6 +68,9 @@ export function migrateBasketState(
     cleanItems[tid] = {
       qty: clampQty(q),
       addedAt: typeof obj.addedAt === "string" ? obj.addedAt : new Date().toISOString(),
+      ...(typeof obj.name === "string" && obj.name.trim().length > 0
+        ? { name: obj.name.trim() }
+        : {}),
     };
   }
 
@@ -98,16 +106,21 @@ export const useBasketStore = create<BasketStore>()(
   persist(
     (set) => ({
       ...DEFAULT_STATE,
-      addItem: (tradeItemId, qty = 1) =>
+      addItem: (tradeItemId, qty = 1, name) =>
         set((state) => {
           const existing = state.items[tradeItemId];
           const nextQty = clampQty((existing?.qty ?? 0) + qty);
+          const resolvedName =
+            typeof name === "string" && name.trim().length > 0
+              ? name.trim()
+              : existing?.name;
           return {
             items: {
               ...state.items,
               [tradeItemId]: {
                 qty: nextQty,
                 addedAt: existing?.addedAt ?? new Date().toISOString(),
+                ...(resolvedName ? { name: resolvedName } : {}),
               },
             },
           };
@@ -126,6 +139,7 @@ export const useBasketStore = create<BasketStore>()(
               [tradeItemId]: {
                 qty: clampQty(qty),
                 addedAt: existing?.addedAt ?? new Date().toISOString(),
+                ...(existing?.name ? { name: existing.name } : {}),
               },
             },
           };
@@ -136,18 +150,50 @@ export const useBasketStore = create<BasketStore>()(
           delete next[tradeItemId];
           return { items: next };
         }),
-      replaceItem: (oldId, newId) =>
+      replaceItem: (oldId, newId, newName) =>
         set((state) => {
           const existingOld = state.items[oldId];
           const qty = existingOld?.qty ?? 1;
           const next = { ...state.items };
           delete next[oldId];
           const existingNew = next[newId];
+          const resolvedName =
+            typeof newName === "string" && newName.trim().length > 0
+              ? newName.trim()
+              : existingNew?.name;
           next[newId] = {
             qty: clampQty((existingNew?.qty ?? 0) + qty),
             addedAt: existingNew?.addedAt ?? new Date().toISOString(),
+            ...(resolvedName ? { name: resolvedName } : {}),
           };
           return { items: next };
+        }),
+      loadItems: (entries, mode = "replace") =>
+        set((state) => {
+          const now = new Date().toISOString();
+          const base: Record<string, PersistedBasketItem> =
+            mode === "merge" ? { ...state.items } : {};
+          for (const entry of entries) {
+            const id = typeof entry.id === "string" ? entry.id.trim() : "";
+            if (!id || !Number.isFinite(entry.qty) || entry.qty <= 0) continue;
+            const prevBase = base[id];
+            const prevState = state.items[id];
+            const clampedEntryQty = clampQty(entry.qty);
+            const nextQty = prevBase
+              ? clampQty(prevBase.qty + clampedEntryQty)
+              : clampedEntryQty;
+            const addedAt = prevBase?.addedAt ?? prevState?.addedAt ?? now;
+            const resolvedName =
+              typeof entry.name === "string" && entry.name.trim().length > 0
+                ? entry.name.trim()
+                : (prevBase?.name ?? prevState?.name);
+            base[id] = {
+              qty: nextQty,
+              addedAt,
+              ...(resolvedName ? { name: resolvedName } : {}),
+            };
+          }
+          return { items: base };
         }),
       toggleCard: (card) =>
         set((state) => ({

@@ -12,6 +12,12 @@ export function RetailerBadge({
 }) {
   const meta = RETAILER_META[retailer];
   return (
-    <Badge className={cn(meta.badgeClass, className)}>{meta.label}</Badge>
+    <Badge className={cn("rounded-full", meta.badgeClass, className)}>
+      <span
+        className={cn("mr-1.5 h-2 w-2 rounded-full shrink-0", meta.dotClass)}
+        aria-hidden="true"
+      />
+      {meta.label}
+    </Badge>
   );
 }

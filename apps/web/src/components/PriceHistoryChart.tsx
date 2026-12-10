@@ -33,6 +33,7 @@ import {
 type PriceHistoryChartProps = {
   tradeItemId: string;
   offers: OfferDetail[];
+  onRequestAlert?: (suggestedCents: number) => void;
 };
 
 type TimeframeOption = "7" | "30" | "90" | "all";
@@ -40,6 +41,7 @@ type TimeframeOption = "7" | "30" | "90" | "all";
 export default function PriceHistoryChart({
   tradeItemId,
   offers,
+  onRequestAlert,
 }: PriceHistoryChartProps) {
   const [view, setView] = useState<"stock" | "bars">("stock");
   const [timeframe, setTimeframe] = useState<TimeframeOption>("90");
@@ -133,6 +135,16 @@ export default function PriceHistoryChart({
         .filter((s): s is NonNullable<typeof s> => s !== null),
     [points, activeRetailers, offersByRetailer],
   );
+
+  const validOfferPrices = offers
+    .map((o) => o.selling_price_cents)
+    .filter((c) => Number.isFinite(c) && c > 0);
+  const minValidOfferCents =
+    validOfferPrices.length > 0 ? Math.min(...validOfferPrices) : null;
+  const suggestedAlertCents =
+    minValidOfferCents != null && minValidOfferCents > 1
+      ? Math.min(minValidOfferCents - 1, Math.max(1, Math.round(minValidOfferCents * 0.9)))
+      : null;
 
   return (
     <section
@@ -626,6 +638,20 @@ export default function PriceHistoryChart({
           )}
         </>
       )}
+      {onRequestAlert && suggestedAlertCents != null ? (
+        <div className="mt-4 flex flex-wrap items-center justify-between gap-2 rounded-lg border border-slate-200 bg-slate-50 px-3.5 py-2.5">
+          <span className="text-xs font-medium text-[#475569]">
+            ¿Esperas un mejor precio?
+          </span>
+          <button
+            type="button"
+            onClick={() => onRequestAlert(suggestedAlertCents)}
+            className="price-pen inline-flex min-h-10 items-center gap-1.5 rounded-lg border border-[#5EEAD4] bg-white px-3 text-xs font-semibold text-[#0F766E] transition-colors hover:bg-[#F0FDFA] cursor-pointer"
+          >
+            Avísame si baja de {formatPEN(suggestedAlertCents)}
+          </button>
+        </div>
+      ) : null}
     </section>
   );
 }

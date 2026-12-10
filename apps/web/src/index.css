@@ -4,23 +4,63 @@
 @theme {
   --color-canvas: #F8FAFC;
   --color-surface: #FFFFFF;
+  --color-surface-subtle: #F1F5F9;
+  --color-border: #E2E8F0;
   --color-ink: #0F172A;
   --color-muted: #475569;
+  --color-subtle: #64748B;
+
   --color-primary: #0F766E;
-  --color-savings: #15803D;
+  --color-primary-hover: #115E59;
+  --color-primary-soft: #F0FDFA;
+  --color-primary-ring: #14B8A6;
+
+  --color-deal-fg: #047857;
+  --color-deal-bg: #ECFDF5;
+  --color-deal-border: #A7F3D0;
+
+  --color-fake-fg: #B91C1C;
+  --color-fake-bg: #FEF2F2;
+  --color-fake-border: #FECACA;
+
+  --color-card-fg: #4338CA;
+  --color-card-bg: #EEF2FF;
+  --color-card-border: #C7D2FE;
+
+  --color-promo-fg: #92400E;
+  --color-promo-bg: #FFFBEB;
+  --color-promo-border: #FDE68A;
+
+  --color-best-fg: #0F766E;
+  --color-best-bg: #F0FDFA;
+  --color-best-border: #5EEAD4;
 
   --color-plazavea: #DC2626;
+  --color-plazavea-bg: #FEF2F2;
   --color-wong: #881337;
-  --color-tottus: #15803D;
-  --color-metro-line: #B45309;
-  --color-metro-badge: #FACC15;
+  --color-wong-bg: #FFF1F2;
+  --color-tottus: #3F6212;
+  --color-tottus-bg: #F7FEE7;
+  --color-metro-line: #D97706;
+  --color-metro-badge: #FEF08A;
+  --color-metro-ink: #713F12;
+  --color-makro: #003B71;
+  --color-makro-bg: #EFF6FF;
+  --color-makro-accent: #FACC15;
+
+  --font-sans: "Plus Jakarta Sans", "Inter", system-ui, -apple-system, sans-serif;
+  --font-price: "Inter", system-ui, sans-serif;
 }
 
 @layer base {
   body {
     background-color: var(--color-canvas);
     color: var(--color-ink);
-    font-family: Inter, system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+    font-family: "Inter", system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+  }
+
+  h1, h2, h3, h4 {
+    font-family: var(--font-sans);
   }
 
   :focus-visible {
@@ -31,6 +71,12 @@
 
 .tabular-nums {
   font-variant-numeric: tabular-nums;
+}
+
+.price-pen {
+  font-family: var(--font-price);
+  font-variant-numeric: tabular-nums lining-nums;
+  letter-spacing: -0.02em;
 }
 
 @media (prefers-reduced-motion: reduce) {

@@ -1,12 +1,13 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { createMemoryHistory, RouterProvider } from "@tanstack/react-router";
-import { render, screen } from "@testing-library/react";
+import { render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { http, HttpResponse } from "msw";
 import { setupServer } from "msw/node";
 import { afterAll, afterEach, beforeAll, describe, expect, it } from "vitest";
 
 import { router } from "@/router";
+import { useBasketStore } from "@/store/basketStore";
 
 const server = setupServer(
   http.get("*/api/v1/meta", () =>
@@ -88,7 +89,8 @@ afterEach(() => server.resetHandlers());
 afterAll(() => server.close());
 
 describe("HomePage integration (MSW v2 + TanStack Router)", () => {
-  it("renders deals feed, updates URL search params on search, and toggles filter chip", async () => {
+  it("renders discovery mode (trust strip, CategoryStrip, deals, preset banner), hides discovery blocks on search, and toggles CategoryStrip chip", async () => {
+    useBasketStore.getState().clearBasket();
     router.update({ history: createMemoryHistory({ initialEntries: ["/"] }) });
     const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
 
@@ -98,15 +100,52 @@ describe("HomePage integration (MSW v2 + TanStack Router)", () => {
       </QueryClientProvider>,
     );
 
+    expect(
+      await screen.findByText(/4 supermercados · 100 productos · 50 comparables/i),
+    ).toBeInTheDocument();
     expect(await screen.findByText("Aceite Primor 1L")).toBeInTheDocument();
     expect(screen.getByText(/Mediana 30d:/i)).toBeInTheDocument();
-    expect(screen.getByText("Volvió a oferta")).toBeInTheDocument();
+    expect(
+      screen.getByText(/¿Compras de la semana\? Prueba una canasta lista en 1 clic/i),
+    ).toBeInTheDocument();
+
+    const categoryNav = screen.getByRole("navigation", { name: "Categorías del catálogo" });
+    expect(
+      within(categoryNav).getByRole("button", { name: /Abarrotes y Despensa/i }),
+    ).toBeInTheDocument();
 
     const input = screen.getByRole("searchbox", { name: "Buscar productos" });
     await userEvent.type(input, "palta{Enter}");
     expect(await screen.findByText("Palta Hass (palta)")).toBeInTheDocument();
     expect(screen.getByText("S/ 8.90")).toBeInTheDocument();
-    expect(screen.getByText("Con tarjeta/promo: S/ 7.50")).toBeInTheDocument();
+    expect(screen.getByText("Tarjeta/promo: S/ 7.50")).toBeInTheDocument();
     expect(router.state.location.search.q).toBe("palta");
+
+    // Discovery blocks hide once search is active
+    expect(screen.queryByText("Bajadas reales de hoy")).not.toBeInTheDocument();
+    expect(
+      screen.queryByText(/¿Compras de la semana\? Prueba una canasta lista en 1 clic/i),
+    ).not.toBeInTheDocument();
+
+    // Add to list transitions card action to inline stepper and stores name
+    const addButtons = screen.getAllByRole("button", { name: /^Lista$/i });
+    await userEvent.click(addButtons[0]);
+    expect(useBasketStore.getState().items.ti_palta.qty).toBe(1);
+    expect(useBasketStore.getState().items.ti_palta.name).toBe("Palta Hass (palta)");
+    expect(
+      screen.getByRole("button", { name: "Aumentar cantidad de Palta Hass (palta)" }),
+    ).toBeInTheDocument();
+
+    // Department filter chip in CategoryStrip resolves human label from meta
+    await userEvent.click(
+      within(categoryNav).getByRole("button", { name: /Abarrotes y Despensa/i }),
+    );
+    expect(await screen.findByText("Depto: Abarrotes y Despensa")).toBeInTheDocument();
+
+    // Clicking active chip again deselects department
+    await userEvent.click(
+      within(categoryNav).getByRole("button", { name: /Abarrotes y Despensa/i }),
+    );
+    expect(screen.queryByText("Depto: Abarrotes y Despensa")).not.toBeInTheDocument();
   });
 });

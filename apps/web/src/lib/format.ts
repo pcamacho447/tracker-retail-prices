@@ -61,26 +61,26 @@ export const RETAILER_META: Record<
   plazavea: {
     label: "PlazaVea",
     colorHex: "#DC2626",
-    badgeClass: "bg-[#DC2626] text-white",
+    badgeClass: "bg-[#FEF2F2] text-[#B91C1C] border border-[#FECACA]",
     dotClass: "bg-[#DC2626]",
   },
   metro: {
     label: "Metro",
-    colorHex: "#B45309",
-    badgeClass: "bg-[#FACC15] text-[#111827] border border-[#CA8A04]",
-    dotClass: "bg-[#B45309]",
+    colorHex: "#D97706",
+    badgeClass: "bg-[#FEF08A] text-[#713F12] border border-[#FACC15]",
+    dotClass: "bg-[#D97706]",
   },
   wong: {
     label: "Wong",
     colorHex: "#881337",
-    badgeClass: "bg-[#881337] text-white",
+    badgeClass: "bg-[#FFF1F2] text-[#881337] border border-[#FECDD3]",
     dotClass: "bg-[#881337]",
   },
   tottus: {
     label: "Tottus",
-    colorHex: "#15803D",
-    badgeClass: "bg-[#15803D] text-white",
-    dotClass: "bg-[#15803D]",
+    colorHex: "#3F6212",
+    badgeClass: "bg-[#F7FEE7] text-[#3F6212] border border-[#BEF264]",
+    dotClass: "bg-[#3F6212]",
   },
 };
 
