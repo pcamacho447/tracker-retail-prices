@@ -1,6 +1,6 @@
 import { useQuery } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
-import { Heart, ShoppingBasket, Tag } from "lucide-react";
+import { Heart, ShoppingBasket } from "lucide-react";
 import { useState } from "react";
 
 import { fetchMeta } from "@/api/client";
@@ -26,64 +26,66 @@ export function Layout({ children }: { children: React.ReactNode }) {
   });
 
   return (
-    <div className="flex min-h-screen flex-col bg-[#F8FAFC] pb-20 text-[#0F172A] overflow-x-clip md:pb-8">
-      <header className="sticky top-0 z-30 border-b border-slate-200 bg-white/95 backdrop-blur">
-        <div className="mx-auto flex h-14 max-w-7xl items-center justify-between gap-3 px-4 sm:px-6">
+    <div className="flex min-h-screen flex-col bg-[var(--canvas)] pb-20 text-[var(--ink)] overflow-x-clip md:pb-12">
+      <header className="sticky top-0 z-30 border-b border-[var(--hairline)] bg-[var(--canvas)]/85 backdrop-blur-md">
+        <div className="mx-auto flex h-14 w-full max-w-[1200px] items-center justify-between gap-4 px-4 sm:px-6">
           <div className="flex items-center gap-3">
             <Link
               to="/"
               search={DEFAULT_HOME_SEARCH}
-              className="flex items-center gap-2 text-lg font-bold tracking-tight text-[#0F172A]"
+              className="flex items-center gap-2 text-base font-semibold tracking-tight text-[var(--ink)]"
             >
-              <span className="inline-flex h-8 w-8 items-center justify-center rounded-lg bg-[#0F766E] text-white">
-                <Tag className="h-4 w-4" aria-hidden="true" />
-              </span>
+              <span
+                className="inline-block h-2 w-2 rounded-full bg-[var(--ink)]"
+                aria-hidden="true"
+              />
               <span>CanastaPE</span>
             </Link>
             {metaQuery.data ? (
-              <span className="hidden rounded-full bg-slate-100 px-2.5 py-0.5 text-xs font-medium text-[#475569] sm:inline-block">
+              <span className="hidden text-xs text-[var(--ink-muted)] tabular-nums sm:inline-block">
                 Actualizado {formatDateShort(metaQuery.data.data_dt)}
               </span>
             ) : null}
           </div>
 
-          <nav aria-label="Navegación principal" className="flex items-center gap-2">
+          <nav aria-label="Navegación principal" className="flex items-center gap-4 sm:gap-5">
             <Link
               to="/"
               search={DEFAULT_HOME_SEARCH}
-              className="hidden sm:inline-flex min-h-11 items-center rounded-lg px-3 text-sm font-medium text-[#0F172A] hover:bg-slate-100"
+              className="hidden sm:inline-flex min-h-10 items-center text-sm font-medium text-[var(--ink-muted)] transition-colors hover:text-[var(--ink)]"
             >
               Explorar
             </Link>
             <Link
               to="/ofertas"
-              className="hidden sm:inline-flex min-h-11 items-center rounded-lg px-3 text-sm font-medium text-[#0F172A] hover:bg-slate-100"
+              className="hidden sm:inline-flex min-h-10 items-center text-sm font-medium text-[var(--ink-muted)] transition-colors hover:text-[var(--ink)]"
             >
               Ofertas
             </Link>
             <Link
               to="/ranking"
-              className="hidden sm:inline-flex min-h-11 items-center rounded-lg px-3 text-sm font-medium text-[#0F172A] hover:bg-slate-100"
+              className="hidden sm:inline-flex min-h-10 items-center text-sm font-medium text-[var(--ink-muted)] transition-colors hover:text-[var(--ink)]"
             >
               Ranking
             </Link>
             <button
               type="button"
               onClick={() => setFavoritesOpen(true)}
-              className="inline-flex min-h-11 items-center gap-1.5 rounded-lg px-2.5 text-sm font-medium text-[#0F172A] hover:bg-slate-100 cursor-pointer sm:px-3"
+              className="inline-flex min-h-10 items-center gap-1.5 text-sm font-medium text-[var(--ink-muted)] transition-colors hover:text-[var(--ink)] cursor-pointer"
             >
               <Heart
                 className={cn(
                   "h-4 w-4",
-                  favCount > 0 ? "fill-current text-[#DC2626]" : "text-[#475569]",
+                  favCount > 0 ? "fill-current text-[var(--bad)]" : "text-[var(--ink-muted)]",
                 )}
+                strokeWidth={1.75}
                 aria-hidden="true"
               />
               <span className="sr-only sm:not-sr-only">Favoritos</span>
               {favCount > 0 ? (
                 <span
                   data-testid="nav-favorites-count"
-                  className="inline-flex min-w-5 items-center justify-center rounded-full bg-slate-200 px-1.5 py-0.5 text-xs font-bold tabular-nums text-[#0F172A]"
+                  className="price-num text-xs font-semibold tabular-nums text-[var(--ink)]"
                 >
                   {favCount}
                 </span>
@@ -91,13 +93,13 @@ export function Layout({ children }: { children: React.ReactNode }) {
             </button>
             <Link
               to="/lista"
-              className="inline-flex min-h-11 items-center gap-2 rounded-lg bg-[#0F766E] px-3.5 text-sm font-semibold text-white hover:bg-[#0D5D57]"
+              className="inline-flex min-h-9 items-center gap-2 rounded-md bg-[var(--ink)] px-3 text-sm font-medium text-[var(--canvas)] transition-opacity hover:opacity-90"
             >
-              <ShoppingBasket className="h-4 w-4" aria-hidden="true" />
+              <ShoppingBasket className="h-4 w-4" strokeWidth={1.75} aria-hidden="true" />
               <span>Mi Lista</span>
               <span
                 data-testid="nav-basket-count"
-                className="inline-flex min-w-5 items-center justify-center rounded-full bg-white/20 px-1.5 py-0.5 text-xs font-bold tabular-nums"
+                className="price-num text-xs font-semibold tabular-nums opacity-85"
               >
                 {totalQty}
               </span>
@@ -106,7 +108,9 @@ export function Layout({ children }: { children: React.ReactNode }) {
         </div>
       </header>
 
-      <main className="mx-auto w-full max-w-7xl flex-1 px-4 py-6 sm:px-6">{children}</main>
+      <main className="mx-auto w-full max-w-[1200px] flex-1 px-4 py-8 sm:px-6 sm:py-10">
+        {children}
+      </main>
 
       <Footer dataDt={metaQuery.data?.data_dt} />
       <MobileBottomNav totalQty={totalQty} />

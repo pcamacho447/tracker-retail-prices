@@ -17,8 +17,6 @@ import {
 } from "recharts";
 
 import { fetchProductHistory, type OfferDetail, type Retailer } from "@/api/client";
-import { RetailerBadge } from "@/components/RetailerBadge";
-import { Button } from "@/components/ui/button";
 import { formatDateShort, formatPEN, RETAILER_META } from "@/lib/format";
 import {
   buildDailyHistorySeries,
@@ -149,40 +147,50 @@ export default function PriceHistoryChart({
   return (
     <section
       aria-label="Evolución de precios por supermercado"
-      className="rounded-xl border border-slate-200 bg-white p-4 sm:p-6"
+      className="space-y-4"
     >
-      <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
+      <div className="flex flex-wrap items-center justify-between gap-3">
         <div>
-          <h2 className="text-lg font-semibold text-[#0F172A]">
+          <h2 className="text-lg font-semibold text-[var(--ink)]">
             Evolución de precios por supermercado
           </h2>
-          <p className="text-xs text-[#475569]">
+          <p className="text-xs text-[var(--ink-muted)]">
             {view === "stock"
               ? "Seguimiento diario de precios y variación en el periodo"
               : "Comparativa por supermercado: precio normal hoy vs mediana 30d"}
           </p>
         </div>
 
-        <div className="flex flex-wrap items-center gap-2">
-          <div className="flex items-center gap-1" role="group" aria-label="Tipo de gráfico">
-            <Button
-              size="sm"
-              variant={view === "stock" ? "primary" : "secondary"}
+        <div className="flex flex-wrap items-center gap-4">
+          <div className="flex items-center gap-2 border-b border-[var(--hairline)]" role="group" aria-label="Tipo de gráfico">
+            <button
+              type="button"
+              aria-pressed={view === "stock"}
               onClick={() => setView("stock")}
+              className={`min-h-8 px-1.5 py-1 text-xs transition-colors cursor-pointer ${
+                view === "stock"
+                  ? "border-b-2 border-[var(--ink)] font-semibold text-[var(--ink)]"
+                  : "border-b-2 border-transparent text-[var(--ink-muted)] hover:text-[var(--ink)]"
+              }`}
             >
               Tendencia
-            </Button>
-            <Button
-              size="sm"
-              variant={view === "bars" ? "primary" : "secondary"}
+            </button>
+            <button
+              type="button"
+              aria-pressed={view === "bars"}
               onClick={() => setView("bars")}
+              className={`min-h-8 px-1.5 py-1 text-xs transition-colors cursor-pointer ${
+                view === "bars"
+                  ? "border-b-2 border-[var(--ink)] font-semibold text-[var(--ink)]"
+                  : "border-b-2 border-transparent text-[var(--ink-muted)] hover:text-[var(--ink)]"
+              }`}
             >
               Barras
-            </Button>
+            </button>
           </div>
 
           {view === "stock" ? (
-            <div className="flex items-center gap-1" role="group" aria-label="Rango de historial">
+            <div className="flex items-center gap-2 border-b border-[var(--hairline)]" role="group" aria-label="Rango de historial">
               {(
                 [
                   ["7", "7d"],
@@ -191,14 +199,19 @@ export default function PriceHistoryChart({
                   ["all", "Todo"],
                 ] as const
               ).map(([opt, label]) => (
-                <Button
+                <button
                   key={opt}
-                  size="sm"
-                  variant={timeframe === opt ? "primary" : "secondary"}
+                  type="button"
+                  aria-pressed={timeframe === opt}
                   onClick={() => setTimeframe(opt)}
+                  className={`price-num tabular-nums min-h-8 px-1.5 py-1 text-xs transition-colors cursor-pointer ${
+                    timeframe === opt
+                      ? "border-b-2 border-[var(--ink)] font-semibold text-[var(--ink)]"
+                      : "border-b-2 border-transparent text-[var(--ink-muted)] hover:text-[var(--ink)]"
+                  }`}
                 >
                   {label}
-                </Button>
+                </button>
               ))}
             </div>
           ) : null}
@@ -207,7 +220,7 @@ export default function PriceHistoryChart({
 
       {view === "bars" ? (
         barData.length === 0 ? (
-          <div className="flex h-48 items-center justify-center text-sm text-[#475569]">
+          <div className="flex h-48 items-center justify-center text-sm text-[var(--ink-muted)]">
             No hay ofertas disponibles para graficar.
           </div>
         ) : (
@@ -217,14 +230,18 @@ export default function PriceHistoryChart({
                 data={barData}
                 margin={{ top: 22, right: 16, left: 0, bottom: 8 }}
               >
-                <CartesianGrid strokeDasharray="3 3" stroke="#E2E8F0" vertical={false} />
+                <CartesianGrid strokeDasharray="2 3" stroke="rgba(20, 20, 19, 0.08)" vertical={false} />
                 <XAxis
                   dataKey="label"
-                  tick={{ fontSize: 12, fill: "#0F172A", fontWeight: 600 }}
+                  axisLine={false}
+                  tickLine={false}
+                  tick={{ fontSize: 11, fill: "#6B6A65" }}
                 />
                 <YAxis
                   tickFormatter={(v: number) => `S/ ${v.toFixed(0)}`}
-                  tick={{ fontSize: 12, fill: "#475569" }}
+                  axisLine={false}
+                  tickLine={false}
+                  tick={{ fontSize: 11, fill: "#6B6A65" }}
                   width={56}
                 />
                 <Tooltip
@@ -234,32 +251,37 @@ export default function PriceHistoryChart({
                     const d = payload[0]?.payload as StoreBarDatum | undefined;
                     if (!d) return null;
                     return (
-                      <div className="rounded-lg border border-slate-200 bg-white p-2.5 text-xs shadow-md space-y-1 tabular-nums">
-                        <p className="font-bold" style={{ color: d.colorHex }}>
+                      <div className="rounded-md border border-[var(--hairline-strong)] bg-[var(--surface-elevated)] px-3 py-2 text-xs shadow-sm space-y-1 price-num tabular-nums">
+                        <p className="flex items-center gap-1.5 font-semibold text-[var(--ink)]">
+                          <span
+                            className="h-1.5 w-1.5 rounded-full shrink-0"
+                            style={{ backgroundColor: d.colorHex }}
+                            aria-hidden="true"
+                          />
                           {d.label}
                         </p>
-                        <p className="text-[#0F172A]">
+                        <p className="text-[var(--ink)]">
                           Precio hoy: <span className="font-semibold">S/ {d.todayPen.toFixed(2)}</span>
                         </p>
                         {d.median30dPen != null ? (
-                          <p className="text-[#475569]">
+                          <p className="text-[var(--ink-muted)]">
                             Mediana 30d: <span className="font-semibold">S/ {d.median30dPen.toFixed(2)}</span>
                           </p>
                         ) : null}
                         {d.cardPen != null ? (
-                          <p className="text-[#0F766E]">
+                          <p className="text-[var(--ink-muted)]">
                             Tarjeta: <span className="font-semibold">S/ {d.cardPen.toFixed(2)}</span>
                           </p>
                         ) : null}
-                        <p className="text-[#475569]">
+                        <p className="text-[var(--ink-muted)]">
                           Rango: S/ {d.minPen.toFixed(2)} – S/ {d.maxPen.toFixed(2)}
                         </p>
                       </div>
                     );
                   }}
                 />
-                <Legend />
-                <Bar dataKey="todayPen" name="Precio hoy" radius={[6, 6, 0, 0]} maxBarSize={56}>
+                <Legend iconType="circle" iconSize={6} />
+                <Bar dataKey="todayPen" name="Precio hoy" radius={[2, 2, 0, 0]} maxBarSize={56}>
                   {barData.map((entry) => (
                     <Cell key={entry.retailer} fill={entry.colorHex} />
                   ))}
@@ -267,15 +289,15 @@ export default function PriceHistoryChart({
                     dataKey="todayPen"
                     position="top"
                     formatter={(v: number) => `S/ ${v.toFixed(2)}`}
-                    style={{ fill: "#0F172A", fontSize: 11, fontWeight: 600 }}
+                    style={{ fill: "#141413", fontSize: 11, fontWeight: 600 }}
                   />
                 </Bar>
                 {hasAnyMedian ? (
                   <Bar
                     dataKey="median30dPen"
                     name="Mediana 30d"
-                    fill="#94A3B8"
-                    radius={[6, 6, 0, 0]}
+                    fill="#9C9A92"
+                    radius={[2, 2, 0, 0]}
                     maxBarSize={56}
                   >
                     <LabelList
@@ -284,7 +306,7 @@ export default function PriceHistoryChart({
                       formatter={(v: number) =>
                         typeof v === "number" ? `S/ ${v.toFixed(2)}` : ""
                       }
-                      style={{ fill: "#475569", fontSize: 11 }}
+                      style={{ fill: "#6B6A65", fontSize: 11 }}
                     />
                   </Bar>
                 ) : null}
@@ -295,17 +317,17 @@ export default function PriceHistoryChart({
       ) : (
         <>
           {(activeRetailers.length > 1 || hasCardHistory) ? (
-            <div className="mb-3 flex flex-wrap items-center gap-1.5" role="group" aria-label="Seleccionar supermercado">
+            <div className="flex flex-wrap items-center gap-3 border-b border-[var(--hairline)]" role="group" aria-label="Seleccionar supermercado">
               {activeRetailers.length > 1 ? (
                 <>
                   <button
                     type="button"
                     aria-pressed={selectedRetailer === "all"}
                     onClick={() => setSelectedRetailer("all")}
-                    className={`min-h-8 rounded-full border px-3 text-xs font-semibold cursor-pointer ${
+                    className={`price-num tabular-nums min-h-8 inline-flex items-center px-1 py-1 text-xs transition-colors cursor-pointer ${
                       selectedRetailer === "all"
-                        ? "border-[#0F766E] bg-[#0F766E] text-white"
-                        : "border-slate-300 bg-white text-[#0F172A] hover:bg-slate-50"
+                        ? "border-b-2 border-[var(--ink)] font-semibold text-[var(--ink)]"
+                        : "border-b-2 border-transparent text-[var(--ink-muted)] hover:text-[var(--ink)]"
                     }`}
                   >
                     Todas ({activeRetailers.length})
@@ -318,19 +340,16 @@ export default function PriceHistoryChart({
                         type="button"
                         aria-pressed={active}
                         onClick={() => setSelectedRetailer(ret)}
-                        className={`min-h-8 rounded-full border px-3 text-xs font-semibold cursor-pointer ${
+                        className={`min-h-8 inline-flex items-center gap-1.5 px-1 py-1 text-xs transition-colors cursor-pointer ${
                           active
-                            ? "border-[#0F172A] bg-[#0F172A] text-white"
-                            : "border-slate-300 bg-white text-[#0F172A] hover:bg-slate-50"
+                            ? "border-b-2 border-[var(--ink)] font-semibold text-[var(--ink)]"
+                            : "border-b-2 border-transparent text-[var(--ink-muted)] hover:text-[var(--ink)]"
                         }`}
                       >
                         <span
-                          style={{
-                            color: active ? "#FFFFFF" : RETAILER_META[ret].colorHex,
-                          }}
-                        >
-                          ●{" "}
-                        </span>
+                          className={`h-1.5 w-1.5 rounded-full shrink-0 ${RETAILER_META[ret].dotClass}`}
+                          aria-hidden="true"
+                        />
                         {RETAILER_META[ret].label}
                       </button>
                     );
@@ -342,10 +361,10 @@ export default function PriceHistoryChart({
                   type="button"
                   aria-pressed={showCard}
                   onClick={() => setShowCard((v) => !v)}
-                  className={`min-h-8 rounded-full border px-3 text-xs font-semibold cursor-pointer ${
+                  className={`min-h-8 inline-flex items-center px-1 py-1 text-xs transition-colors cursor-pointer ${
                     showCard
-                      ? "border-[#0F766E] bg-[#CCFBF1] text-[#0F766E]"
-                      : "border-slate-200 bg-slate-100 text-[#475569]"
+                      ? "border-b-2 border-[var(--ink)] font-semibold text-[var(--ink)]"
+                      : "border-b-2 border-transparent text-[var(--ink-muted)] hover:text-[var(--ink)]"
                   }`}
                 >
                   Precio tarjeta
@@ -355,72 +374,79 @@ export default function PriceHistoryChart({
           ) : null}
 
           {singleStats ? (
-            <div className="mb-4 flex flex-wrap items-center justify-between gap-3 rounded-lg bg-slate-50 px-3.5 py-2.5">
-              <div className="flex flex-wrap items-center gap-2.5">
-                <RetailerBadge retailer={singleStats.retailer} />
-                <span className="text-2xl font-bold text-[#0F172A] tabular-nums">
+            <div className="flex flex-wrap items-baseline justify-between gap-3 border-b border-[var(--hairline)] pb-3">
+              <div className="flex flex-wrap items-baseline gap-2.5">
+                <span className="inline-flex items-center gap-1.5 text-sm font-medium text-[var(--ink)]">
+                  <span
+                    className={`h-1.5 w-1.5 rounded-full shrink-0 ${RETAILER_META[singleStats.retailer].dotClass}`}
+                    aria-hidden="true"
+                  />
+                  {RETAILER_META[singleStats.retailer].label}
+                </span>
+                <span className="text-2xl font-bold text-[var(--ink)] price-num tabular-nums">
                   {formatPEN(Math.round(singleStats.currentPen * 100))}
                 </span>
                 {singleStats.deltaPen < 0 ? (
-                  <span className="rounded-md bg-[#DCFCE7] px-2 py-0.5 text-xs font-semibold text-[#15803D] tabular-nums">
+                  <span className="text-xs font-semibold text-[var(--good)] price-num tabular-nums">
                     ▼ {formatPEN(Math.round(singleStats.deltaPen * 100))} ({singleStats.deltaPct}%)
                   </span>
                 ) : singleStats.deltaPen > 0 ? (
-                  <span className="rounded-md bg-red-100 px-2 py-0.5 text-xs font-semibold text-[#DC2626] tabular-nums">
+                  <span className="text-xs font-semibold text-[var(--bad)] price-num tabular-nums">
                     ▲ +{formatPEN(Math.round(singleStats.deltaPen * 100))} (+{singleStats.deltaPct}%)
                   </span>
                 ) : (
-                  <span className="rounded-md bg-slate-200 px-2 py-0.5 text-xs font-medium text-[#475569]">
+                  <span className="text-xs font-medium text-[var(--ink-muted)]">
                     Sin cambio en el periodo
                   </span>
                 )}
               </div>
 
-              <div className="flex flex-wrap items-center gap-4 text-xs text-[#475569] tabular-nums">
+              <div className="flex flex-wrap items-center gap-4 text-xs text-[var(--ink-muted)] price-num tabular-nums">
                 <span>
-                  Mín: <strong className="text-[#0F172A]">S/ {singleStats.minPen.toFixed(2)}</strong>
+                  Mín: <strong className="font-semibold text-[var(--ink)]">S/ {singleStats.minPen.toFixed(2)}</strong>
                 </span>
                 {singleStats.median30dPen != null ? (
                   <span>
                     Mediana 30d:{" "}
-                    <strong className="text-[#0F172A]">
+                    <strong className="font-semibold text-[var(--ink)]">
                       S/ {singleStats.median30dPen.toFixed(2)}
                     </strong>
                   </span>
                 ) : null}
                 <span>
-                  Máx: <strong className="text-[#0F172A]">S/ {singleStats.maxPen.toFixed(2)}</strong>
+                  Máx: <strong className="font-semibold text-[var(--ink)]">S/ {singleStats.maxPen.toFixed(2)}</strong>
                 </span>
               </div>
             </div>
           ) : allStats.length > 0 ? (
-            <div className="mb-4 flex flex-wrap gap-2">
+            <div className="flex flex-wrap items-center gap-x-5 gap-y-2 border-b border-[var(--hairline)] pb-3">
               {allStats.map((st) => (
                 <button
                   key={st.retailer}
                   type="button"
                   onClick={() => setSelectedRetailer(st.retailer)}
-                  className="flex items-center gap-2 rounded-lg border border-slate-200 bg-slate-50 px-3 py-1.5 text-xs hover:bg-slate-100 cursor-pointer tabular-nums"
+                  className="inline-flex items-center gap-1.5 text-xs hover:text-[var(--ink)] cursor-pointer price-num tabular-nums"
                 >
                   <span
-                    className="font-bold"
-                    style={{ color: RETAILER_META[st.retailer].colorHex }}
-                  >
+                    className={`h-1.5 w-1.5 rounded-full shrink-0 ${RETAILER_META[st.retailer].dotClass}`}
+                    aria-hidden="true"
+                  />
+                  <span className="font-medium text-[var(--ink)]">
                     {RETAILER_META[st.retailer].label}
                   </span>
-                  <span className="font-bold text-[#0F172A]">
+                  <span className="font-semibold text-[var(--ink)]">
                     S/ {st.currentPen.toFixed(2)}
                   </span>
                   {st.deltaPen < 0 ? (
-                    <span className="font-semibold text-[#15803D]">
+                    <span className="font-semibold text-[var(--good)]">
                       {st.deltaPct}%
                     </span>
                   ) : st.deltaPen > 0 ? (
-                    <span className="font-semibold text-[#DC2626]">
+                    <span className="font-semibold text-[var(--bad)]">
                       +{st.deltaPct}%
                     </span>
                   ) : (
-                    <span className="text-[#475569]">0%</span>
+                    <span className="text-[var(--ink-muted)]">0%</span>
                   )}
                 </button>
               ))}
@@ -428,11 +454,11 @@ export default function PriceHistoryChart({
           ) : null}
 
           {historyQuery.isLoading ? (
-            <div className="flex h-72 items-center justify-center text-sm text-[#475569]">
+            <div className="flex h-72 items-center justify-center text-sm text-[var(--ink-muted)]">
               Cargando historial...
             </div>
           ) : points.length === 0 ? (
-            <div className="flex h-48 items-center justify-center text-sm text-[#475569]">
+            <div className="flex h-48 items-center justify-center text-sm text-[var(--ink-muted)]">
               No hay eventos históricos registrados para este rango.
             </div>
           ) : (
@@ -462,29 +488,33 @@ export default function PriceHistoryChart({
                       </linearGradient>
                     ))}
                   </defs>
-                  <CartesianGrid strokeDasharray="3 3" stroke="#E2E8F0" vertical={false} />
+                  <CartesianGrid strokeDasharray="2 3" stroke="rgba(20, 20, 19, 0.08)" vertical={false} />
                   <XAxis
                     dataKey="dt"
                     padding={{ left: 16, right: 24 }}
                     tickFormatter={(v: string) => formatDateShort(v).slice(0, 6)}
-                    tick={{ fontSize: 12, fill: "#475569" }}
+                    axisLine={false}
+                    tickLine={false}
+                    tick={{ fontSize: 11, fill: "#6B6A65" }}
                     minTickGap={24}
                   />
                   <YAxis
                     tickFormatter={(v: number) => `S/ ${v.toFixed(yDecimals)}`}
-                    tick={{ fontSize: 12, fill: "#475569" }}
+                    axisLine={false}
+                    tickLine={false}
+                    tick={{ fontSize: 11, fill: "#6B6A65" }}
                     width={64}
                     domain={yDomain}
                   />
                   <Tooltip
-                    cursor={{ stroke: "#64748B", strokeWidth: 1, strokeDasharray: "3 3" }}
+                    cursor={{ stroke: "#9C9A92", strokeWidth: 1, strokeDasharray: "3 3" }}
                     wrapperStyle={{ pointerEvents: "none" }}
                     content={({ active, payload, label }) => {
                       if (!active || !payload || payload.length === 0) return null;
                       const row = payload[0]?.payload as DailyHistoryPoint | undefined;
                       return (
-                        <div className="rounded-lg border border-slate-200 bg-white p-2.5 text-xs shadow-md">
-                          <p className="mb-1 font-semibold text-[#0F172A]">
+                        <div className="rounded-md border border-[var(--hairline-strong)] bg-[var(--surface-elevated)] px-3 py-2 text-xs shadow-sm price-num tabular-nums">
+                          <p className="mb-1 font-semibold text-[var(--ink)]">
                             {formatDateShort(String(label))}
                           </p>
                           {payload.map((entry) => {
@@ -496,16 +526,16 @@ export default function PriceHistoryChart({
                             const cardVal = row ? row[cardKey] : null;
                             return (
                               <div key={key} className="space-y-0.5">
-                                <p className="flex items-center justify-between gap-3 tabular-nums">
+                                <p className="flex items-center justify-between gap-3">
                                   <span style={{ color: entry.color }} className="font-medium">
                                     {entry.name}
                                   </span>
-                                  <span className="font-semibold text-[#0F172A]">
+                                  <span className="font-semibold text-[var(--ink)]">
                                     {formatPEN(Math.round(val * 100))}
                                   </span>
                                 </p>
                                 {typeof cardVal === "number" ? (
-                                  <p className="text-right text-[11px] text-[#0F766E] tabular-nums">
+                                  <p className="text-right text-[11px] text-[var(--ink-muted)]">
                                     Tarjeta: {formatPEN(Math.round(cardVal * 100))}
                                   </p>
                                 ) : null}
@@ -516,16 +546,16 @@ export default function PriceHistoryChart({
                       );
                     }}
                   />
-                  <Legend />
+                  <Legend iconType="circle" iconSize={6} />
                   {singleStats?.median30dPen != null ? (
                     <ReferenceLine
                       y={singleStats.median30dPen}
-                      stroke="#475569"
+                      stroke="#6B6A65"
                       strokeDasharray="4 4"
                       label={{
                         value: `Mediana 30d: S/ ${singleStats.median30dPen.toFixed(2)}`,
                         position: "insideTopRight",
-                        fill: "#475569",
+                        fill: "#6B6A65",
                         fontSize: 11,
                       }}
                     />
@@ -571,7 +601,7 @@ export default function PriceHistoryChart({
                                 cy={dotProps.cy}
                                 r={4}
                                 fill={stroke}
-                                stroke="#FFFFFF"
+                                stroke="#FAF9F6"
                                 strokeWidth={1.5}
                               />
                             );
@@ -622,7 +652,7 @@ export default function PriceHistoryChart({
                                     cx={dotProps.cx}
                                     cy={dotProps.cy}
                                     r={3.5}
-                                    fill="#FFFFFF"
+                                    fill="#FAF9F6"
                                     stroke={stroke}
                                     strokeWidth={2}
                                   />
@@ -639,14 +669,14 @@ export default function PriceHistoryChart({
         </>
       )}
       {onRequestAlert && suggestedAlertCents != null ? (
-        <div className="mt-4 flex flex-wrap items-center justify-between gap-2 rounded-lg border border-slate-200 bg-slate-50 px-3.5 py-2.5">
-          <span className="text-xs font-medium text-[#475569]">
+        <div className="border-t border-[var(--hairline)] pt-3 flex flex-wrap items-center justify-between gap-2">
+          <span className="text-xs font-medium text-[var(--ink-muted)]">
             ¿Esperas un mejor precio?
           </span>
           <button
             type="button"
             onClick={() => onRequestAlert(suggestedAlertCents)}
-            className="price-pen inline-flex min-h-10 items-center gap-1.5 rounded-lg border border-[#5EEAD4] bg-white px-3 text-xs font-semibold text-[#0F766E] transition-colors hover:bg-[#F0FDFA] cursor-pointer"
+            className="price-num tabular-nums inline-flex min-h-10 items-center gap-1.5 rounded-md border border-[var(--hairline-strong)] bg-transparent px-3 text-xs font-semibold text-[var(--ink)] transition-colors hover:bg-[var(--surface-subtle)] cursor-pointer"
           >
             Avísame si baja de {formatPEN(suggestedAlertCents)}
           </button>

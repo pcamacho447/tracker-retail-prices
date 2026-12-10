@@ -15,7 +15,7 @@ export function InfoPopover({ label, children, className }: InfoPopoverProps) {
       <Popover.Trigger
         aria-label={label}
         className={cn(
-          "inline-flex min-h-11 min-w-11 items-center justify-center rounded-full text-[#475569] hover:bg-slate-100 hover:text-[#0F172A] cursor-pointer",
+          "inline-flex min-h-11 min-w-11 items-center justify-center rounded-md text-[var(--ink-muted)] hover:text-[var(--ink)] cursor-pointer",
           className,
         )}
       >
@@ -23,7 +23,7 @@ export function InfoPopover({ label, children, className }: InfoPopoverProps) {
       </Popover.Trigger>
       <Popover.Portal>
         <Popover.Positioner sideOffset={6} className="z-50">
-          <Popover.Popup className="max-w-xs rounded-lg border border-slate-200 bg-white p-3 text-xs leading-relaxed text-[#0F172A] shadow-lg">
+          <Popover.Popup className="max-w-xs rounded-md border border-[var(--hairline-strong)] bg-[var(--surface-elevated)] p-3 text-xs leading-relaxed text-[var(--ink)] shadow-sm">
             {children}
           </Popover.Popup>
         </Popover.Positioner>

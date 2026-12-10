@@ -6,7 +6,6 @@ import { fetchDeals, fetchMeta, type Retailer } from "@/api/client";
 import { AdSlot } from "@/components/AdSlot";
 import { ProductImage } from "@/components/ProductImage";
 import { RetailerBadge } from "@/components/RetailerBadge";
-import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import {
   ALL_RETAILERS,
@@ -93,16 +92,16 @@ export function DealsPage() {
       : rawItems;
 
   return (
-    <div className="space-y-6">
-      <header className="rounded-2xl border border-slate-200 bg-white p-5 sm:p-6">
-        <div className="flex items-center gap-2 text-xs font-semibold uppercase tracking-wider text-[#047857]">
+    <div className="space-y-8">
+      <header className="pt-2">
+        <div className="flex items-center gap-2 text-xs font-semibold uppercase tracking-wider text-[var(--good)]">
           <TrendingDown className="h-4 w-4" aria-hidden="true" />
           <span>Auditoría de precios 30d</span>
         </div>
-        <h1 className="mt-2 text-2xl font-bold tracking-tight text-[#0F172A] sm:text-3xl">
+        <h1 className="mt-2 text-2xl font-semibold tracking-tight text-[var(--ink)] sm:text-3xl">
           Ofertas y bajadas reales verificadas
         </h1>
-        <p className="mt-1.5 text-sm text-[#475569]">
+        <p className="mt-1.5 max-w-2xl text-sm text-[var(--ink-muted)]">
           Comparamos cada oferta frente a su mediana de los últimos 30 días para filtrar descuentos
           inflados en PlazaVea, Metro, Wong y Tottus.
           {metaQuery.data?.data_dt
@@ -113,9 +112,9 @@ export function DealsPage() {
 
       <section
         aria-label="Filtros de ofertas"
-        className="space-y-4 rounded-xl border border-slate-200 bg-white p-4"
+        className="space-y-4"
       >
-        <div role="tablist" aria-label="Tipo de oferta" className="flex flex-wrap gap-2">
+        <div role="tablist" aria-label="Tipo de oferta" className="flex flex-wrap gap-6 border-b border-[var(--hairline)]">
           {TABS.map((tab) => {
             const active = activeTab === tab.id;
             return (
@@ -125,10 +124,10 @@ export function DealsPage() {
                 role="tab"
                 aria-selected={active}
                 onClick={() => updateSearch({ tab: tab.id, page: 1 })}
-                className={`min-h-10 rounded-lg border px-3.5 text-sm font-semibold transition-colors cursor-pointer ${
+                className={`-mb-px border-b-2 pb-3 text-sm font-medium transition-colors cursor-pointer ${
                   active
-                    ? "border-[#0F766E] bg-[#0F766E] text-white"
-                    : "border-slate-300 bg-white text-[#0F172A] hover:bg-slate-50"
+                    ? "border-[var(--ink)] text-[var(--ink)]"
+                    : "border-transparent text-[var(--ink-muted)] hover:text-[var(--ink)]"
                 }`}
               >
                 {tab.label}
@@ -137,15 +136,15 @@ export function DealsPage() {
           })}
         </div>
 
-        <div className="flex flex-wrap items-center justify-between gap-3 border-t border-slate-100 pt-3">
+        <div className="flex flex-wrap items-center justify-between gap-3 border-b border-[var(--hairline)] pb-3">
           <div className="flex flex-wrap items-center gap-1.5">
             <button
               type="button"
               onClick={() => updateSearch({ retailer: undefined, page: 1 })}
-              className={`min-h-9 rounded-lg border px-2.5 text-xs font-medium cursor-pointer ${
+              className={`min-h-8 rounded-md px-2.5 text-xs font-medium cursor-pointer transition-colors ${
                 !search.retailer
-                  ? "border-[#0F766E] bg-[#0F766E] text-white"
-                  : "border-slate-300 bg-white text-[#0F172A] hover:bg-slate-50"
+                  ? "bg-[var(--ink)] text-[var(--canvas)]"
+                  : "text-[var(--ink-muted)] hover:text-[var(--ink)] hover:bg-[var(--surface-subtle)]"
               }`}
             >
               Todos
@@ -159,10 +158,10 @@ export function DealsPage() {
                   onClick={() =>
                     updateSearch({ retailer: active ? undefined : (ret as Retailer), page: 1 })
                   }
-                  className={`min-h-9 rounded-lg border px-2.5 text-xs font-medium cursor-pointer ${
+                  className={`min-h-8 rounded-md px-2.5 text-xs font-medium cursor-pointer transition-colors ${
                     active
-                      ? "border-[#0F766E] bg-[#0F766E] text-white"
-                      : "border-slate-300 bg-white text-[#0F172A] hover:bg-slate-50"
+                      ? "bg-[var(--ink)] text-[var(--canvas)]"
+                      : "text-[var(--ink-muted)] hover:text-[var(--ink)] hover:bg-[var(--surface-subtle)]"
                   }`}
                 >
                   {RETAILER_META[ret].label}
@@ -172,7 +171,7 @@ export function DealsPage() {
           </div>
 
           <div className="flex items-center gap-2">
-            <label htmlFor="deals-dept-select" className="text-xs font-medium text-[#475569]">
+            <label htmlFor="deals-dept-select" className="text-xs font-medium text-[var(--ink-muted)]">
               Departamento:
             </label>
             <select
@@ -182,7 +181,7 @@ export function DealsPage() {
               onChange={(e) =>
                 updateSearch({ department: e.target.value || undefined, page: 1 })
               }
-              className="min-h-9 rounded-lg border border-slate-300 bg-white px-2.5 text-sm text-[#0F172A]"
+              className="min-h-9 rounded-md border border-[var(--hairline-strong)] bg-transparent px-2.5 text-sm text-[var(--ink)] focus:border-[var(--ink)] focus:outline-none"
             >
               <option value="">Todos los departamentos</option>
               {(metaQuery.data?.departments ?? []).map((dept) => (
@@ -196,16 +195,16 @@ export function DealsPage() {
       </section>
 
       {dealsQuery.isLoading ? (
-        <div className="rounded-xl border border-slate-200 bg-white p-8 text-center text-sm text-[#475569]">
+        <div className="py-10 text-center text-sm text-[var(--ink-muted)]">
           Cargando ofertas verificadas...
         </div>
       ) : dealsQuery.isError ? (
-        <div className="rounded-xl border border-red-200 bg-red-50 p-6 text-center text-sm text-[#B91C1C]">
+        <div className="py-10 text-center text-sm text-[var(--bad)]">
           No pudimos cargar las ofertas en este momento. Intenta nuevamente.
         </div>
       ) : visibleItems.length === 0 ? (
-        <div className="rounded-xl border border-slate-200 bg-white p-8 text-center space-y-3">
-          <p className="text-sm font-medium text-[#0F172A]">
+        <div className="py-10 text-center space-y-3">
+          <p className="text-sm font-medium text-[var(--ink)]">
             No hay bajadas reales que coincidan con estos filtros.
           </p>
           <Button
@@ -225,91 +224,91 @@ export function DealsPage() {
         </div>
       ) : (
         <>
-          <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3">
+          <div className="grid grid-cols-2 md:grid-cols-3 lg:grid-cols-4 gap-x-5 gap-y-10">
             {visibleItems.map((deal) => {
               const qtyInList = itemsInBasket[deal.trade_item_id]?.qty ?? 0;
-              const isNewLow = deal.deal_tier === "new_low" || Boolean(deal.is_new_30d_low);
               return (
                 <article
                   key={`${deal.trade_item_id}-${deal.retailer}`}
-                  className="flex flex-col justify-between rounded-xl border border-slate-200 bg-white p-3.5"
+                  className="flex flex-col justify-between"
                 >
-                  <div className="flex gap-3">
+                  <div>
                     <ProductImage
                       src={deal.image_thumb_url}
                       departmentSlug={deal.department_slug}
                       alt={deal.canonical_name}
-                      className="h-20 w-20 shrink-0 border border-slate-100"
+                      className="aspect-square w-full"
                     />
-                    <div className="min-w-0 flex-1">
-                      <div className="mb-1 flex flex-wrap items-center gap-1.5">
-                        <RetailerBadge retailer={deal.retailer} />
-                        <Badge className="price-pen border border-[#A7F3D0] bg-[#ECFDF5] text-[#047857]">
-                          {formatDropPct(deal.drop_vs_median_pct)}
-                        </Badge>
-                      </div>
+                    <div className="mt-3">
+                      <RetailerBadge retailer={deal.retailer} />
                       <Link
                         to="/producto/$tradeItemId"
                         params={{ tradeItemId: deal.trade_item_id }}
-                        className="line-clamp-2 text-sm font-semibold text-[#0F172A] hover:text-[#0F766E]"
+                        className="mt-1 block line-clamp-2 min-h-[2.5rem] text-sm font-medium leading-snug text-[var(--ink)] hover:underline underline-offset-4"
                       >
                         {deal.canonical_name}
                       </Link>
-                      {deal.savings_vs_median_cents > 0 ? (
-                        <p className="price-pen mt-1 text-xs font-semibold text-[#047857]">
-                          Ahorras {formatPEN(deal.savings_vs_median_cents)}
-                        </p>
-                      ) : null}
                     </div>
                   </div>
 
-                  <div className="mt-3 flex items-end justify-between border-t border-slate-100 pt-2.5">
-                    <div>
-                      <span className="text-xs text-[#475569]">
-                        Mediana 30d:{" "}
-                        <span className="price-pen line-through">
-                          {formatPEN(deal.ref_price_cents ?? deal.median_30d_cents)}
-                        </span>{" "}
-                        ({deal.n_obs_30d}d)
-                      </span>
-                      <p className="price-pen text-base font-bold text-[#0F172A]">
+                  <div className="mt-3">
+                    <div className="flex items-baseline gap-2">
+                      <p className="price-num tabular-nums text-[18px] font-semibold leading-tight text-[var(--ink)]">
                         {formatPEN(deal.selling_price_cents)}
                       </p>
+                      <span className="price-num tabular-nums text-xs font-semibold text-[var(--good)]">
+                        {formatDropPct(deal.drop_vs_median_pct)}
+                      </span>
                     </div>
+                    <span className="mt-0.5 block text-xs text-[var(--ink-muted)] price-num tabular-nums">
+                      Mediana 30d:{" "}
+                      <span className="line-through">
+                        {formatPEN(deal.ref_price_cents ?? deal.median_30d_cents)}
+                      </span>{" "}
+                      ({deal.n_obs_30d}d)
+                    </span>
+                    {deal.savings_vs_median_cents > 0 ? (
+                      <p className="price-num tabular-nums mt-0.5 text-xs font-medium text-[var(--good)]">
+                        Ahorras {formatPEN(deal.savings_vs_median_cents)}
+                      </p>
+                    ) : null}
 
-                    {qtyInList > 0 ? (
-                      <div className="flex items-center gap-1">
+                    <div className="mt-2.5">
+                      {qtyInList > 0 ? (
+                        <div className="flex items-center justify-between gap-1">
+                          <Button
+                            size="sm"
+                            variant="secondary"
+                            className="min-h-9 min-w-9 px-0"
+                            aria-label={`Disminuir cantidad de ${deal.canonical_name}`}
+                            onClick={() => setQty(deal.trade_item_id, qtyInList - 1)}
+                          >
+                            <Minus className="h-3.5 w-3.5" aria-hidden="true" />
+                          </Button>
+                          <span className="min-w-6 text-center text-xs font-semibold price-num tabular-nums sm:text-sm">
+                            {qtyInList}
+                          </span>
+                          <Button
+                            size="sm"
+                            variant="secondary"
+                            className="min-h-9 min-w-9 px-0"
+                            aria-label={`Aumentar cantidad de ${deal.canonical_name}`}
+                            onClick={() => setQty(deal.trade_item_id, qtyInList + 1)}
+                          >
+                            <Plus className="h-3.5 w-3.5" aria-hidden="true" />
+                          </Button>
+                        </div>
+                      ) : (
                         <Button
                           size="sm"
                           variant="secondary"
-                          className="min-h-9 min-w-9 px-0"
-                          aria-label={`Disminuir cantidad de ${deal.canonical_name}`}
-                          onClick={() => setQty(deal.trade_item_id, qtyInList - 1)}
+                          className="w-full"
+                          onClick={() => addItem(deal.trade_item_id, 1, deal.canonical_name)}
                         >
-                          <Minus className="h-3.5 w-3.5" aria-hidden="true" />
+                          + Lista
                         </Button>
-                        <span className="min-w-6 text-center text-xs font-bold tabular-nums sm:text-sm">
-                          {qtyInList}
-                        </span>
-                        <Button
-                          size="sm"
-                          variant="secondary"
-                          className="min-h-9 min-w-9 px-0"
-                          aria-label={`Aumentar cantidad de ${deal.canonical_name}`}
-                          onClick={() => setQty(deal.trade_item_id, qtyInList + 1)}
-                        >
-                          <Plus className="h-3.5 w-3.5" aria-hidden="true" />
-                        </Button>
-                      </div>
-                    ) : (
-                      <Button
-                        size="sm"
-                        variant="secondary"
-                        onClick={() => addItem(deal.trade_item_id, 1, deal.canonical_name)}
-                      >
-                        + Lista
-                      </Button>
-                    )}
+                      )}
+                    </div>
                   </div>
                 </article>
               );
@@ -317,7 +316,7 @@ export function DealsPage() {
           </div>
 
           {dealsQuery.data && dealsQuery.data.total > pageSize ? (
-            <div className="flex items-center justify-center gap-2">
+            <div className="flex items-center justify-center gap-3 pt-4">
               <Button
                 variant="secondary"
                 size="sm"
@@ -326,7 +325,7 @@ export function DealsPage() {
               >
                 Anterior
               </Button>
-              <span className="text-sm text-[#475569] tabular-nums">
+              <span className="text-sm text-[var(--ink-muted)] price-num tabular-nums">
                 Página {currentPage}
               </span>
               <Button
