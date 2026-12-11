@@ -34,6 +34,7 @@ def test_openapi_contracts_valid_3_1_and_refs_resolve() -> None:
     for rel in (
         "contracts/openapi/catalog-deals.v1.json",
         "contracts/openapi/basket-optimizer.v1.json",
+        "contracts/openapi/user-account.v1.json",
     ):
         doc = json.loads((ROOT / rel).read_text(encoding="utf-8"))
         assert doc["openapi"] == "3.1.0"
@@ -105,6 +106,24 @@ def test_basket_phase_one_contract() -> None:
     assert {"common_items", "left_only_items", "right_only_items", "neither_items"} <= set(
         schemas["BasketCompareResponse"]["required"]
     )
+
+
+def test_account_contract_private_routes_require_session() -> None:
+    contract = json.loads((ROOT / "contracts/openapi/user-account.v1.json").read_text(encoding="utf-8"))
+    expected_auth = [{"BearerAuth": []}, {"CookieAuth": []}]
+    paths = contract["paths"]
+    assert "/metrics" not in paths
+    assert "security" not in paths["/api/v1/account/health"]["get"]
+    assert paths["/api/v1/auth/me"]["get"]["security"] == expected_auth
+    for endpoint, status in (("register", "409"), ("login", "401")):
+        operation = paths[f"/api/v1/auth/{endpoint}"]["post"]
+        assert {"403", "429", status} <= set(operation["responses"])
+        assert any(parameter["name"] == "X-Requested-With" and parameter["in"] == "header"
+                   for parameter in operation["parameters"])
+    for path, operations in paths.items():
+        if path.startswith("/api/v1/account/") and path != "/api/v1/account/health":
+            for operation in operations.values():
+                assert operation["security"] == expected_auth
 
 
 def test_sinonimos_pe_disjoint_servilleta_and_papel_toalla() -> None:

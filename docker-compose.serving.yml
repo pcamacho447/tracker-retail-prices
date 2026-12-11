@@ -60,6 +60,25 @@ services:
       retries: 3
       start_period: 10s
 
+  user-account-service:
+    build:
+      context: .
+      dockerfile: services/user-account-service/Dockerfile
+    restart: unless-stopped
+    environment:
+      ACCOUNT_DB_PATH: /data/accounts.sqlite
+      ACCOUNT_PUBLIC_ORIGIN: ${ACCOUNT_PUBLIC_ORIGIN:-}
+      JWT_SECRET: ${JWT_SECRET:-}
+      COOKIE_SECURE: ${COOKIE_SECURE:-true}
+    volumes:
+      - user_data:/data
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8003/api/v1/account/health', timeout=2).read()"]
+      interval: 10s
+      timeout: 3s
+      retries: 3
+      start_period: 10s
+
   nginx:
     build:
       context: .
@@ -73,6 +92,8 @@ services:
       catalog-deals-service:
         condition: service_healthy
       basket-optimizer-service:
+        condition: service_healthy
+      user-account-service:
         condition: service_healthy
     healthcheck:
       test: ["CMD-SHELL", "wget -qO- http://127.0.0.1:8080/healthz >/dev/null 2>&1 || exit 1"]
@@ -134,9 +155,14 @@ services:
       - ./ops/serving/alert_rules.yml:/etc/prometheus/alert_rules.yml:ro
       - prometheus_data:/prometheus
     depends_on:
-      - catalog-deals-service
-      - basket-optimizer-service
-      - alertmanager
+      catalog-deals-service:
+        condition: service_started
+      basket-optimizer-service:
+        condition: service_started
+      user-account-service:
+        condition: service_healthy
+      alertmanager:
+        condition: service_started
 
   grafana:
     image: grafana/grafana:11.3.1
@@ -159,3 +185,4 @@ volumes:
   prometheus_data:
   grafana_data:
   alertmanager_data:
+  user_data:

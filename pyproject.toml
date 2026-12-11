@@ -40,6 +40,7 @@ pythonpath = [
     "services/serving-exporter/src",
     "services/catalog-deals-service/src",
     "services/basket-optimizer-service/src",
+    "services/user-account-service/src",
 ]
 testpaths = ["tests"]
 markers = [

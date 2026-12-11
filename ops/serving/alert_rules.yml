@@ -37,7 +37,7 @@ groups:
           severity: warning
         annotations:
           summary: "Catalog Typesense fallback spike"
-          description: "Catalog search is falling back to DuckDB at {{ $value | printf \"%.2f\" }} req/s."
+          description: "Catalog search is falling back to SQLite at {{ $value | printf \"%.2f\" }} req/s."
 
       - alert: ServingHighLatencyP95
         expr: |

@@ -6,7 +6,7 @@
   "scripts": {
     "dev": "vite",
     "build": "tsc -b && vite build",
-    "gen:types": "openapi-typescript ../../contracts/openapi/catalog-deals.v1.json -o src/api/generated/catalog.d.ts && openapi-typescript ../../contracts/openapi/basket-optimizer.v1.json --no-default-non-nullable -o src/api/generated/basket.d.ts",
+    "gen:types": "openapi-typescript ../../contracts/openapi/catalog-deals.v1.json -o src/api/generated/catalog.d.ts && openapi-typescript ../../contracts/openapi/basket-optimizer.v1.json --no-default-non-nullable -o src/api/generated/basket.d.ts && openapi-typescript ../../contracts/openapi/user-account.v1.json --no-default-non-nullable -o src/api/generated/account.d.ts",
     "lint": "tsc --noEmit",
     "test": "vitest run",
     "test:e2e": "playwright test",
