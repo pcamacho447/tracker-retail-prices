@@ -43,7 +43,9 @@ CREATE TABLE trade_items (
     has_promo_offer          INTEGER NOT NULL,
     has_real_drop            INTEGER NOT NULL,
     best_drop_pct            REAL,
-    comparison_group_id      TEXT
+    comparison_group_id      TEXT,
+    card_programs            TEXT NOT NULL,
+    has_fake_discount        INTEGER NOT NULL
 ) STRICT;
 
 CREATE TABLE offers (
@@ -136,6 +138,7 @@ CREATE UNIQUE INDEX idx_ti_slug ON trade_items (slug);
 CREATE INDEX idx_ti_dept_spread ON trade_items (department_slug, n_retailers DESC, spread_pct DESC);
 CREATE INDEX idx_ti_gtin        ON trade_items (primary_gtin) WHERE primary_gtin IS NOT NULL;
 CREATE INDEX idx_ti_cg          ON trade_items (comparison_group_id) WHERE comparison_group_id IS NOT NULL;
+CREATE INDEX idx_offers_fake   ON offers (retailer) WHERE is_fake_discount = 1;
 CREATE INDEX idx_deals_rank     ON audited_deals (es_fmcg_core DESC, is_new_30d_low DESC, drop_vs_median_pct ASC, savings_vs_median_cents DESC);
 CREATE INDEX idx_deals_dept     ON audited_deals (department_slug, drop_vs_median_pct ASC);
 CREATE INDEX idx_deals_retailer ON audited_deals (retailer, drop_vs_median_pct ASC);

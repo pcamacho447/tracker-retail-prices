@@ -65,6 +65,8 @@
           {"name": "has_card", "in": "query", "schema": {"type": "boolean", "default": false}},
           {"name": "has_promo", "in": "query", "schema": {"type": "boolean", "default": false}},
           {"name": "has_real_drop", "in": "query", "schema": {"type": "boolean", "default": false}},
+          {"name": "card_program", "in": "query", "description": "Keep products with an offer from this card program.", "schema": {"$ref": "#/components/schemas/CardProgram"}},
+          {"name": "is_fake_discount", "in": "query", "description": "True requires at least one offer flagged as fake. False requires zero flagged offers.", "schema": {"type": "boolean"}},
           {"name": "sort", "in": "query", "schema": {"type": "string", "enum": ["relevance", "price_asc", "spread_desc", "drop_desc"], "default": "relevance"}},
           {"name": "page", "in": "query", "schema": {"type": "integer", "minimum": 1, "default": 1}},
           {"name": "page_size", "in": "query", "schema": {"type": "integer", "minimum": 1, "maximum": 60, "default": 24}}
@@ -146,7 +148,8 @@
         "operationId": "getProductEquivalents",
         "summary": "Comparable unit-price equivalents in the same comparison group",
         "parameters": [
-          {"name": "trade_item_id", "in": "path", "required": true, "schema": {"type": "string"}}
+          {"name": "trade_item_id", "in": "path", "required": true, "schema": {"type": "string"}},
+          {"name": "exclude_self", "in": "query", "description": "Omit the requested trade item from the comparison group.", "schema": {"type": "boolean", "default": false}}
         ],
         "responses": {
           "200": {
@@ -163,6 +166,7 @@
             }
           },
           "404": {"$ref": "#/components/responses/NotFound"},
+          "422": {"$ref": "#/components/responses/ValidationError"},
           "503": {"$ref": "#/components/responses/ServiceUnavailable"}
         }
       }
@@ -177,6 +181,8 @@
           {"name": "min_drop_pct", "in": "query", "schema": {"type": "number", "minimum": 5, "maximum": 90, "default": 5}},
           {"name": "only_fmcg", "in": "query", "schema": {"type": "boolean", "default": true}},
           {"name": "only_best_retailer", "in": "query", "schema": {"type": "boolean", "default": false}},
+          {"name": "deal_tier", "in": "query", "schema": {"$ref": "#/components/schemas/DealTier"}},
+          {"name": "card_program", "in": "query", "schema": {"$ref": "#/components/schemas/CardProgram"}},
           {"name": "sort", "in": "query", "schema": {"type": "string", "enum": ["drop_desc", "savings_desc"], "default": "drop_desc"}},
           {"name": "page", "in": "query", "schema": {"type": "integer", "minimum": 1, "default": 1}},
           {"name": "page_size", "in": "query", "schema": {"type": "integer", "minimum": 1, "maximum": 60, "default": 24}}
@@ -199,6 +205,113 @@
           "503": {"$ref": "#/components/responses/ServiceUnavailable"}
         }
       }
+    },
+    "/api/v1/deals/highlights": {
+      "get": {
+        "operationId": "getDealHighlights",
+        "summary": "Top audited deal and top inflated discount",
+        "parameters": [
+          {"name": "department", "in": "query", "schema": {"type": "string"}},
+          {"name": "retailer", "in": "query", "schema": {"$ref": "#/components/schemas/Retailer"}},
+          {"name": "only_fmcg", "in": "query", "schema": {"type": "boolean", "default": true}}
+        ],
+        "responses": {
+          "200": {
+            "description": "Highlights for the matching scope",
+            "headers": {
+              "X-Request-ID": {"$ref": "#/components/headers/XRequestID"},
+              "X-Snapshot-Version": {"$ref": "#/components/headers/XSnapshotVersion"},
+              "ETag": {"$ref": "#/components/headers/ETag"}
+            },
+            "content": {"application/json": {"schema": {"$ref": "#/components/schemas/DealHighlightsResponse"}}}
+          },
+          "304": {"$ref": "#/components/responses/NotModified"},
+          "422": {"$ref": "#/components/responses/ValidationError"},
+          "503": {"$ref": "#/components/responses/ServiceUnavailable"}
+        }
+      }
+    },
+    "/api/v1/deals/traps": {
+      "get": {
+        "operationId": "listTraps",
+        "summary": "Inflated discounts ordered by advertised discount and gap",
+        "parameters": [
+          {"name": "department", "in": "query", "schema": {"type": "string"}},
+          {"name": "retailer", "in": "query", "schema": {"$ref": "#/components/schemas/Retailer"}},
+          {"name": "only_fmcg", "in": "query", "schema": {"type": "boolean", "default": true}},
+          {"name": "page", "in": "query", "schema": {"type": "integer", "minimum": 1, "default": 1}},
+          {"name": "page_size", "in": "query", "schema": {"type": "integer", "minimum": 1, "maximum": 60, "default": 24}}
+        ],
+        "responses": {
+          "200": {
+            "description": "Inflated discount list",
+            "headers": {
+              "X-Request-ID": {"$ref": "#/components/headers/XRequestID"},
+              "X-Snapshot-Version": {"$ref": "#/components/headers/XSnapshotVersion"},
+              "ETag": {"$ref": "#/components/headers/ETag"}
+            },
+            "content": {"application/json": {"schema": {"$ref": "#/components/schemas/TrapsResponse"}}}
+          },
+          "304": {"$ref": "#/components/responses/NotModified"},
+          "422": {"$ref": "#/components/responses/ValidationError"},
+          "503": {"$ref": "#/components/responses/ServiceUnavailable"}
+        }
+      }
+    },
+    "/api/v1/ranking/chains": {
+      "get": {
+        "operationId": "getChainRanking",
+        "summary": "Rank chains on the same basket of eligible offers",
+        "parameters": [
+          {"name": "department", "in": "query", "schema": {"type": "string"}},
+          {"name": "cards_held", "in": "query", "style": "form", "explode": true, "schema": {"type": "array", "items": {"$ref": "#/components/schemas/CardProgram"}, "default": []}},
+          {"name": "include_listed_unknown", "in": "query", "schema": {"type": "boolean", "default": true}},
+          {"name": "only_fmcg", "in": "query", "schema": {"type": "boolean", "default": true}}
+        ],
+        "responses": {
+          "200": {
+            "description": "Coverage and Base 100 chain ranking",
+            "headers": {
+              "X-Request-ID": {"$ref": "#/components/headers/XRequestID"},
+              "X-Snapshot-Version": {"$ref": "#/components/headers/XSnapshotVersion"},
+              "ETag": {"$ref": "#/components/headers/ETag"}
+            },
+            "content": {"application/json": {"schema": {"$ref": "#/components/schemas/ChainRankingResponse"}}}
+          },
+          "304": {"$ref": "#/components/responses/NotModified"},
+          "422": {"$ref": "#/components/responses/ValidationError"},
+          "503": {"$ref": "#/components/responses/ServiceUnavailable"}
+        }
+      }
+    },
+    "/api/v1/compare/{left}/{right}": {
+      "get": {
+        "operationId": "compareCatalog",
+        "summary": "Compare two different chains across their common catalog",
+        "parameters": [
+          {"name": "left", "in": "path", "required": true, "schema": {"$ref": "#/components/schemas/Retailer"}},
+          {"name": "right", "in": "path", "required": true, "schema": {"$ref": "#/components/schemas/Retailer"}},
+          {"name": "department", "in": "query", "schema": {"type": "string"}},
+          {"name": "cards_held", "in": "query", "style": "form", "explode": true, "schema": {"type": "array", "items": {"$ref": "#/components/schemas/CardProgram"}, "default": []}},
+          {"name": "only_fmcg", "in": "query", "schema": {"type": "boolean", "default": true}},
+          {"name": "include_listed_unknown", "in": "query", "schema": {"type": "boolean", "default": true}},
+          {"name": "top_n", "in": "query", "schema": {"type": "integer", "minimum": 1, "maximum": 50, "default": 10}}
+        ],
+        "responses": {
+          "200": {
+            "description": "Chain duel over shared eligible products",
+            "headers": {
+              "X-Request-ID": {"$ref": "#/components/headers/XRequestID"},
+              "X-Snapshot-Version": {"$ref": "#/components/headers/XSnapshotVersion"},
+              "ETag": {"$ref": "#/components/headers/ETag"}
+            },
+            "content": {"application/json": {"schema": {"$ref": "#/components/schemas/CatalogDuelResponse"}}}
+          },
+          "304": {"$ref": "#/components/responses/NotModified"},
+          "422": {"$ref": "#/components/responses/ValidationError"},
+          "503": {"$ref": "#/components/responses/ServiceUnavailable"}
+        }
+      }
     }
   },
   "components": {
@@ -208,6 +321,14 @@
       "ETag": {"schema": {"type": "string"}}
     },
     "responses": {
+      "NotModified": {
+        "description": "The snapshot response matches the supplied ETag",
+        "headers": {
+          "X-Request-ID": {"$ref": "#/components/headers/XRequestID"},
+          "X-Snapshot-Version": {"$ref": "#/components/headers/XSnapshotVersion"},
+          "ETag": {"$ref": "#/components/headers/ETag"}
+        }
+      },
       "NotFound": {
         "description": "Resource not found",
         "content": {"application/json": {"schema": {"$ref": "#/components/schemas/ErrorResponse"}}}
@@ -226,6 +347,9 @@
         "type": "string",
         "enum": ["plazavea", "metro", "wong", "tottus"]
       },
+      "CardProgram": {"type": "string", "enum": ["Oh!", "Cencosud", "CMR"]},
+      "DealTier": {"type": "string", "enum": ["new_low", "return_to_promo"]},
+      "DuelWinner": {"type": "string", "enum": ["left", "right", "tie"]},
       "AvailabilityStatus": {
         "type": "string",
         "enum": ["in_stock", "listed_unknown", "out_of_stock"]
@@ -393,6 +517,7 @@
         "properties": {
           "rank_in_group": {"type": "integer"},
           "trade_item_id": {"type": "string"},
+          "slug": {"type": ["string", "null"]},
           "retailer": {"$ref": "#/components/schemas/Retailer"},
           "brand": {"type": ["string", "null"]},
           "canonical_name": {"type": "string"},
@@ -421,7 +546,7 @@
           "trade_item_id", "slug", "retailer", "canonical_name", "department_slug",
           "availability_status", "es_fmcg_core", "n_retailers", "selling_price_cents",
           "median_30d_cents", "n_obs_30d", "drop_vs_median_pct", "savings_vs_median_cents",
-          "is_cross_retailer_best"
+          "is_cross_retailer_best", "is_new_30d_low", "deal_tier"
         ],
         "properties": {
           "trade_item_id": {"type": "string"},
@@ -447,7 +572,7 @@
           "savings_vs_median_cents": {"type": "integer"},
           "is_cross_retailer_best": {"type": "boolean"},
           "is_new_30d_low": {"type": "boolean"},
-          "deal_tier": {"type": "string", "enum": ["new_low", "return_to_promo"]}
+          "deal_tier": {"$ref": "#/components/schemas/DealTier"}
         }
       },
       "DealsResponse": {
@@ -459,6 +584,114 @@
           "page": {"type": "integer"},
           "page_size": {"type": "integer"},
           "items": {"type": "array", "items": {"$ref": "#/components/schemas/AuditedDealItem"}}
+        }
+      },
+      "FakeDiscountHighlight": {
+        "type": "object",
+        "required": [
+          "trade_item_id", "slug", "retailer", "canonical_name", "brand", "department_slug", "image_thumb_url",
+          "selling_price_cents", "list_price_cents", "median_30d_cents", "advertised_discount_pct",
+          "delta_vs_median_30d_pct", "inflated_gap_cents", "availability_status", "data_dt"
+        ],
+        "properties": {
+          "trade_item_id": {"type": "string"},
+          "slug": {"type": "string"},
+          "retailer": {"$ref": "#/components/schemas/Retailer"},
+          "canonical_name": {"type": "string"},
+          "brand": {"type": ["string", "null"]},
+          "department_slug": {"type": "string"},
+          "image_thumb_url": {"type": ["string", "null"]},
+          "selling_price_cents": {"type": "integer"},
+          "list_price_cents": {"type": "integer"},
+          "median_30d_cents": {"type": ["integer", "null"]},
+          "advertised_discount_pct": {"type": "number"},
+          "delta_vs_median_30d_pct": {"type": ["number", "null"]},
+          "inflated_gap_cents": {"type": "integer"},
+          "availability_status": {"$ref": "#/components/schemas/AvailabilityStatus"},
+          "data_dt": {"type": "string", "format": "date"}
+        }
+      },
+      "DealHighlightsResponse": {
+        "type": "object",
+        "required": ["snapshot_id", "data_dt", "hallazgo", "trampa"],
+        "properties": {
+          "snapshot_id": {"type": "string"},
+          "data_dt": {"type": "string", "format": "date"},
+          "hallazgo": {"anyOf": [{"$ref": "#/components/schemas/AuditedDealItem"}, {"type": "null"}]},
+          "trampa": {"anyOf": [{"$ref": "#/components/schemas/FakeDiscountHighlight"}, {"type": "null"}]}
+        }
+      },
+      "TrapsResponse": {
+        "type": "object",
+        "required": ["snapshot_id", "data_dt", "total", "page", "page_size", "items"],
+        "properties": {
+          "snapshot_id": {"type": "string"},
+          "data_dt": {"type": "string", "format": "date"},
+          "total": {"type": "integer"},
+          "page": {"type": "integer"},
+          "page_size": {"type": "integer"},
+          "items": {"type": "array", "items": {"$ref": "#/components/schemas/FakeDiscountHighlight"}}
+        }
+      },
+      "ChainRankingItem": {
+        "type": "object",
+        "required": ["retailer", "covered_items", "coverage_pct", "total_cents", "index_base_100"],
+        "properties": {
+          "retailer": {"$ref": "#/components/schemas/Retailer"},
+          "covered_items": {"type": "integer", "description": "Filtered comparable products with an eligible offer at this chain."},
+          "coverage_pct": {"type": "number", "description": "Share of all filtered comparable products with an eligible offer at this chain."},
+          "total_cents": {"type": ["integer", "null"], "description": "Total for the shared basket, or null when the basket is empty."},
+          "index_base_100": {"type": ["number", "null"], "description": "Shared basket total relative to the cheapest chain at 100, or null when the basket is empty."}
+        }
+      },
+      "ChainRankingResponse": {
+        "type": "object",
+        "required": ["snapshot_id", "data_dt", "comparable_items", "shared_items", "items"],
+        "properties": {
+          "snapshot_id": {"type": "string"},
+          "data_dt": {"type": "string", "format": "date"},
+          "comparable_items": {"type": "integer", "description": "Products matching the department and FMCG filters that were listed by at least two chains."},
+          "shared_items": {"type": "integer", "description": "Comparable products with an eligible offer in every represented chain, or zero when fewer than two chains are represented."},
+          "items": {"type": "array", "items": {"$ref": "#/components/schemas/ChainRankingItem"}}
+        }
+      },
+      "CatalogDuelRow": {
+        "type": "object",
+        "required": ["trade_item_id", "slug", "canonical_name", "brand", "image_thumb_url", "left_cents", "right_cents", "winner", "diff_cents"],
+        "properties": {
+          "trade_item_id": {"type": "string"},
+          "slug": {"type": "string"},
+          "canonical_name": {"type": "string"},
+          "brand": {"type": ["string", "null"]},
+          "image_thumb_url": {"type": ["string", "null"]},
+          "left_cents": {"type": "integer"},
+          "right_cents": {"type": "integer"},
+          "winner": {"$ref": "#/components/schemas/DuelWinner"},
+          "diff_cents": {"type": "integer"}
+        }
+      },
+      "CatalogDuelResponse": {
+        "type": "object",
+        "required": [
+          "snapshot_id", "data_dt", "left", "right", "common_count", "left_wins_count", "right_wins_count", "ties_count",
+          "left_total_cents", "right_total_cents", "winner", "diff_pct", "top_left_wins", "top_right_wins", "sample_rows"
+        ],
+        "properties": {
+          "snapshot_id": {"type": "string"},
+          "data_dt": {"type": "string", "format": "date"},
+          "left": {"$ref": "#/components/schemas/Retailer"},
+          "right": {"$ref": "#/components/schemas/Retailer"},
+          "common_count": {"type": "integer"},
+          "left_wins_count": {"type": "integer"},
+          "right_wins_count": {"type": "integer"},
+          "ties_count": {"type": "integer"},
+          "left_total_cents": {"type": "integer"},
+          "right_total_cents": {"type": "integer"},
+          "winner": {"$ref": "#/components/schemas/DuelWinner", "description": "Side with the lower total, or tie for equal totals, including an empty comparison."},
+          "diff_pct": {"type": "number", "description": "Absolute difference as a percentage of the cheaper total, or zero for an empty comparison."},
+          "top_left_wins": {"type": "array", "items": {"$ref": "#/components/schemas/CatalogDuelRow"}, "description": "Up to top_n left wins, largest absolute price difference first."},
+          "top_right_wins": {"type": "array", "items": {"$ref": "#/components/schemas/CatalogDuelRow"}, "description": "Up to top_n right wins, largest absolute price difference first."},
+          "sample_rows": {"type": "array", "items": {"$ref": "#/components/schemas/CatalogDuelRow"}, "description": "Up to top_n common products ordered by trade item ID."}
         }
       }
     }

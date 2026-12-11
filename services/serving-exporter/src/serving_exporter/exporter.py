@@ -331,7 +331,7 @@ def export_snapshot(cfg: ExporterConfig) -> ExportResult:
                 [target_dt],
             ).fetchall()
 
-            # Deduplicate multi-SKU per (trade_item_id, retailer)
+            # Pick the most available SKU per (trade_item_id, retailer), then the cheapest.
             dedup_offers: dict[tuple[str, str], tuple[Any, ...]] = {}
             for row in raw_offers:
                 key = (str(row[0]), str(row[1]))
@@ -339,8 +339,8 @@ def export_snapshot(cfg: ExporterConfig) -> ExportResult:
                     dedup_offers[key] = row
                 else:
                     prev = dedup_offers[key]
-                    curr_rank = (float(row[9]), _AVAIL_RANK.get(str(row[8]), 9), str(row[2]))
-                    prev_rank = (float(prev[9]), _AVAIL_RANK.get(str(prev[8]), 9), str(prev[2]))
+                    curr_rank = (_AVAIL_RANK.get(str(row[8]), 9), float(row[9]), str(row[2]))
+                    prev_rank = (_AVAIL_RANK.get(str(prev[8]), 9), float(prev[9]), str(prev[2]))
                     if curr_rank < prev_rank:
                         dedup_offers[key] = row
 
@@ -431,8 +431,7 @@ def export_snapshot(cfg: ExporterConfig) -> ExportResult:
             ).fetchall()
 
             # Comparison groups & items
-            cg_rows: list[tuple[Any, ...]] = []
-            cg_item_rows: list[tuple[Any, ...]] = []
+            cg_raw: list[tuple[Any, ...]] = []
             if has_cg:
                 # Build comparison_groups from active offers
                 cg_raw = con.execute(
@@ -446,7 +445,7 @@ def export_snapshot(cfg: ExporterConfig) -> ExportResult:
                             cg.comparison_unit,
                             br.trade_item_id,
                             ti.brand,
-                            ti.commercial_description,
+                            coalesce(ti.commercial_description, pr.raw_name, p.sku_id) AS canonical_name,
                             p.retailer,
                             p.selling_price,
                             bl.image_url,
@@ -455,51 +454,33 @@ def export_snapshot(cfg: ExporterConfig) -> ExportResult:
                                 WHEN coalesce(f.combo, ti.combo, false) THEN NULL
                                 WHEN f.factor_base IS NOT NULL AND f.factor_base > 0 THEN ROUND(p.selling_price / f.factor_base, 4)
                                 ELSE NULL
-                            END AS unit_price_pen
+                            END AS unit_price_pen,
+                            p.sku_id
                         FROM precios p
                         JOIN bridge br USING (retailer, sku_id)
                         JOIN dim_trade_item ti ON ti.trade_item_id = br.trade_item_id
                         JOIN bridge_cg bcg ON bcg.trade_item_id = br.trade_item_id
                         JOIN dim_cg cg ON cg.comparison_group_id = bcg.comparison_group_id
+                        LEFT JOIN productos pr USING (retailer, sku_id)
                         LEFT JOIN fichas f USING (retailer, sku_id)
                         LEFT JOIN bronze_latest bl USING (retailer, sku_id)
                         WHERE p.dt = CAST(? AS DATE)
                           AND NOT coalesce(p.es_marketplace, false)
                           AND p.selling_price > 0
                     )
-                    SELECT * FROM active WHERE unit_price_pen IS NOT NULL AND unit_price_pen > 0
+                    SELECT * EXCLUDE (sku_id)
+                    FROM active
+                    WHERE unit_price_pen > 0 AND availability_status <> 'out_of_stock'
+                      AND ROUND(selling_price * 100) > 0
+                    QUALIFY row_number() OVER (
+                        PARTITION BY comparison_group_id, trade_item_id, retailer
+                        ORDER BY (availability_status = 'in_stock') DESC, selling_price, sku_id,
+                                 unit_price_pen, canonical_name, image_url
+                    ) = 1
                     """,
                     [target_dt],
                 ).fetchall()
 
-                by_cg: dict[str, list[tuple[Any, ...]]] = {}
-                for r in cg_raw:
-                    by_cg.setdefault(str(r[0]), []).append(r)
-                for cgid, items in sorted(by_cg.items()):
-                    min_up = min(float(x[12]) for x in items)
-                    n_prods = len({str(x[5]) for x in items})
-                    n_rets = len({str(x[8]) for x in items})
-                    first = items[0]
-                    cg_rows.append((cgid, str(first[1]), str(first[2]), str(first[3]), str(first[4]), n_prods, n_rets, round(min_up, 4)))
-                    sorted_items = sorted(items, key=lambda x: (float(x[12]), str(x[5]), str(x[8])))
-                    for rank_idx, x in enumerate(sorted_items, start=1):
-                        up = float(x[12])
-                        gap = round((up - min_up) / min_up * 100.0, 2) if min_up > 0 else 0.0
-                        cg_item_rows.append(
-                            (
-                                cgid,
-                                rank_idx,
-                                str(x[5]),
-                                str(x[8]),
-                                x[6],
-                                str(x[7]),
-                                to_thumb_url(x[10]),
-                                pen_to_cents(float(x[9])),
-                                round(up, 4),
-                                gap,
-                                str(x[11]),
-                            )
-                        )
         finally:
             con.close()
 
@@ -670,12 +651,36 @@ def export_snapshot(cfg: ExporterConfig) -> ExportResult:
                 (isolated_remap.get((str(r[0]), str(r[1])), str(r[0])), r[1], r[2], r[3], r[4], r[5], r[6])
                 for r in rle_rows
             ]
-            if cg_item_rows:
-                cg_item_rows = [
-                    r for r in cg_item_rows if (str(r[2]), str(r[3])) not in isolated_remap
-                ]
 
+        # Rank group members after excluding offers detached by the price-divergence guardrail.
         active_ti_ids = sorted(tid for tid, offs in offers_by_ti.items() if offs)
+        by_cg: dict[str, list[tuple[Any, ...]]] = {}
+        for row in cg_raw:
+            _, _, _, _, _, tid, _, _, retailer, *_ = row
+            if tid in offers_by_ti and (tid, retailer) not in isolated_remap:
+                by_cg.setdefault(str(row[0]), []).append(row)
+        cg_rows: list[tuple[Any, ...]] = []
+        cg_item_rows: list[tuple[Any, ...]] = []
+        for cgid, items in sorted(by_cg.items()):
+            _, code, category, description, unit, *_ = items[0]
+            sorted_items = sorted(items, key=lambda row: (float(row[12]), str(row[5]), str(row[8])))
+            min_unit_price = float(sorted_items[0][12])
+            cg_rows.append(
+                (
+                    cgid, str(code), str(category), str(description), str(unit),
+                    len({row[5] for row in items}), len({row[8] for row in items}), min_unit_price,
+                )
+            )
+            for rank, row in enumerate(sorted_items, start=1):
+                _, _, _, _, _, tid, brand, name, retailer, price, image, availability, unit_price = row
+                gap = round((unit_price - min_unit_price) / min_unit_price * 100.0, 2)
+                cg_item_rows.append(
+                    (
+                        cgid, rank, tid, retailer, brand, name, to_thumb_url(image),
+                        pen_to_cents(price), unit_price, gap, availability,
+                    )
+                )
+
         slug_inputs = [
             (tid, str(ti_meta_map[tid][1]) if tid in ti_meta_map else tid)
             for tid in active_ti_ids
@@ -761,6 +766,8 @@ def export_snapshot(cfg: ExporterConfig) -> ExportResult:
 
                 has_card = 1 if any(o["card_price_cents"] is not None for o in offs) else 0
                 has_promo = 1 if any(o["promo_type"] is not None for o in offs) else 0
+                card_programs = sorted({o["card_program"] for o in offs if o["card_program"] is not None})
+                has_fake_discount = int(any(o["is_fake_discount"] for o in offs))
 
                 valid_meds = [
                     o["median_30d_cents"]
@@ -793,6 +800,7 @@ def export_snapshot(cfg: ExporterConfig) -> ExportResult:
                         json.dumps(fallback_thumbs, ensure_ascii=False),
                         n_retailers, mask, min_sp, max_sp, min_eff, spread_pct,
                         has_card, has_promo, has_real_drop, best_drop_pct, cg_id,
+                        json.dumps(card_programs, ensure_ascii=False), has_fake_discount,
                     )
                 )
                 bask_item_insert.append(
@@ -862,7 +870,7 @@ def export_snapshot(cfg: ExporterConfig) -> ExportResult:
                         )
 
             cat_con.executemany(
-                f"INSERT INTO trade_items VALUES ({','.join('?' * 33)})",
+                f"INSERT INTO trade_items VALUES ({','.join('?' * 35)})",
                 ti_insert,
             )
             cat_con.executemany(

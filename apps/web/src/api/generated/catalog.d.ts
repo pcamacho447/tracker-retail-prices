@@ -123,12 +123,86 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/deals/highlights": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Top audited deal and top inflated discount */
+        get: operations["getDealHighlights"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/deals/traps": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Inflated discounts ordered by advertised discount and gap */
+        get: operations["listTraps"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/ranking/chains": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Rank chains on the same basket of eligible offers */
+        get: operations["getChainRanking"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/compare/{left}/{right}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Compare two different chains across their common catalog */
+        get: operations["compareCatalog"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
 }
 export type webhooks = Record<string, never>;
 export interface components {
     schemas: {
         /** @enum {string} */
         Retailer: "plazavea" | "metro" | "wong" | "tottus";
+        /** @enum {string} */
+        CardProgram: "Oh!" | "Cencosud" | "CMR";
+        /** @enum {string} */
+        DealTier: "new_low" | "return_to_promo";
+        /** @enum {string} */
+        DuelWinner: "left" | "right" | "tie";
         /** @enum {string} */
         AvailabilityStatus: "in_stock" | "listed_unknown" | "out_of_stock";
         ErrorResponse: {
@@ -244,6 +318,7 @@ export interface components {
         EquivalentItem: {
             rank_in_group: number;
             trade_item_id: string;
+            slug?: string | null;
             retailer: components["schemas"]["Retailer"];
             brand?: string | null;
             canonical_name: string;
@@ -284,9 +359,8 @@ export interface components {
             drop_vs_median_pct: number;
             savings_vs_median_cents: number;
             is_cross_retailer_best: boolean;
-            is_new_30d_low?: boolean;
-            /** @enum {string} */
-            deal_tier?: "new_low" | "return_to_promo";
+            is_new_30d_low: boolean;
+            deal_tier: components["schemas"]["DealTier"];
         };
         DealsResponse: {
             snapshot_id: string;
@@ -295,8 +369,107 @@ export interface components {
             page_size: number;
             items: components["schemas"]["AuditedDealItem"][];
         };
+        FakeDiscountHighlight: {
+            trade_item_id: string;
+            slug: string;
+            retailer: components["schemas"]["Retailer"];
+            canonical_name: string;
+            brand: string | null;
+            department_slug: string;
+            image_thumb_url: string | null;
+            selling_price_cents: number;
+            list_price_cents: number;
+            median_30d_cents: number | null;
+            advertised_discount_pct: number;
+            delta_vs_median_30d_pct: number | null;
+            inflated_gap_cents: number;
+            availability_status: components["schemas"]["AvailabilityStatus"];
+            /** Format: date */
+            data_dt: string;
+        };
+        DealHighlightsResponse: {
+            snapshot_id: string;
+            /** Format: date */
+            data_dt: string;
+            hallazgo: components["schemas"]["AuditedDealItem"] | null;
+            trampa: components["schemas"]["FakeDiscountHighlight"] | null;
+        };
+        TrapsResponse: {
+            snapshot_id: string;
+            /** Format: date */
+            data_dt: string;
+            total: number;
+            page: number;
+            page_size: number;
+            items: components["schemas"]["FakeDiscountHighlight"][];
+        };
+        ChainRankingItem: {
+            retailer: components["schemas"]["Retailer"];
+            /** @description Filtered comparable products with an eligible offer at this chain. */
+            covered_items: number;
+            /** @description Share of all filtered comparable products with an eligible offer at this chain. */
+            coverage_pct: number;
+            /** @description Total for the shared basket, or null when the basket is empty. */
+            total_cents: number | null;
+            /** @description Shared basket total relative to the cheapest chain at 100, or null when the basket is empty. */
+            index_base_100: number | null;
+        };
+        ChainRankingResponse: {
+            snapshot_id: string;
+            /** Format: date */
+            data_dt: string;
+            /** @description Products matching the department and FMCG filters that were listed by at least two chains. */
+            comparable_items: number;
+            /** @description Comparable products with an eligible offer in every represented chain, or zero when fewer than two chains are represented. */
+            shared_items: number;
+            items: components["schemas"]["ChainRankingItem"][];
+        };
+        CatalogDuelRow: {
+            trade_item_id: string;
+            slug: string;
+            canonical_name: string;
+            brand: string | null;
+            image_thumb_url: string | null;
+            left_cents: number;
+            right_cents: number;
+            winner: components["schemas"]["DuelWinner"];
+            diff_cents: number;
+        };
+        CatalogDuelResponse: {
+            snapshot_id: string;
+            /** Format: date */
+            data_dt: string;
+            left: components["schemas"]["Retailer"];
+            right: components["schemas"]["Retailer"];
+            common_count: number;
+            left_wins_count: number;
+            right_wins_count: number;
+            ties_count: number;
+            left_total_cents: number;
+            right_total_cents: number;
+            /** @description Side with the lower total, or tie for equal totals, including an empty comparison. */
+            winner: components["schemas"]["DuelWinner"];
+            /** @description Absolute difference as a percentage of the cheaper total, or zero for an empty comparison. */
+            diff_pct: number;
+            /** @description Up to top_n left wins, largest absolute price difference first. */
+            top_left_wins: components["schemas"]["CatalogDuelRow"][];
+            /** @description Up to top_n right wins, largest absolute price difference first. */
+            top_right_wins: components["schemas"]["CatalogDuelRow"][];
+            /** @description Up to top_n common products ordered by trade item ID. */
+            sample_rows: components["schemas"]["CatalogDuelRow"][];
+        };
     };
     responses: {
+        /** @description The snapshot response matches the supplied ETag */
+        NotModified: {
+            headers: {
+                "X-Request-ID": components["headers"]["XRequestID"];
+                "X-Snapshot-Version": components["headers"]["XSnapshotVersion"];
+                ETag: components["headers"]["ETag"];
+                [name: string]: unknown;
+            };
+            content?: never;
+        };
         /** @description Resource not found */
         NotFound: {
             headers: {
@@ -394,6 +567,10 @@ export interface operations {
                 has_card?: boolean;
                 has_promo?: boolean;
                 has_real_drop?: boolean;
+                /** @description Keep products with an offer from this card program. */
+                card_program?: components["schemas"]["CardProgram"];
+                /** @description True requires at least one offer flagged as fake. False requires zero flagged offers. */
+                is_fake_discount?: boolean;
                 sort?: "relevance" | "price_asc" | "spread_desc" | "drop_desc";
                 page?: number;
                 page_size?: number;
@@ -478,7 +655,10 @@ export interface operations {
     };
     getProductEquivalents: {
         parameters: {
-            query?: never;
+            query?: {
+                /** @description Omit the requested trade item from the comparison group. */
+                exclude_self?: boolean;
+            };
             header?: never;
             path: {
                 trade_item_id: string;
@@ -500,6 +680,7 @@ export interface operations {
                 };
             };
             404: components["responses"]["NotFound"];
+            422: components["responses"]["ValidationError"];
             503: components["responses"]["ServiceUnavailable"];
         };
     };
@@ -511,6 +692,8 @@ export interface operations {
                 min_drop_pct?: number;
                 only_fmcg?: boolean;
                 only_best_retailer?: boolean;
+                deal_tier?: components["schemas"]["DealTier"];
+                card_program?: components["schemas"]["CardProgram"];
                 sort?: "drop_desc" | "savings_desc";
                 page?: number;
                 page_size?: number;
@@ -533,6 +716,134 @@ export interface operations {
                     "application/json": components["schemas"]["DealsResponse"];
                 };
             };
+            422: components["responses"]["ValidationError"];
+            503: components["responses"]["ServiceUnavailable"];
+        };
+    };
+    getDealHighlights: {
+        parameters: {
+            query?: {
+                department?: string;
+                retailer?: components["schemas"]["Retailer"];
+                only_fmcg?: boolean;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Highlights for the matching scope */
+            200: {
+                headers: {
+                    "X-Request-ID": components["headers"]["XRequestID"];
+                    "X-Snapshot-Version": components["headers"]["XSnapshotVersion"];
+                    ETag: components["headers"]["ETag"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DealHighlightsResponse"];
+                };
+            };
+            304: components["responses"]["NotModified"];
+            422: components["responses"]["ValidationError"];
+            503: components["responses"]["ServiceUnavailable"];
+        };
+    };
+    listTraps: {
+        parameters: {
+            query?: {
+                department?: string;
+                retailer?: components["schemas"]["Retailer"];
+                only_fmcg?: boolean;
+                page?: number;
+                page_size?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Inflated discount list */
+            200: {
+                headers: {
+                    "X-Request-ID": components["headers"]["XRequestID"];
+                    "X-Snapshot-Version": components["headers"]["XSnapshotVersion"];
+                    ETag: components["headers"]["ETag"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TrapsResponse"];
+                };
+            };
+            304: components["responses"]["NotModified"];
+            422: components["responses"]["ValidationError"];
+            503: components["responses"]["ServiceUnavailable"];
+        };
+    };
+    getChainRanking: {
+        parameters: {
+            query?: {
+                department?: string;
+                cards_held?: components["schemas"]["CardProgram"][];
+                include_listed_unknown?: boolean;
+                only_fmcg?: boolean;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Coverage and Base 100 chain ranking */
+            200: {
+                headers: {
+                    "X-Request-ID": components["headers"]["XRequestID"];
+                    "X-Snapshot-Version": components["headers"]["XSnapshotVersion"];
+                    ETag: components["headers"]["ETag"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChainRankingResponse"];
+                };
+            };
+            304: components["responses"]["NotModified"];
+            422: components["responses"]["ValidationError"];
+            503: components["responses"]["ServiceUnavailable"];
+        };
+    };
+    compareCatalog: {
+        parameters: {
+            query?: {
+                department?: string;
+                cards_held?: components["schemas"]["CardProgram"][];
+                only_fmcg?: boolean;
+                include_listed_unknown?: boolean;
+                top_n?: number;
+            };
+            header?: never;
+            path: {
+                left: components["schemas"]["Retailer"];
+                right: components["schemas"]["Retailer"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Chain duel over shared eligible products */
+            200: {
+                headers: {
+                    "X-Request-ID": components["headers"]["XRequestID"];
+                    "X-Snapshot-Version": components["headers"]["XSnapshotVersion"];
+                    ETag: components["headers"]["ETag"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CatalogDuelResponse"];
+                };
+            };
+            304: components["responses"]["NotModified"];
             422: components["responses"]["ValidationError"];
             503: components["responses"]["ServiceUnavailable"];
         };

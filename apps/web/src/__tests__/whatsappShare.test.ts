@@ -49,8 +49,12 @@ describe("whatsappShare", () => {
       best_split: {
         stores: ["metro", "tottus"],
         total_cents: 2150,
+        delivery_cost_cents: 0,
+        net_total_cents: 2150,
       },
       savings_vs_best_single_cents: 440,
+      net_savings_vs_best_single_cents: 440,
+      split_recommended: true,
       per_item_breakdown: [
         {
           trade_item_id: "ti_arroz",

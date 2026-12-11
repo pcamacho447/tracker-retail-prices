@@ -16,13 +16,20 @@ from fastapi.responses import JSONResponse
 from prometheus_client import CONTENT_TYPE_LATEST
 import structlog
 
+from catalog_deals_service.comparisons import read_catalog_duel, read_chain_ranking
 from catalog_deals_service.config import CatalogSettings
+from catalog_deals_service.deals import AUDITED_DEAL_SELECT, audited_deal_scope, count_traps, read_traps, trap_scope
 from catalog_deals_service.etag import compute_etag, etag_matches
 from catalog_deals_service.logging_cfg import configure_logging
 from catalog_deals_service.metrics import CatalogMetrics
 from catalog_deals_service.schemas import (
     AuditedDealItem,
+    CardProgram,
+    CatalogDuelResponse,
+    ChainRankingResponse,
+    DealHighlightsResponse,
     DealsResponse,
+    DealTier,
     EquivalentItem,
     ErrorResponse,
     HealthResponse,
@@ -35,6 +42,7 @@ from catalog_deals_service.schemas import (
     Retailer,
     SearchResponse,
     TradeItemSummary,
+    TrapsResponse,
 )
 from catalog_deals_service.snapshot import CatalogSnapshotManager, SnapshotUnavailableError, norm_es
 from catalog_deals_service.typesense import TypesenseClient, TypesenseUnavailableError
@@ -49,6 +57,8 @@ RETAILER_MASK: dict[str, int] = {
 }
 
 _AVAIL_ORDER = "CASE availability_status WHEN 'in_stock' THEN 0 WHEN 'listed_unknown' THEN 1 ELSE 2 END"
+_AVAILABILITY_RANK = {"in_stock": 0, "listed_unknown": 1, "out_of_stock": 2}
+_CARDS_HELD_QUERY = Query(default=[])
 _RE_REQ_ID = re.compile(r"^[A-Za-z0-9._-]{1,64}$")
 
 
@@ -88,6 +98,8 @@ def _sqlite_search(
     sort: str,
     page: int,
     page_size: int,
+    card_program: CardProgram | None = None,
+    is_fake_discount: bool | None = None,
 ) -> tuple[int, list[TradeItemSummary]]:
     where: list[str] = ["1=1"]
     params: list[Any] = []
@@ -118,9 +130,24 @@ def _sqlite_search(
         where.append("has_promo_offer = 1")
     if has_real_drop:
         where.append("has_real_drop = 1")
+    if card_program is not None:
+        where.append(
+            "EXISTS (SELECT 1 FROM offers o WHERE o.trade_item_id = trade_items.trade_item_id"
+            " AND o.card_program = ? AND o.card_price_cents IS NOT NULL)"
+        )
+        params.append(card_program)
+    if is_fake_discount is not None:
+        predicate = (
+            "EXISTS (SELECT 1 FROM offers o WHERE o.trade_item_id = trade_items.trade_item_id"
+            " AND o.is_fake_discount = 1)"
+        )
+        where.append(predicate if is_fake_discount else f"NOT {predicate}")
 
     where_sql = " AND ".join(where)
     total = int(con.execute(f"SELECT COUNT(*) FROM trade_items WHERE {where_sql}", params).fetchone()[0])
+    offset = (page - 1) * page_size
+    if offset >= total:
+        return total, []
 
     if sort == "price_asc":
         order_sql = "min_effective_cents ASC, n_retailers DESC, trade_item_id ASC"
@@ -131,7 +158,6 @@ def _sqlite_search(
     else:
         order_sql = "n_retailers DESC, spread_pct DESC, trade_item_id ASC"
 
-    offset = (page - 1) * page_size
     rows = con.execute(
         f"""
         SELECT trade_item_id, slug, canonical_name, brand, department_slug, department_label,
@@ -306,6 +332,8 @@ def create_app(
         has_card: bool = False,
         has_promo: bool = False,
         has_real_drop: bool = False,
+        card_program: CardProgram | None = None,
+        is_fake_discount: bool | None = None,
         sort: Literal["relevance", "price_asc", "spread_desc", "drop_desc"] = "relevance",
         page: Annotated[int, Query(ge=1)] = 1,
         page_size: Annotated[int, Query(ge=1, le=60)] = 24,
@@ -324,6 +352,9 @@ def create_app(
                 has_card=has_card,
                 has_promo=has_promo,
                 has_real_drop=has_real_drop,
+                card_program=card_program,
+                is_fake_discount=is_fake_discount,
+                collection_name=state.typesense_collection_name,
                 sort=sort,
                 page=page,
                 page_size=page_size,
@@ -360,6 +391,8 @@ def create_app(
                 has_card=has_card,
                 has_promo=has_promo,
                 has_real_drop=has_real_drop,
+                card_program=card_program,
+                is_fake_discount=is_fake_discount,
                 sort=sort,
                 page=page,
                 page_size=page_size,
@@ -510,7 +543,7 @@ def create_app(
         return _etag_json_response(request, payload, state.snapshot_id)
 
     @app.get("/api/v1/products/{trade_item_id}/equivalents", response_model=ProductEquivalentsResponse)
-    def get_product_equivalents(request: Request, trade_item_id: str) -> Response:
+    def get_product_equivalents(request: Request, trade_item_id: str, exclude_self: bool = False) -> Response:
         state, cat_con, _ = snap_mgr.get_connections()
         ti = _resolve_trade_item(cat_con, trade_item_id)
         resolved_id = str(ti["trade_item_id"])
@@ -530,37 +563,102 @@ def create_app(
         ).fetchone()
         item_rows = cat_con.execute(
             """
-            SELECT rank_in_group, trade_item_id, retailer, brand, canonical_name,
-                   image_thumb_url, selling_price_cents, unit_price_pen,
-                   gap_vs_cheapest_pct, availability_status
-            FROM comparison_group_items
-            WHERE comparison_group_id = ?
-            ORDER BY rank_in_group ASC, trade_item_id ASC, retailer ASC
+            SELECT cgi.trade_item_id, ti.slug, cgi.retailer, cgi.brand,
+                   COALESCE(NULLIF(cgi.canonical_name, 'None'), ti.canonical_name) AS canonical_name,
+                   cgi.image_thumb_url, cgi.selling_price_cents, cgi.unit_price_pen, cgi.availability_status
+            FROM comparison_group_items cgi
+            JOIN trade_items ti ON ti.trade_item_id = cgi.trade_item_id
+            WHERE cgi.comparison_group_id = ? AND cgi.unit_price_pen > 0
+            ORDER BY cgi.rank_in_group
             """,
             (cg_id,),
         ).fetchall()
 
-        items = [
-            EquivalentItem(
-                rank_in_group=int(r["rank_in_group"]),
-                trade_item_id=str(r["trade_item_id"]),
-                retailer=r["retailer"],
-                brand=r["brand"],
-                canonical_name=str(r["canonical_name"]),
-                image_thumb_url=r["image_thumb_url"],
-                selling_price_cents=int(r["selling_price_cents"]),
-                unit_price_pen=float(r["unit_price_pen"]),
-                gap_vs_cheapest_pct=float(r["gap_vs_cheapest_pct"]),
-                availability_status=r["availability_status"],
-            )
-            for r in item_rows
-        ]
+        # Older snapshots can contain several SKUs per retailer and rank unavailable offers first.
+        def stock_rank(row: sqlite3.Row) -> int:
+            return _AVAILABILITY_RANK[row["availability_status"]]
+
+        unique: dict[tuple[str, str], sqlite3.Row] = {}
+        for row in sorted(item_rows, key=lambda r: (stock_rank(r), r["selling_price_cents"])):
+            unique.setdefault((row["trade_item_id"], row["retailer"]), row)
+
+        ranked = sorted(
+            unique.values(),
+            key=lambda r: (r["availability_status"] == "out_of_stock", r["unit_price_pen"], r["trade_item_id"], r["retailer"]),
+        )
+        items: list[EquivalentItem] = []
+        if ranked and ranked[0]["availability_status"] != "out_of_stock":
+            min_unit_price = ranked[0]["unit_price_pen"]
+            items = [
+                EquivalentItem.model_validate(
+                    {
+                        **dict(row),
+                        "rank_in_group": rank,
+                        "gap_vs_cheapest_pct": round((row["unit_price_pen"] - min_unit_price) / min_unit_price * 100.0, 2),
+                    }
+                )
+                for rank, row in enumerate(ranked, start=1)
+                if not exclude_self or row["trade_item_id"] != resolved_id
+            ]
         payload = ProductEquivalentsResponse(
             snapshot_id=state.snapshot_id,
             trade_item_id=resolved_id,
             comparison_group_id=str(cg_id),
             comparison_unit=str(cg_row["comparison_unit"]) if cg_row else None,
             group_description=str(cg_row["group_description"]) if cg_row else None,
+            items=items,
+        )
+        return _etag_json_response(request, payload, state.snapshot_id)
+
+    @app.get("/api/v1/deals/highlights", response_model=DealHighlightsResponse)
+    def get_deal_highlights(
+        request: Request,
+        department: str | None = None,
+        retailer: Retailer | None = None,
+        only_fmcg: bool = True,
+    ) -> Response:
+        state, cat_con, _ = snap_mgr.get_connections()
+        deal_where, deal_params = audited_deal_scope(department, retailer, only_fmcg)
+        deal = cat_con.execute(
+            f"""
+            {AUDITED_DEAL_SELECT}
+            WHERE {" AND ".join(deal_where)}
+            ORDER BY (d.deal_tier = 'new_low') DESC, d.drop_vs_median_pct ASC,
+                     d.savings_vs_median_cents DESC, d.trade_item_id, d.retailer
+            LIMIT 1
+            """,
+            deal_params,
+        ).fetchone()
+        trap_where, trap_params = trap_scope(department, retailer, only_fmcg)
+        traps = read_traps(cat_con, trap_where, trap_params, state.data_dt, limit=1)
+        payload = DealHighlightsResponse(
+            snapshot_id=state.snapshot_id,
+            data_dt=state.data_dt,
+            hallazgo=AuditedDealItem.model_validate(dict(deal)) if deal is not None else None,
+            trampa=traps[0] if traps else None,
+        )
+        return _etag_json_response(request, payload, state.snapshot_id)
+
+    @app.get("/api/v1/deals/traps", response_model=TrapsResponse)
+    def list_traps(
+        request: Request,
+        department: str | None = None,
+        retailer: Retailer | None = None,
+        only_fmcg: bool = True,
+        page: Annotated[int, Query(ge=1)] = 1,
+        page_size: Annotated[int, Query(ge=1, le=60)] = 24,
+    ) -> Response:
+        state, cat_con, _ = snap_mgr.get_connections()
+        where_sql, params = trap_scope(department, retailer, only_fmcg)
+        total = count_traps(cat_con, where_sql, params)
+        offset = (page - 1) * page_size
+        items = read_traps(cat_con, where_sql, params, state.data_dt, limit=page_size, offset=offset) if offset < total else []
+        payload = TrapsResponse(
+            snapshot_id=state.snapshot_id,
+            data_dt=state.data_dt,
+            total=total,
+            page=page,
+            page_size=page_size,
             items=items,
         )
         return _etag_json_response(request, payload, state.snapshot_id)
@@ -573,24 +671,25 @@ def create_app(
         min_drop_pct: Annotated[float, Query(ge=5, le=90)] = 5.0,
         only_fmcg: bool = True,
         only_best_retailer: bool = False,
+        deal_tier: DealTier | None = None,
+        card_program: CardProgram | None = None,
         sort: Literal["drop_desc", "savings_desc"] = "drop_desc",
         page: Annotated[int, Query(ge=1)] = 1,
         page_size: Annotated[int, Query(ge=1, le=60)] = 24,
     ) -> Response:
         state, cat_con, _ = snap_mgr.get_connections()
-        where: list[str] = ["d.drop_vs_median_pct <= ?"]
-        params: list[Any] = [-float(min_drop_pct)]
+        where, scope_params = audited_deal_scope(department, retailer, only_fmcg)
+        where.append("d.drop_vs_median_pct <= ?")
+        params: list[str | float] = [*scope_params, -min_drop_pct]
 
-        if department:
-            where.append("d.department_slug = ?")
-            params.append(department)
-        if retailer:
-            where.append("d.retailer = ?")
-            params.append(retailer)
-        if only_fmcg:
-            where.append("d.es_fmcg_core = 1")
         if only_best_retailer:
             where.append("d.is_cross_retailer_best = 1")
+        if deal_tier is not None:
+            where.append("d.deal_tier = ?")
+            params.append(deal_tier)
+        if card_program is not None:
+            where.append("d.card_program = ?")
+            params.append(card_program)
 
         where_sql = " AND ".join(where)
         total = int(
@@ -606,64 +705,57 @@ def create_app(
             order_sql = "d.is_new_30d_low DESC, d.drop_vs_median_pct ASC, d.savings_vs_median_cents DESC, d.trade_item_id ASC"
 
         offset = (page - 1) * page_size
-        rows = cat_con.execute(
-            f"""
-            SELECT d.trade_item_id, ti.slug, d.retailer, d.canonical_name, d.brand,
-                   d.department_slug, d.image_thumb_url, d.availability_status,
-                   d.es_fmcg_core, d.n_retailers, d.selling_price_cents,
-                   d.list_price_cents, d.card_price_cents, d.card_program,
-                   d.median_30d_cents, d.prev_min_30d_cents, d.market_median_30d_cents,
-                   d.ref_price_cents, d.n_obs_30d, d.drop_vs_median_pct,
-                   d.savings_vs_median_cents, d.is_cross_retailer_best,
-                   d.is_new_30d_low, d.deal_tier
-            FROM audited_deals d
-            JOIN trade_items ti ON ti.trade_item_id = d.trade_item_id
-            WHERE {where_sql}
-            ORDER BY {order_sql}
-            LIMIT ? OFFSET ?
-            """,
-            [*params, page_size, offset],
-        ).fetchall()
+        rows = (
+            cat_con.execute(
+                f"""
+                {AUDITED_DEAL_SELECT}
+                WHERE {where_sql}
+                ORDER BY {order_sql}
+                LIMIT ? OFFSET ?
+                """,
+                [*params, page_size, offset],
+            ).fetchall()
+            if offset < total
+            else []
+        )
 
-        items = [
-            AuditedDealItem(
-                trade_item_id=str(r["trade_item_id"]),
-                slug=str(r["slug"]),
-                retailer=r["retailer"],
-                canonical_name=str(r["canonical_name"]),
-                brand=r["brand"],
-                department_slug=str(r["department_slug"]),
-                image_thumb_url=r["image_thumb_url"],
-                availability_status=r["availability_status"],
-                es_fmcg_core=bool(r["es_fmcg_core"]),
-                n_retailers=int(r["n_retailers"]),
-                selling_price_cents=int(r["selling_price_cents"]),
-                list_price_cents=int(r["list_price_cents"]) if r["list_price_cents"] is not None else None,
-                card_price_cents=int(r["card_price_cents"]) if r["card_price_cents"] is not None else None,
-                card_program=r["card_program"],
-                median_30d_cents=int(r["median_30d_cents"]),
-                prev_min_30d_cents=(
-                    int(r["prev_min_30d_cents"]) if r["prev_min_30d_cents"] is not None else None
-                ),
-                market_median_30d_cents=(
-                    int(r["market_median_30d_cents"]) if r["market_median_30d_cents"] is not None else None
-                ),
-                ref_price_cents=int(r["ref_price_cents"]) if r["ref_price_cents"] is not None else None,
-                n_obs_30d=int(r["n_obs_30d"]),
-                drop_vs_median_pct=float(r["drop_vs_median_pct"]),
-                savings_vs_median_cents=int(r["savings_vs_median_cents"]),
-                is_cross_retailer_best=bool(r["is_cross_retailer_best"]),
-                is_new_30d_low=bool(r["is_new_30d_low"]),
-                deal_tier=r["deal_tier"],
-            )
-            for r in rows
-        ]
         payload = DealsResponse(
             snapshot_id=state.snapshot_id,
             total=total,
             page=page,
             page_size=page_size,
-            items=items,
+            items=[AuditedDealItem.model_validate(dict(row)) for row in rows],
+        )
+        return _etag_json_response(request, payload, state.snapshot_id)
+
+    @app.get("/api/v1/ranking/chains", response_model=ChainRankingResponse)
+    def get_chain_ranking(
+        request: Request,
+        department: str | None = None,
+        cards_held: list[CardProgram] = _CARDS_HELD_QUERY,
+        include_listed_unknown: bool = True,
+        only_fmcg: bool = True,
+    ) -> Response:
+        state, cat_con, _ = snap_mgr.get_connections()
+        payload = read_chain_ranking(cat_con, state, department, cards_held, only_fmcg, include_listed_unknown)
+        return _etag_json_response(request, payload, state.snapshot_id)
+
+    @app.get("/api/v1/compare/{left}/{right}", response_model=CatalogDuelResponse)
+    def compare_catalog(
+        request: Request,
+        left: Retailer,
+        right: Retailer,
+        department: str | None = None,
+        cards_held: list[CardProgram] = _CARDS_HELD_QUERY,
+        only_fmcg: bool = True,
+        include_listed_unknown: bool = True,
+        top_n: Annotated[int, Query(ge=1, le=50)] = 10,
+    ) -> Response:
+        if left == right:
+            raise HTTPException(status_code=422, detail="Choose two different retailers")
+        state, cat_con, _ = snap_mgr.get_connections()
+        payload = read_catalog_duel(
+            cat_con, state, left, right, department, cards_held, only_fmcg, include_listed_unknown, top_n
         )
         return _etag_json_response(request, payload, state.snapshot_id)
 

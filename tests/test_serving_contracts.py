@@ -53,6 +53,60 @@ def test_openapi_contracts_valid_3_1_and_refs_resolve() -> None:
     assert "next_tier_hint" in line_props
 
 
+def test_catalog_phase_one_contract() -> None:
+    doc = json.loads((ROOT / "contracts/openapi/catalog-deals.v1.json").read_text(encoding="utf-8"))
+    paths = doc["paths"]
+    responses = {
+        "/api/v1/deals/highlights": "DealHighlightsResponse",
+        "/api/v1/deals/traps": "TrapsResponse",
+        "/api/v1/ranking/chains": "ChainRankingResponse",
+        "/api/v1/compare/{left}/{right}": "CatalogDuelResponse",
+    }
+    for path, schema_name in responses.items():
+        response_schema = paths[path]["get"]["responses"]["200"]["content"]["application/json"]["schema"]
+        assert response_schema["$ref"] == f"#/components/schemas/{schema_name}"
+
+    query_filters = {
+        "/api/v1/deals": {"deal_tier", "card_program"},
+        "/api/v1/search": {"card_program", "is_fake_discount"},
+        "/api/v1/products/{trade_item_id}/equivalents": {"exclude_self"},
+    }
+    for path, names in query_filters.items():
+        assert names <= {param["name"] for param in paths[path]["get"]["parameters"] if param["in"] == "query"}
+
+    schemas = doc["components"]["schemas"]
+    assert {"is_new_30d_low", "deal_tier"} <= set(schemas["AuditedDealItem"]["required"])
+    assert "slug" in schemas["EquivalentItem"]["properties"]
+
+
+def test_basket_phase_one_contract() -> None:
+    doc = json.loads((ROOT / "contracts/openapi/basket-optimizer.v1.json").read_text(encoding="utf-8"))
+    schemas = doc["components"]["schemas"]
+    optimize = schemas["BasketOptimizeRequest"]
+    delivery_field = "delivery_cost_per_extra_store_cents"
+    assert delivery_field not in optimize["required"]
+    delivery = optimize["properties"][delivery_field]
+    assert (delivery["minimum"], delivery["maximum"], delivery["default"]) == (0, 100000, 0)
+
+    result = schemas["BasketOptimizeResponse"]
+    assert {"savings_vs_best_single_cents", "net_savings_vs_best_single_cents", "split_recommended"} <= set(
+        result["required"]
+    )
+    assert {"total_cents", "delivery_cost_cents", "net_total_cents"} <= set(
+        result["properties"]["best_split"]["required"]
+    )
+
+    compare = doc["paths"]["/api/v1/basket/compare"]["post"]
+    request_schema = compare["requestBody"]["content"]["application/json"]["schema"]
+    response_schema = compare["responses"]["200"]["content"]["application/json"]["schema"]
+    assert request_schema["$ref"] == "#/components/schemas/BasketCompareRequest"
+    assert response_schema["$ref"] == "#/components/schemas/BasketCompareResponse"
+    assert {"left", "right", "items"} <= set(schemas["BasketCompareRequest"]["required"])
+    assert {"common_items", "left_only_items", "right_only_items", "neither_items"} <= set(
+        schemas["BasketCompareResponse"]["required"]
+    )
+
+
 def test_sinonimos_pe_disjoint_servilleta_and_papel_toalla() -> None:
     data = json.loads((ROOT / "config/search/sinonimos_pe.json").read_text(encoding="utf-8"))
     ids = [entry["id"] for entry in data["synonyms"]]

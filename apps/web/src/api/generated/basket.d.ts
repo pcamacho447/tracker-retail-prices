@@ -38,6 +38,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/basket/compare": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Compare a shopping basket at two different supermarkets */
+        post: operations["compareBasket"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
 }
 export type webhooks = Record<string, never>;
 export interface components {
@@ -66,13 +83,28 @@ export interface components {
         BasketOptimizeRequest: {
             items: components["schemas"]["BasketItemInput"][];
             /** @default [] */
-            cards_held: components["schemas"]["CardProgram"][];
+            cards_held?: components["schemas"]["CardProgram"][];
             /** @default true */
-            include_listed_unknown: boolean;
+            include_listed_unknown?: boolean;
             /** @default 2 */
-            max_stores: number;
+            max_stores?: number;
             /** @default true */
-            suggest_substitutes: boolean;
+            suggest_substitutes?: boolean;
+            /**
+             * @description Cost for each supermarket after the first, counting only supermarkets used in the split.
+             * @default 0
+             */
+            delivery_cost_per_extra_store_cents?: number;
+        };
+        /** @description The left and right retailers must be different. Duplicate item IDs are merged before pricing. */
+        BasketCompareRequest: {
+            left: components["schemas"]["Retailer"];
+            right: components["schemas"]["Retailer"];
+            items: components["schemas"]["BasketItemInput"][];
+            /** @default [] */
+            cards_held?: components["schemas"]["CardProgram"][];
+            /** @default true */
+            include_listed_unknown?: boolean;
         };
         NextTierHint: {
             /** @enum {string} */
@@ -124,11 +156,59 @@ export interface components {
             single_store_ranking: components["schemas"]["SingleStoreSummary"][];
             best_split: {
                 stores: components["schemas"]["Retailer"][];
+                /** @description Merchandise subtotal. */
                 total_cents: number;
+                /** @default 0 */
+                delivery_cost_cents: number;
+                /** @description Merchandise subtotal plus delivery cost. */
+                net_total_cents: number;
             };
             savings_vs_best_single_cents: number;
+            /** @description Merchandise savings versus the best single store minus delivery cost. May be negative when the split covers more items than any single store. */
+            net_savings_vs_best_single_cents: number;
+            /** @description True when the selected split uses multiple stores and net savings are positive. */
+            split_recommended: boolean;
             per_item_breakdown: components["schemas"]["LineBreakdown"][];
             missing_items: components["schemas"]["MissingItem"][];
+        };
+        /** @enum {string} */
+        BasketCompareWinner: "left" | "right" | "tie";
+        BasketCompareItem: {
+            trade_item_id: string;
+            /** @description Combined quantity for this item ID. */
+            qty: number;
+            slug: string | null;
+            canonical_name: string | null;
+            /** @description Left store line total when the item is available. */
+            left_cents: number | null;
+            /** @description Right store line total when the item is available. */
+            right_cents: number | null;
+            /** @enum {string|null} */
+            left_mechanism: "normal" | "card" | "promo" | null;
+            /** @enum {string|null} */
+            right_mechanism: "normal" | "card" | "promo" | null;
+            /** @description Cheaper retailer or tie for an item available at both stores. Null for other items. */
+            winner: components["schemas"]["BasketCompareWinner"] | null;
+            /** @description Absolute difference in line totals for an item available at both stores. */
+            diff_cents: number | null;
+        };
+        BasketCompareResponse: {
+            snapshot_id: string;
+            /** Format: date */
+            data_dt: string;
+            left: components["schemas"]["Retailer"];
+            right: components["schemas"]["Retailer"];
+            common_items: components["schemas"]["BasketCompareItem"][];
+            left_only_items: components["schemas"]["BasketCompareItem"][];
+            right_only_items: components["schemas"]["BasketCompareItem"][];
+            neither_items: components["schemas"]["BasketCompareItem"][];
+            left_common_total_cents: number;
+            right_common_total_cents: number;
+            winner: components["schemas"]["BasketCompareWinner"];
+            /** @description Absolute difference between the two common-item subtotals. */
+            savings_cents: number;
+            /** @description Common-item savings as a percentage of the higher common-item subtotal. Zero when there are no common items. */
+            savings_pct: number;
         };
     };
     responses: {
@@ -206,6 +286,35 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["BasketOptimizeResponse"];
+                };
+            };
+            422: components["responses"]["ValidationError"];
+            503: components["responses"]["ServiceUnavailable"];
+        };
+    };
+    compareBasket: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["BasketCompareRequest"];
+            };
+        };
+        responses: {
+            /** @description Basket comparison with the winner and savings based on items available at both supermarkets. */
+            200: {
+                headers: {
+                    "X-Request-ID": components["headers"]["XRequestID"];
+                    "X-Snapshot-Version": components["headers"]["XSnapshotVersion"];
+                    "Cache-Control"?: "no-store";
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["BasketCompareResponse"];
                 };
             };
             422: components["responses"]["ValidationError"];

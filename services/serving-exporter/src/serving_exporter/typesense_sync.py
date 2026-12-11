@@ -91,6 +91,8 @@ def sync_typesense(
             {"name": "has_card_offer", "type": "bool", "facet": True},
             {"name": "has_promo_offer", "type": "bool", "facet": True},
             {"name": "has_real_drop", "type": "bool", "facet": True},
+            {"name": "card_programs", "type": "string[]", "facet": True},
+            {"name": "has_fake_discount", "type": "bool", "facet": True},
             {"name": "best_drop_pct", "type": "float"},
             {"name": "es_fmcg_core", "type": "bool", "facet": True},
             {"name": "retailers", "type": "string[]", "facet": True},
@@ -124,7 +126,7 @@ def sync_typesense(
             SELECT trade_item_id, slug, canonical_name, brand, department_slug, department_label,
                    primary_gtin, n_retailers, retailers_mask, min_selling_cents,
                    min_effective_cents, spread_pct, has_card_offer, has_promo_offer,
-                   has_real_drop, es_fmcg_core, best_drop_pct
+                   has_real_drop, es_fmcg_core, best_drop_pct, card_programs, has_fake_discount
             FROM trade_items
             """
         ).fetchall()
@@ -152,6 +154,8 @@ def sync_typesense(
                 "has_card_offer": bool(row[12]),
                 "has_promo_offer": bool(row[13]),
                 "has_real_drop": bool(row[14]),
+                "card_programs": json.loads(row[17]),
+                "has_fake_discount": bool(row[18]),
                 "best_drop_pct": float(row[16]) if row[16] is not None else 0.0,
                 "es_fmcg_core": bool(row[15]),
                 "retailers": retailers,

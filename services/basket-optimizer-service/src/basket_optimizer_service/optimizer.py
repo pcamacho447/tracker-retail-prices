@@ -1,4 +1,4 @@
-"""Exact global basket optimizer across 1 to 4 supermarkets using pricing-core."""
+"""Basket optimization and supermarket comparison using pricing-core."""
 
 from __future__ import annotations
 
@@ -9,9 +9,15 @@ import sqlite3
 from pricing_core.pricing import EvaluatedLineCost, OfferPricingInput, evaluate_offer_cost
 
 from basket_optimizer_service.schemas import (
+    BasketCompareItem,
+    BasketCompareRequest,
+    BasketCompareResponse,
+    BasketItemInput,
     BasketOptimizeRequest,
     BasketOptimizeResponse,
     BestSplitSummary,
+    CardProgram,
+    ComparisonWinner,
     LineBreakdown,
     MissingItem,
     NextTierHintModel,
@@ -31,49 +37,55 @@ class _EvaluatedOffer:
     evaluated: EvaluatedLineCost
 
 
-def optimize_basket_query(
-    con: sqlite3.Connection,
-    req: BasketOptimizeRequest,
-    *,
-    snapshot_id: str,
-    data_dt: str,
-) -> BasketOptimizeResponse:
-    # 1. Merge duplicate trade_item_id entries preserving first-seen order
+def _merge_item_quantities(items: list[BasketItemInput]) -> dict[str, int]:
+    # Preserve first-seen order and evaluate promotion thresholds on the combined quantity.
     merged_qty: dict[str, int] = {}
-    for item in req.items:
+    for item in items:
         merged_qty[item.trade_item_id] = merged_qty.get(item.trade_item_id, 0) + item.qty
-    ordered_ids = list(merged_qty.keys())
-    n_items = len(ordered_ids)
+    return merged_qty
 
-    placeholders = ",".join("?" for _ in ordered_ids)
+
+def _load_item_metadata(con: sqlite3.Connection, item_ids: list[str]) -> dict[str, sqlite3.Row]:
+    placeholders = ",".join("?" for _ in item_ids)
     item_rows = con.execute(
         f"""
         SELECT trade_item_id, slug, canonical_name, comparison_group_id
         FROM basket_items
         WHERE trade_item_id IN ({placeholders})
         """,
-        ordered_ids,
+        item_ids,
     ).fetchall()
-    items_meta = {str(r["trade_item_id"]): r for r in item_rows}
+    return {str(row["trade_item_id"]): row for row in item_rows}
 
+
+def _load_evaluated_offers(
+    con: sqlite3.Connection,
+    merged_qty: dict[str, int],
+    *,
+    cards_held: list[CardProgram],
+    include_listed_unknown: bool,
+    retailers: tuple[Retailer, ...],
+) -> dict[str, dict[Retailer, _EvaluatedOffer]]:
+    item_placeholders = ",".join("?" for _ in merged_qty)
+    retailer_placeholders = ",".join("?" for _ in retailers)
     offer_rows = con.execute(
         f"""
         SELECT trade_item_id, retailer, availability_status, selling_price_cents,
                card_price_cents, card_program, promo_type, promo_min_qty,
                promo_combo_total_cents
         FROM basket_offers
-        WHERE trade_item_id IN ({placeholders})
+        WHERE trade_item_id IN ({item_placeholders}) AND retailer IN ({retailer_placeholders})
         """,
-        ordered_ids,
+        (*merged_qty, *retailers),
     ).fetchall()
 
-    cards_held = frozenset(req.cards_held)
-    evals_by_item: dict[str, dict[Retailer, _EvaluatedOffer]] = {tid: {} for tid in ordered_ids}
+    held_programs = frozenset(cards_held)
+    evals_by_item: dict[str, dict[Retailer, _EvaluatedOffer]] = {tid: {} for tid in merged_qty}
     for r in offer_rows:
         avail = str(r["availability_status"])
         if avail == "out_of_stock":
             continue
-        if not req.include_listed_unknown and avail == "listed_unknown":
+        if not include_listed_unknown and avail == "listed_unknown":
             continue
         tid = str(r["trade_item_id"])
         retailer: Retailer = r["retailer"]
@@ -90,15 +102,36 @@ def optimize_basket_query(
                 ),
             ),
             qty=qty,
-            cards_held=cards_held,
+            cards_held=held_programs,
         )
         evals_by_item[tid][retailer] = _EvaluatedOffer(
             retailer=retailer,
             availability_status=avail,
             evaluated=ev,
         )
+    return evals_by_item
 
-    # 2. Single-store ranking
+
+def optimize_basket_query(
+    con: sqlite3.Connection,
+    req: BasketOptimizeRequest,
+    *,
+    snapshot_id: str,
+    data_dt: str,
+) -> BasketOptimizeResponse:
+    merged_qty = _merge_item_quantities(req.items)
+    ordered_ids = list(merged_qty)
+    n_items = len(ordered_ids)
+    items_meta = _load_item_metadata(con, ordered_ids)
+    evals_by_item = _load_evaluated_offers(
+        con,
+        merged_qty,
+        cards_held=req.cards_held,
+        include_listed_unknown=req.include_listed_unknown,
+        retailers=ALL_RETAILERS,
+    )
+
+    # Single-store ranking
     single_summaries: list[SingleStoreSummary] = []
     for r in ALL_RETAILERS:
         covered = 0
@@ -120,10 +153,12 @@ def optimize_basket_query(
         )
     single_summaries.sort(key=lambda s: (-s.covered_items, s.total_cents, s.retailer))
 
-    # 3. Exact global split over subsets S with 1 <= |S| <= max_stores
+    # Exact global split over subsets of up to max_stores.
     best_score: tuple[int, int, int, tuple[str, ...]] | None = None
     best_assignment: dict[str, _EvaluatedOffer] = {}
     best_stores: tuple[Retailer, ...] = ()
+    best_total_cents = 0
+    best_delivery_cost_cents = 0
 
     for k in range(1, min(req.max_stores, len(ALL_RETAILERS)) + 1):
         for subset in combinations(ALL_RETAILERS, k):
@@ -146,15 +181,18 @@ def optimize_basket_query(
 
             used_stores = tuple(sorted({c.retailer for c in assignment.values()}))
             covered_cnt = len(assignment)
-            score = (-covered_cnt, total_cents, len(used_stores), used_stores)
+            extra_stores = max(0, len(used_stores) - 1)
+            delivery_cost_cents = extra_stores * req.delivery_cost_per_extra_store_cents
+            net_total_cents = total_cents + delivery_cost_cents
+            score = (-covered_cnt, net_total_cents, len(used_stores), used_stores)
             if best_score is None or score < best_score:
                 best_score = score
                 best_assignment = assignment
                 best_stores = used_stores
+                best_total_cents = total_cents
+                best_delivery_cost_cents = delivery_cost_cents
 
-    best_total_cents = sum(c.evaluated.line_total_cents for c in best_assignment.values())
-
-    # 4. Savings vs best single store
+    # Savings vs best single store
     complete_singles = [s for s in single_summaries if s.covered_items == len(best_assignment) and len(best_assignment) > 0]
     if complete_singles:
         best_single_total = min(s.total_cents for s in complete_singles)
@@ -174,8 +212,9 @@ def optimize_basket_query(
         savings_vs_best_single = max(0, shared_single - shared_split)
     else:
         savings_vs_best_single = 0
+    net_savings_vs_best_single = savings_vs_best_single - best_delivery_cost_cents
 
-    # 5. Per-item breakdown & missing items with optional substitutes
+    # Per-item breakdown and missing items with optional substitutes
     breakdown: list[LineBreakdown] = []
     missing_items: list[MissingItem] = []
 
@@ -218,8 +257,8 @@ def optimize_basket_query(
             )
         else:
             subs: list[SubstituteSuggestion] = []
-            meta = items_meta.get(tid)
-            cg_id = meta["comparison_group_id"] if meta is not None else None
+            missing_meta = items_meta.get(tid)
+            cg_id = missing_meta["comparison_group_id"] if missing_meta is not None else None
             if req.suggest_substitutes and cg_id:
                 avail_clause = (
                     "o.availability_status <> 'out_of_stock'"
@@ -266,8 +305,104 @@ def optimize_basket_query(
         snapshot_id=snapshot_id,
         data_dt=data_dt,
         single_store_ranking=single_summaries,
-        best_split=BestSplitSummary(stores=list(best_stores), total_cents=best_total_cents),
+        best_split=BestSplitSummary(
+            stores=list(best_stores),
+            total_cents=best_total_cents,
+            delivery_cost_cents=best_delivery_cost_cents,
+            net_total_cents=best_total_cents + best_delivery_cost_cents,
+        ),
         savings_vs_best_single_cents=savings_vs_best_single,
+        net_savings_vs_best_single_cents=net_savings_vs_best_single,
+        split_recommended=len(best_stores) > 1 and net_savings_vs_best_single > 0,
         per_item_breakdown=breakdown,
         missing_items=missing_items,
+    )
+
+
+def _comparison_winner(left_cents: int, right_cents: int) -> ComparisonWinner:
+    if left_cents < right_cents:
+        return "left"
+    if right_cents < left_cents:
+        return "right"
+    return "tie"
+
+
+def compare_basket_query(
+    con: sqlite3.Connection,
+    req: BasketCompareRequest,
+    *,
+    snapshot_id: str,
+    data_dt: str,
+) -> BasketCompareResponse:
+    merged_qty = _merge_item_quantities(req.items)
+    items_meta = _load_item_metadata(con, list(merged_qty))
+    evals_by_item = _load_evaluated_offers(
+        con,
+        merged_qty,
+        cards_held=req.cards_held,
+        include_listed_unknown=req.include_listed_unknown,
+        retailers=(req.left, req.right),
+    )
+
+    common_items: list[BasketCompareItem] = []
+    left_only_items: list[BasketCompareItem] = []
+    right_only_items: list[BasketCompareItem] = []
+    neither_items: list[BasketCompareItem] = []
+    left_total = 0
+    right_total = 0
+
+    for tid, qty in merged_qty.items():
+        left_offer = evals_by_item[tid].get(req.left)
+        right_offer = evals_by_item[tid].get(req.right)
+        left = left_offer.evaluated if left_offer is not None else None
+        right = right_offer.evaluated if right_offer is not None else None
+        left_cents = left.line_total_cents if left is not None else None
+        right_cents = right.line_total_cents if right is not None else None
+        winner: ComparisonWinner | None = None
+        diff_cents: int | None = None
+        if left_cents is not None and right_cents is not None:
+            left_total += left_cents
+            right_total += right_cents
+            winner = _comparison_winner(left_cents, right_cents)
+            diff_cents = abs(left_cents - right_cents)
+            partition = common_items
+        elif left_cents is not None:
+            partition = left_only_items
+        elif right_cents is not None:
+            partition = right_only_items
+        else:
+            partition = neither_items
+
+        meta = items_meta.get(tid)
+        partition.append(
+            BasketCompareItem(
+                trade_item_id=tid,
+                qty=qty,
+                slug=str(meta["slug"]) if meta is not None else None,
+                canonical_name=str(meta["canonical_name"]) if meta is not None else None,
+                left_cents=left_cents,
+                right_cents=right_cents,
+                left_mechanism=left.applied_mechanism if left is not None else None,
+                right_mechanism=right.applied_mechanism if right is not None else None,
+                winner=winner,
+                diff_cents=diff_cents,
+            )
+        )
+
+    savings_cents = abs(left_total - right_total)
+    higher_total = max(left_total, right_total)
+    return BasketCompareResponse(
+        snapshot_id=snapshot_id,
+        data_dt=data_dt,
+        left=req.left,
+        right=req.right,
+        common_items=common_items,
+        left_only_items=left_only_items,
+        right_only_items=right_only_items,
+        neither_items=neither_items,
+        left_common_total_cents=left_total,
+        right_common_total_cents=right_total,
+        winner=_comparison_winner(left_total, right_total),
+        savings_cents=savings_cents,
+        savings_pct=100 * savings_cents / higher_total if higher_total else 0.0,
     )

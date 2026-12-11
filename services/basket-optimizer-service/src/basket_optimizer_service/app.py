@@ -16,8 +16,10 @@ import structlog
 from basket_optimizer_service.config import BasketSettings
 from basket_optimizer_service.logging_cfg import configure_logging
 from basket_optimizer_service.metrics import BasketMetrics
-from basket_optimizer_service.optimizer import optimize_basket_query
+from basket_optimizer_service.optimizer import compare_basket_query, optimize_basket_query
 from basket_optimizer_service.schemas import (
+    BasketCompareRequest,
+    BasketCompareResponse,
     BasketHealthResponse,
     BasketOptimizeRequest,
     BasketOptimizeResponse,
@@ -156,6 +158,18 @@ def create_app(
         if unknown_warnings:
             basket_metrics.listed_unknown_warnings_total.inc(unknown_warnings)
         return res
+
+    @app.post(
+        "/api/v1/basket/compare",
+        response_model=BasketCompareResponse,
+        operation_id="compareBasket",
+        responses={422: {"model": ErrorResponse}, 503: {"model": ErrorResponse}},
+    )
+    def compare_basket(req: BasketCompareRequest, response: Response) -> BasketCompareResponse:
+        state, con = snap_mgr.get_connection()
+        response.headers["X-Snapshot-Version"] = state.snapshot_id
+        response.headers["Cache-Control"] = "no-store"
+        return compare_basket_query(con, req, snapshot_id=state.snapshot_id, data_dt=state.data_dt)
 
     return app
 
