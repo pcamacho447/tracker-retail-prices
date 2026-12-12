@@ -6,6 +6,7 @@ import type {
 } from "./generated/basket";
 import type {
   components as CatalogComponents,
+  operations as CatalogOperations,
   paths as CatalogPaths,
 } from "./generated/catalog";
 
@@ -23,14 +24,25 @@ export type EquivalentItem = CatalogComponents["schemas"]["EquivalentItem"];
 export type ProductEquivalentsResponse = CatalogComponents["schemas"]["ProductEquivalentsResponse"];
 export type AuditedDealItem = CatalogComponents["schemas"]["AuditedDealItem"];
 export type DealsResponse = CatalogComponents["schemas"]["DealsResponse"];
+export type DealHighlightsResponse = CatalogComponents["schemas"]["DealHighlightsResponse"];
+export type FakeDiscountHighlight = CatalogComponents["schemas"]["FakeDiscountHighlight"];
+export type TrapsResponse = CatalogComponents["schemas"]["TrapsResponse"];
+export type ChainRankingItem = CatalogComponents["schemas"]["ChainRankingItem"];
+export type ChainRankingResponse = CatalogComponents["schemas"]["ChainRankingResponse"];
+export type CatalogDuelRow = CatalogComponents["schemas"]["CatalogDuelRow"];
+export type CatalogDuelResponse = CatalogComponents["schemas"]["CatalogDuelResponse"];
 
 export type CardProgram = BasketComponents["schemas"]["CardProgram"];
 export type BasketOptimizeRequest = BasketComponents["schemas"]["BasketOptimizeRequest"];
 export type BasketOptimizeResponse = BasketComponents["schemas"]["BasketOptimizeResponse"];
+export type BasketCompareRequest = BasketComponents["schemas"]["BasketCompareRequest"];
+export type BasketCompareResponse = BasketComponents["schemas"]["BasketCompareResponse"];
+export type BasketCompareItem = BasketComponents["schemas"]["BasketCompareItem"];
 export type LineBreakdown = BasketComponents["schemas"]["LineBreakdown"];
 export type SingleStoreSummary = BasketComponents["schemas"]["SingleStoreSummary"];
 export type MissingItem = BasketComponents["schemas"]["MissingItem"];
 export type NextTierHint = BasketComponents["schemas"]["NextTierHint"];
+export const MAX_BASKET_ITEMS = 60;
 
 const API_BASE_URL =
   typeof window !== "undefined" && window.location.origin.startsWith("http")
@@ -61,19 +73,10 @@ export async function fetchMeta(): Promise<MetaResponse> {
   return data;
 }
 
-export type SearchQueryParams = {
-  q?: string;
-  department?: string;
-  retailer?: Retailer;
-  brand?: string;
-  only_comparable?: boolean;
-  has_card?: boolean;
-  has_promo?: boolean;
-  has_real_drop?: boolean;
-  sort?: "relevance" | "price_asc" | "spread_desc" | "drop_desc";
-  page?: number;
-  page_size?: number;
-};
+type CatalogQuery<Operation extends keyof CatalogOperations> =
+  NonNullable<CatalogOperations[Operation]["parameters"]["query"]>;
+
+export type SearchQueryParams = CatalogQuery<"searchCatalog">;
 
 export async function fetchSearch(params: SearchQueryParams): Promise<SearchResponse> {
   const { data, error, response } = await catalogClient.GET("/api/v1/search", {
@@ -85,22 +88,41 @@ export async function fetchSearch(params: SearchQueryParams): Promise<SearchResp
   return data;
 }
 
-export async function fetchDeals(params: {
-  department?: string;
-  retailer?: Retailer;
-  min_drop_pct?: number;
-  only_fmcg?: boolean;
-  only_best_retailer?: boolean;
-  sort?: "drop_desc" | "savings_desc";
-  page?: number;
-  page_size?: number;
-}): Promise<DealsResponse> {
+export async function fetchDeals(params: CatalogQuery<"listAuditedDeals">): Promise<DealsResponse> {
   const { data, error, response } = await catalogClient.GET("/api/v1/deals", {
     params: { query: params },
   });
   if (error || !data) {
     throw new ApiError("No se pudieron cargar las bajadas reales", response.status);
   }
+  return data;
+}
+
+export async function fetchDealHighlights(params: CatalogQuery<"getDealHighlights"> = {}): Promise<DealHighlightsResponse> {
+  const { data, error, response } = await catalogClient.GET("/api/v1/deals/highlights", { params: { query: params } });
+  if (error || !data) throw new ApiError("No se pudieron cargar los destacados", response.status);
+  return data;
+}
+
+export async function fetchDealTraps(params: CatalogQuery<"listTraps">): Promise<TrapsResponse> {
+  const { data, error, response } = await catalogClient.GET("/api/v1/deals/traps", { params: { query: params } });
+  if (error || !data) throw new ApiError("No se pudieron cargar las ofertas infladas", response.status);
+  return data;
+}
+
+export async function fetchChainRanking(params: CatalogQuery<"getChainRanking"> = {}): Promise<ChainRankingResponse> {
+  const { data, error, response } = await catalogClient.GET("/api/v1/ranking/chains", { params: { query: params } });
+  if (error || !data) throw new ApiError("No se pudo cargar el índice de cadenas", response.status);
+  return data;
+}
+
+export async function fetchCatalogDuel(
+  left: Retailer, right: Retailer, params: CatalogQuery<"compareCatalog"> = {},
+): Promise<CatalogDuelResponse> {
+  const { data, error, response } = await catalogClient.GET("/api/v1/compare/{left}/{right}", {
+    params: { path: { left, right }, query: params },
+  });
+  if (error || !data) throw new ApiError("No se pudieron comparar las cadenas", response.status);
   return data;
 }
 
@@ -132,11 +154,12 @@ export async function fetchProductHistory(
 
 export async function fetchProductEquivalents(
   tradeItemId: string,
+  params: CatalogQuery<"getProductEquivalents"> = {},
 ): Promise<ProductEquivalentsResponse> {
   const { data, error, response } = await catalogClient.GET(
     "/api/v1/products/{trade_item_id}/equivalents",
     {
-      params: { path: { trade_item_id: tradeItemId } },
+      params: { path: { trade_item_id: tradeItemId }, query: params },
     },
   );
   if (error || !data) {
@@ -154,5 +177,11 @@ export async function postOptimizeBasket(
   if (error || !data) {
     throw new ApiError("No se pudo optimizar tu lista", response.status);
   }
+  return data;
+}
+
+export async function postCompareBasket(body: BasketCompareRequest): Promise<BasketCompareResponse> {
+  const { data, error, response } = await basketClient.POST("/api/v1/basket/compare", { body });
+  if (error || !data) throw new ApiError("No se pudo comparar tu lista entre cadenas", response.status);
   return data;
 }

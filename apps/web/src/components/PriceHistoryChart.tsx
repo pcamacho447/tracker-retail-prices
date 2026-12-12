@@ -7,7 +7,6 @@ import {
   BarChart,
   CartesianGrid,
   Cell,
-  LabelList,
   Legend,
   ReferenceLine,
   ResponsiveContainer,
@@ -21,23 +20,29 @@ import { formatDateShort, formatPEN, RETAILER_META } from "@/lib/format";
 import {
   buildDailyHistorySeries,
   buildStoreBarData,
+  clipHistoryEvents,
   computeRetailerPeriodStats,
   computeYDomain,
-  slicePointsLastDays,
   type DailyHistoryPoint,
   type StoreBarDatum,
 } from "@/lib/history";
 
 type PriceHistoryChartProps = {
   tradeItemId: string;
+  dataDate: string;
   offers: OfferDetail[];
   onRequestAlert?: (suggestedCents: number) => void;
 };
 
-type TimeframeOption = "7" | "30" | "90" | "all";
+type TimeframeOption = "7" | "30" | "90";
+
+function chartLegendLabel(value: string) {
+  return <span className="text-xs text-[var(--ink)]">{value}</span>;
+}
 
 export default function PriceHistoryChart({
   tradeItemId,
+  dataDate,
   offers,
   onRequestAlert,
 }: PriceHistoryChartProps) {
@@ -46,23 +51,29 @@ export default function PriceHistoryChart({
   const [selectedRetailer, setSelectedRetailer] = useState<"all" | Retailer>("all");
   const [showCard, setShowCard] = useState(true);
 
-  const apiDays: "30" | "90" | "all" = timeframe === "7" ? "30" : timeframe;
+  const days = view === "bars" ? 30 : Number(timeframe);
+  const apiDays = days === 90 ? "90" : "30";
 
   const historyQuery = useQuery({
     queryKey: ["product-history", tradeItemId, apiDays],
     queryFn: () => fetchProductHistory(tradeItemId, apiDays),
   });
 
-  const events = historyQuery.data?.events ?? [];
+  const historyEvents = historyQuery.data?.events;
+  const events = useMemo(
+    () => clipHistoryEvents(historyEvents ?? [], dataDate, days),
+    [historyEvents, dataDate, days],
+  );
 
   const barData = useMemo(
     () => buildStoreBarData(offers, events),
     [offers, events],
   );
   const hasAnyMedian = barData.some((d) => d.median30dPen != null);
+  const hasAnyCardPrice = barData.some((d) => d.cardPen != null);
 
   const {
-    points: rawPoints,
+    points,
     activeRetailers,
     cardRetailers,
     hasCardHistory,
@@ -71,11 +82,6 @@ export default function PriceHistoryChart({
     changedDates,
     cardPointDates,
   } = useMemo(() => buildDailyHistorySeries(events), [events]);
-
-  const points = useMemo(
-    () => slicePointsLastDays(rawPoints, timeframe === "7" ? 7 : null),
-    [rawPoints, timeframe],
-  );
 
   useEffect(() => {
     if (
@@ -100,13 +106,6 @@ export default function PriceHistoryChart({
     [effectiveSingleRetailer, activeRetailers],
   );
 
-  const includeCardInDomain = showCard && hasCardHistory;
-  const yDomain = useMemo(
-    () => computeYDomain(points, visibleList, includeCardInDomain),
-    [points, visibleList, includeCardInDomain],
-  );
-  const yDecimals = yDomain[1] - yDomain[0] < 10 ? 2 : 0;
-
   const offersByRetailer = useMemo(
     () => new Map(offers.map((o) => [o.retailer, o])),
     [offers],
@@ -123,6 +122,15 @@ export default function PriceHistoryChart({
         : null,
     [points, effectiveSingleRetailer, offersByRetailer],
   );
+
+  const includeCardInDomain = showCard && hasCardHistory;
+  const medianReference = singleStats?.median30dPen;
+  const yDomain = useMemo(() => {
+    const [min, max] = computeYDomain(points, visibleList, includeCardInDomain);
+    if (medianReference == null) return [min, max];
+    return [Math.min(min, medianReference - 0.1), Math.max(max, medianReference + 0.1)];
+  }, [points, visibleList, includeCardInDomain, medianReference]);
+  const yDecimals = yDomain[1] - yDomain[0] < 10 ? 2 : 0;
 
   const allStats = useMemo(
     () =>
@@ -196,7 +204,6 @@ export default function PriceHistoryChart({
                   ["7", "7d"],
                   ["30", "30d"],
                   ["90", "90d"],
-                  ["all", "Todo"],
                 ] as const
               ).map(([opt, label]) => (
                 <button
@@ -227,21 +234,22 @@ export default function PriceHistoryChart({
           <div className="h-72 w-full min-w-0">
             <ResponsiveContainer width="100%" height="100%">
               <BarChart
+                accessibilityLayer
                 data={barData}
                 margin={{ top: 22, right: 16, left: 0, bottom: 8 }}
               >
-                <CartesianGrid strokeDasharray="2 3" stroke="rgba(20, 20, 19, 0.08)" vertical={false} />
+                <CartesianGrid strokeDasharray="2 3" stroke="var(--hairline)" vertical={false} />
                 <XAxis
                   dataKey="label"
                   axisLine={false}
                   tickLine={false}
-                  tick={{ fontSize: 11, fill: "#6B6A65" }}
+                  tick={{ fontSize: 11, fill: "var(--ink-muted)" }}
                 />
                 <YAxis
                   tickFormatter={(v: number) => `S/ ${v.toFixed(0)}`}
                   axisLine={false}
                   tickLine={false}
-                  tick={{ fontSize: 11, fill: "#6B6A65" }}
+                  tick={{ fontSize: 11, fill: "var(--ink-muted)" }}
                   width={56}
                 />
                 <Tooltip
@@ -273,45 +281,62 @@ export default function PriceHistoryChart({
                             Tarjeta: <span className="font-semibold">S/ {d.cardPen.toFixed(2)}</span>
                           </p>
                         ) : null}
-                        <p className="text-[var(--ink-muted)]">
-                          Rango: S/ {d.minPen.toFixed(2)} – S/ {d.maxPen.toFixed(2)}
-                        </p>
+                        {d.minPen != null && d.maxPen != null ? (
+                          <p className="text-[var(--ink-muted)]">
+                            Rango 30d: S/ {d.minPen.toFixed(2)} – S/ {d.maxPen.toFixed(2)}
+                          </p>
+                        ) : null}
                       </div>
                     );
                   }}
                 />
-                <Legend iconType="circle" iconSize={6} />
-                <Bar dataKey="todayPen" name="Precio hoy" radius={[2, 2, 0, 0]} maxBarSize={56}>
+                <Legend iconType="circle" iconSize={6} formatter={chartLegendLabel} />
+                <Bar dataKey="todayPen" name="Precio hoy" fill="var(--ink)" radius={[2, 2, 0, 0]} maxBarSize={56}>
                   {barData.map((entry) => (
                     <Cell key={entry.retailer} fill={entry.colorHex} />
                   ))}
-                  <LabelList
-                    dataKey="todayPen"
-                    position="top"
-                    formatter={(v: number) => `S/ ${v.toFixed(2)}`}
-                    style={{ fill: "#141413", fontSize: 11, fontWeight: 600 }}
-                  />
                 </Bar>
                 {hasAnyMedian ? (
                   <Bar
                     dataKey="median30dPen"
                     name="Mediana 30d"
-                    fill="#9C9A92"
+                    fill="var(--ink-faint)"
                     radius={[2, 2, 0, 0]}
                     maxBarSize={56}
-                  >
-                    <LabelList
-                      dataKey="median30dPen"
-                      position="top"
-                      formatter={(v: number) =>
-                        typeof v === "number" ? `S/ ${v.toFixed(2)}` : ""
-                      }
-                      style={{ fill: "#6B6A65", fontSize: 11 }}
-                    />
-                  </Bar>
+                  />
+                ) : null}
+                {hasAnyCardPrice ? (
+                  <Bar
+                    dataKey="cardPen"
+                    name="Precio tarjeta"
+                    fill="var(--ink-muted)"
+                    radius={[2, 2, 0, 0]}
+                    maxBarSize={56}
+                  />
                 ) : null}
               </BarChart>
             </ResponsiveContainer>
+            <table className="sr-only">
+              <caption>Comparativa de precios por supermercado</caption>
+              <thead>
+                <tr>
+                  <th scope="col">Supermercado</th>
+                  <th scope="col">Precio hoy</th>
+                  {hasAnyMedian ? <th scope="col">Mediana 30d</th> : null}
+                  {hasAnyCardPrice ? <th scope="col">Precio tarjeta</th> : null}
+                </tr>
+              </thead>
+              <tbody>
+                {barData.map((store) => (
+                  <tr key={store.retailer}>
+                    <th scope="row">{store.label}</th>
+                    <td>{formatPEN(Math.round(store.todayPen * 100))}</td>
+                    {hasAnyMedian ? <td>{store.median30dPen == null ? "Sin datos" : formatPEN(Math.round(store.median30dPen * 100))}</td> : null}
+                    {hasAnyCardPrice ? <td>{store.cardPen == null ? "Sin datos" : formatPEN(Math.round(store.cardPen * 100))}</td> : null}
+                  </tr>
+                ))}
+              </tbody>
+            </table>
           </div>
         )
       ) : (
@@ -454,8 +479,14 @@ export default function PriceHistoryChart({
           ) : null}
 
           {historyQuery.isLoading ? (
-            <div className="flex h-72 items-center justify-center text-sm text-[var(--ink-muted)]">
-              Cargando historial...
+            <div role="status" className="relative flex h-72 items-center justify-center text-sm text-[var(--ink)]">
+              <div className="absolute inset-0 motion-safe:animate-pulse bg-[var(--surface-subtle)]" aria-hidden="true" />
+              <span className="relative">Cargando historial…</span>
+            </div>
+          ) : historyQuery.isError ? (
+            <div className="flex h-48 flex-wrap items-center justify-center gap-3 text-sm text-[var(--ink-muted)]">
+              <span>No pudimos cargar el historial.</span>
+              <button type="button" onClick={() => void historyQuery.refetch()} className="min-h-11 cursor-pointer font-medium text-[var(--ink)] underline underline-offset-4">Reintentar</button>
             </div>
           ) : points.length === 0 ? (
             <div className="flex h-48 items-center justify-center text-sm text-[var(--ink-muted)]">
@@ -464,7 +495,7 @@ export default function PriceHistoryChart({
           ) : (
             <div className="h-72 w-full min-w-0">
               <ResponsiveContainer width="100%" height="100%">
-                <AreaChart data={points} margin={{ top: 8, right: 16, left: 0, bottom: 8 }}>
+                <AreaChart accessibilityLayer data={points} margin={{ top: 8, right: 16, left: 0, bottom: 8 }}>
                   <defs>
                     {visibleList.map((ret) => (
                       <linearGradient
@@ -488,26 +519,26 @@ export default function PriceHistoryChart({
                       </linearGradient>
                     ))}
                   </defs>
-                  <CartesianGrid strokeDasharray="2 3" stroke="rgba(20, 20, 19, 0.08)" vertical={false} />
+                  <CartesianGrid strokeDasharray="2 3" stroke="var(--hairline)" vertical={false} />
                   <XAxis
                     dataKey="dt"
                     padding={{ left: 16, right: 24 }}
                     tickFormatter={(v: string) => formatDateShort(v).slice(0, 6)}
                     axisLine={false}
                     tickLine={false}
-                    tick={{ fontSize: 11, fill: "#6B6A65" }}
+                    tick={{ fontSize: 11, fill: "var(--ink-muted)" }}
                     minTickGap={24}
                   />
                   <YAxis
                     tickFormatter={(v: number) => `S/ ${v.toFixed(yDecimals)}`}
                     axisLine={false}
                     tickLine={false}
-                    tick={{ fontSize: 11, fill: "#6B6A65" }}
+                    tick={{ fontSize: 11, fill: "var(--ink-muted)" }}
                     width={64}
                     domain={yDomain}
                   />
                   <Tooltip
-                    cursor={{ stroke: "#9C9A92", strokeWidth: 1, strokeDasharray: "3 3" }}
+                    cursor={{ stroke: "var(--ink-faint)", strokeWidth: 1, strokeDasharray: "3 3" }}
                     wrapperStyle={{ pointerEvents: "none" }}
                     content={({ active, payload, label }) => {
                       if (!active || !payload || payload.length === 0) return null;
@@ -517,45 +548,42 @@ export default function PriceHistoryChart({
                           <p className="mb-1 font-semibold text-[var(--ink)]">
                             {formatDateShort(String(label))}
                           </p>
-                          {payload.map((entry) => {
-                            const val = entry.value;
-                            const key = String(entry.dataKey);
-                            if (typeof val !== "number" || key.startsWith("card_")) return null;
-                            const ret = key as Retailer;
-                            const cardKey = `card_${ret}` as keyof DailyHistoryPoint;
-                            const cardVal = row ? row[cardKey] : null;
+                          {row ? visibleList.map((ret) => {
+                            const val = row[ret];
+                            const cardVal = row[`card_${ret}`];
+                            if (val == null && (!showCard || cardVal == null)) return null;
+                            const { dotClass, label: retailerLabel } = RETAILER_META[ret];
                             return (
-                              <div key={key} className="space-y-0.5">
-                                <p className="flex items-center justify-between gap-3">
-                                  <span style={{ color: entry.color }} className="font-medium">
-                                    {entry.name}
+                              <div key={ret} className="space-y-0.5">
+                                <p className="flex items-center justify-between gap-3 text-[var(--ink)]">
+                                  <span className="inline-flex items-center gap-1.5 font-medium">
+                                    <span className={`size-1.5 shrink-0 rounded-full ${dotClass}`} aria-hidden="true" />
+                                    {retailerLabel}
                                   </span>
-                                  <span className="font-semibold text-[var(--ink)]">
-                                    {formatPEN(Math.round(val * 100))}
-                                  </span>
+                                  {val != null ? <span className="font-semibold">{formatPEN(Math.round(val * 100))}</span> : null}
                                 </p>
-                                {typeof cardVal === "number" ? (
+                                {showCard && cardVal != null ? (
                                   <p className="text-right text-[11px] text-[var(--ink-muted)]">
                                     Tarjeta: {formatPEN(Math.round(cardVal * 100))}
                                   </p>
                                 ) : null}
                               </div>
                             );
-                          })}
+                          }) : null}
                         </div>
                       );
                     }}
                   />
-                  <Legend iconType="circle" iconSize={6} />
+                  <Legend iconType="circle" iconSize={6} formatter={chartLegendLabel} />
                   {singleStats?.median30dPen != null ? (
                     <ReferenceLine
                       y={singleStats.median30dPen}
-                      stroke="#6B6A65"
+                      stroke="var(--ink-muted)"
                       strokeDasharray="4 4"
                       label={{
                         value: `Mediana 30d: S/ ${singleStats.median30dPen.toFixed(2)}`,
                         position: "insideTopRight",
-                        fill: "#6B6A65",
+                        fill: "var(--ink-muted)",
                         fontSize: 11,
                       }}
                     />
@@ -601,7 +629,7 @@ export default function PriceHistoryChart({
                                 cy={dotProps.cy}
                                 r={4}
                                 fill={stroke}
-                                stroke="#FAF9F6"
+                                stroke="var(--canvas)"
                                 strokeWidth={1.5}
                               />
                             );
@@ -652,7 +680,7 @@ export default function PriceHistoryChart({
                                     cx={dotProps.cx}
                                     cy={dotProps.cy}
                                     r={3.5}
-                                    fill="#FAF9F6"
+                                    fill="var(--canvas)"
                                     stroke={stroke}
                                     strokeWidth={2}
                                   />

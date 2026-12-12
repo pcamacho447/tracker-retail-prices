@@ -8,6 +8,7 @@ import { afterAll, afterEach, beforeAll, describe, expect, it } from "vitest";
 
 import { router } from "@/router";
 import { useBasketStore } from "@/store/basketStore";
+import { usePantryStore } from "@/store/pantryStore";
 
 const server = setupServer(
   http.get("*/api/v1/meta", () =>
@@ -89,6 +90,50 @@ afterEach(() => server.resetHandlers());
 afterAll(() => server.close());
 
 describe("HomePage integration (MSW v2 + TanStack Router)", () => {
+  it("lists pantry products outside the catalog page and restocks only audited drops", async () => {
+    useBasketStore.getState().clearBasket();
+    usePantryStore.getState().addItem({ tradeItemId: "ti_cafe", name: "Café molido", defaultQty: 2 });
+    usePantryStore.getState().addItem({ tradeItemId: "ti_pan", name: "Pan integral" });
+    server.use(http.get("*/api/v1/products/:id", ({ params }) => {
+      const isCoffee = params.id === "ti_cafe";
+      return HttpResponse.json({
+        trade_item_id: params.id,
+        canonical_name: isCoffee ? "Café molido" : "Pan integral",
+        fallback_image_urls: [],
+        department_slug: "abarrotes",
+        department_label: "Abarrotes y Despensa",
+        offers: [{
+          retailer: "metro",
+          selling_price_cents: 800,
+          median_30d_cents: 1000,
+          n_obs_30d: 10,
+          is_fake_discount: !isCoffee,
+          availability_status: "in_stock",
+        }],
+      });
+    }));
+    router.update({ history: createMemoryHistory({ initialEntries: ["/"] }) });
+    const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    const user = userEvent.setup();
+
+    try {
+      render(<QueryClientProvider client={qc}><RouterProvider router={router} /></QueryClientProvider>);
+
+      await user.click(await screen.findByRole("button", { name: "Mi Despensa (2)" }));
+      expect(await screen.findByRole("heading", { name: "Café molido" })).toBeInTheDocument();
+      expect(screen.getByRole("heading", { name: "Pan integral" })).toBeInTheDocument();
+      expect(screen.queryByRole("heading", { name: "Arroz Extra 5kg" })).not.toBeInTheDocument();
+
+      await user.click(screen.getByRole("button", { name: "Vista lista compacta" }));
+      expect(screen.getByRole("button", { name: "Vista lista compacta" })).toHaveAttribute("aria-pressed", "true");
+      await user.click(screen.getByRole("button", { name: /Reponer 1 en bajada/ }));
+      expect(useBasketStore.getState().items).toMatchObject({ ti_cafe: { qty: 2 } });
+      expect(useBasketStore.getState().items.ti_pan).toBeUndefined();
+    } finally {
+      usePantryStore.setState({ items: {} });
+    }
+  });
+
   it("renders discovery mode (trust strip, CategoryStrip, deals, preset banner), hides discovery blocks on search, and toggles CategoryStrip chip", async () => {
     useBasketStore.getState().clearBasket();
     router.update({ history: createMemoryHistory({ initialEntries: ["/"] }) });

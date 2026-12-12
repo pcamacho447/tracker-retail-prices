@@ -106,5 +106,27 @@ describe("whatsappShare", () => {
     expect(decodeURIComponent(payload.whatsappUrl.replace("https://wa.me/?text=", ""))).toBe(
       payload.text,
     );
+
+    const deliveryData = {
+      ...data,
+      best_split: { ...data.best_split, delivery_cost_cents: 300, net_total_cents: 2450 },
+      net_savings_vs_best_single_cents: 140,
+    };
+    const cards = { oh: false, cmr: true, cencosud: false };
+    const withDelivery = buildWhatsAppSharePayload(deliveryData, "https://canastape.com/", cards, {
+      includeDelivery: true,
+    });
+    expect(withDelivery.text).toContain("*Total estimado:* S/ 24.50");
+    expect(withDelivery.text).toContain("Incluye S/ 3.00 de envío o movilidad adicional.");
+    expect(withDelivery.text).toContain("*Ahorro neto frente a una tienda:* S/ 1.40");
+
+    const partial = buildWhatsAppSharePayload({
+      ...deliveryData,
+      missing_items: [{ trade_item_id: "ti_sin_precio", qty: 1, substitutes: [] }],
+    }, "https://canastape.com/", cards, { includeDelivery: true });
+    expect(partial.text).toContain("*Subtotal con cobertura parcial:* S/ 24.50");
+    expect(partial.text).toContain("2 de 3 productos cotizados.");
+    expect(partial.text).not.toContain("Ahorro neto");
+    expect(partial.shareUrl).toContain("ti_sin_precio:1");
   });
 });

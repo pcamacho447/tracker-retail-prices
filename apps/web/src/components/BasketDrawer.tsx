@@ -3,7 +3,7 @@ import { useQuery } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
 import { Minus, Plus, X } from "lucide-react";
 
-import { fetchSearch, postOptimizeBasket, type BasketOptimizeRequest, type TradeItemSummary } from "@/api/client";
+import { fetchSearch, MAX_BASKET_ITEMS, postOptimizeBasket, type BasketOptimizeRequest, type TradeItemSummary } from "@/api/client";
 import { Button } from "@/components/ui/button";
 import { formatDropPct, formatPEN, RETAILER_META } from "@/lib/format";
 import { buildWhatsAppSharePayload, serializeBasketToQuery } from "@/lib/whatsappShare";
@@ -38,6 +38,7 @@ export function BasketDrawer({ open, onOpenChange, onRequestAccount }: BasketDra
 
   const entries = Object.entries(items);
   const itemCount = entries.reduce((total, [, item]) => total + item.qty, 0);
+  const exceedsLimit = entries.length > MAX_BASKET_ITEMS;
   const request: BasketOptimizeRequest = {
     items: entries.map(([trade_item_id, item]) => ({ trade_item_id, qty: item.qty })),
     cards_held: cardsToApiList(cards),
@@ -48,12 +49,12 @@ export function BasketDrawer({ open, onOpenChange, onRequestAccount }: BasketDra
   const optimizeQuery = useQuery({
     queryKey: ["basket-optimize", request],
     queryFn: () => postOptimizeBasket(request),
-    enabled: open && itemCount > 0,
+    enabled: open && itemCount > 0 && !exceedsLimit,
   });
   const dropsQuery = useQuery({
     queryKey: ["basket-drawer-catalog-drops"],
     queryFn: () => fetchSearch({ has_real_drop: true, sort: "drop_desc", page_size: 20 }),
-    enabled: open && itemCount > 0,
+    enabled: open && itemCount > 0 && entries.length < MAX_BASKET_ITEMS,
     staleTime: 60_000,
   });
 
@@ -73,7 +74,7 @@ export function BasketDrawer({ open, onOpenChange, onRequestAccount }: BasketDra
 
   const upsells = new Map<string, TradeItemSummary>();
   for (const item of dropsQuery.data?.items ?? []) {
-    if (item.has_real_drop && item.min_selling_cents > 0 && !items[item.trade_item_id]) {
+    if (entries.length < MAX_BASKET_ITEMS && item.has_real_drop && item.min_selling_cents > 0 && !items[item.trade_item_id]) {
       upsells.set(item.trade_item_id, item);
       if (upsells.size === 2) break;
     }
@@ -135,6 +136,7 @@ export function BasketDrawer({ open, onOpenChange, onRequestAccount }: BasketDra
 
           <div className="min-h-0 flex-1 space-y-4 overflow-y-auto overscroll-contain px-5 py-4">
             {itemCount === 0 && <p className="py-9 text-center text-sm text-muted">Tu lista está vacía.</p>}
+            {exceedsLimit && <p role="status" className="text-sm text-ink">Quita productos hasta tener {MAX_BASKET_ITEMS} distintos para calcular el ahorro.</p>}
 
             {optimizeQuery.isError && !result && (
               <p role="status" className="text-sm text-bad">No pudimos calcular el ahorro de tu lista.</p>

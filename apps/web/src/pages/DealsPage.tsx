@@ -1,40 +1,39 @@
+import { Tabs } from "@base-ui/react/tabs";
 import { useQuery } from "@tanstack/react-query";
 import { Link, useNavigate, useSearch } from "@tanstack/react-router";
-import { Minus, Plus, TrendingDown } from "lucide-react";
+import { CreditCard, X } from "lucide-react";
+import type { ReactNode } from "react";
 
-import { fetchDeals, fetchMeta, type Retailer } from "@/api/client";
-import { AdSlot } from "@/components/AdSlot";
-import { ProductImage } from "@/components/ProductImage";
-import { RetailerBadge } from "@/components/RetailerBadge";
-import { Button } from "@/components/ui/button";
 import {
-  ALL_RETAILERS,
-  formatDateShort,
-  formatDropPct,
-  formatPEN,
-  RETAILER_META,
-} from "@/lib/format";
+  fetchChainRanking,
+  fetchDealHighlights,
+  fetchDealTraps,
+  fetchDeals,
+  fetchMeta,
+} from "@/api/client";
+import { AdSlot } from "@/components/AdSlot";
+import { ChainIndexTable } from "@/components/ChainIndexTable";
+import { DealCard, TrapRow } from "@/components/DealCard";
+import { HighlightsStrip } from "@/components/HighlightsStrip";
+import { OffersRankingNav } from "@/components/OffersRankingNav";
+import { Button } from "@/components/ui/button";
+import { formatDateShort, RETAILER_META } from "@/lib/format";
 import { buildBreadcrumbJsonLd, getSiteOrigin, useDocumentMeta } from "@/lib/seo";
+import { cn } from "@/lib/utils";
 import type { DealsSearchParams } from "@/router";
-import { useBasketStore } from "@/store/basketStore";
+import { cardsToApiList, useBasketStore } from "@/store/basketStore";
 
-const TABS: Array<{ id: "all" | "new_low" | "savings"; label: string }> = [
+const PAGE_SIZE = 24;
+const TABS = [
   { id: "all", label: "Bajadas reales de hoy" },
   { id: "new_low", label: "Mínimo 30 días" },
   { id: "savings", label: "Mayor ahorro en S/" },
-];
+  { id: "traps", label: "Ofertas infladas (Trampas)" },
+] as const;
 
 export function DealsPage() {
   const search = useSearch({ from: "/ofertas" });
   const navigate = useNavigate({ from: "/ofertas" });
-
-  const activeTab = search.tab ?? "all";
-  const currentPage = search.page ?? 1;
-  const pageSize = activeTab === "new_low" ? 48 : 24;
-
-  const itemsInBasket = useBasketStore((s) => s.items);
-  const addItem = useBasketStore((s) => s.addItem);
-  const setQty = useBasketStore((s) => s.setQty);
 
   useDocumentMeta({
     title: "Ofertas y Bajadas Reales de Hoy en Supermercados",
@@ -50,298 +49,314 @@ export function DealsPage() {
     ),
   });
 
+  function updateSearch(patch: Partial<DealsSearchParams>) {
+    void navigate({
+      search: (previous) => ({ ...previous, ...patch, page: patch.page ?? 1 }),
+      resetScroll: false,
+    });
+  }
+
+  return (
+    <OffersRankingWorkspace
+      heading="Ofertas y bajadas reales verificadas"
+      description="Comparamos el precio de hoy con la referencia de los últimos 30 días para detectar bajadas reales y ofertas infladas."
+      search={search}
+      onDealsChange={updateSearch}
+      onDepartmentChange={(department) => updateSearch({ department })}
+      onRegularChange={(regular) => updateSearch({ regular })}
+      adSlotId="deals-post-list"
+    />
+  );
+}
+
+type WorkspaceProps = {
+  heading: string;
+  description: string;
+  search: DealsSearchParams;
+  onDealsChange: (patch: Partial<DealsSearchParams>) => void;
+  onDepartmentChange: (department: string | undefined) => void;
+  onRegularChange: (regular: true | undefined) => void;
+  adSlotId: string;
+  children?: ReactNode;
+};
+
+export function OffersRankingWorkspace({
+  heading,
+  description,
+  search,
+  onDealsChange,
+  onDepartmentChange,
+  onRegularChange,
+  adSlotId,
+  children,
+}: WorkspaceProps) {
+  const activeTab = search.tab ?? "all";
+  const currentPage = search.page ?? 1;
+  const showTraps = activeTab === "traps";
+  const newLowOnly = activeTab === "new_low";
+  const scope = { department: search.department, retailer: search.retailer };
+  const wallet = useBasketStore((state) => state.cards);
+  const includeListedUnknown = useBasketStore((state) => state.includeListedUnknown);
+  const walletCards = cardsToApiList(wallet);
+  const cardsHeld = search.regular ? [] : walletCards;
+  const withCards = cardsHeld.length > 0;
+
   const metaQuery = useQuery({
     queryKey: ["meta"],
     queryFn: fetchMeta,
     staleTime: 5 * 60_000,
   });
+  const departments = metaQuery.data?.departments ?? [];
+  const departmentLabel = departments.find((department) => department.slug === search.department)?.label
+    ?? (search.department ? search.department.replaceAll("-", " ") : "Todos los departamentos");
 
+  const highlightsQuery = useQuery({
+    queryKey: ["deal-highlights", scope],
+    queryFn: () => fetchDealHighlights(scope),
+    staleTime: 60_000,
+  });
+  const rankingParams = {
+    department: search.department,
+    cards_held: withCards ? cardsHeld : undefined,
+    include_listed_unknown: includeListedUnknown,
+  };
+  const rankingQuery = useQuery({
+    queryKey: ["chain-ranking", rankingParams],
+    queryFn: () => fetchChainRanking(rankingParams),
+    staleTime: 60_000,
+  });
+  const dataDate = highlightsQuery.data?.data_dt ?? rankingQuery.data?.data_dt ?? metaQuery.data?.data_dt;
+
+  const dealParams = {
+    ...scope,
+    min_drop_pct: 5,
+    deal_tier: newLowOnly ? ("new_low" as const) : undefined,
+    sort: activeTab === "savings" ? ("savings_desc" as const) : ("drop_desc" as const),
+    page: showTraps ? 1 : currentPage,
+    page_size: showTraps ? 1 : PAGE_SIZE,
+  };
   const dealsQuery = useQuery({
-    queryKey: [
-      "deals-page",
-      activeTab,
-      search.retailer,
-      search.department,
-      currentPage,
-    ],
-    queryFn: () =>
-      fetchDeals({
-        department: search.department,
-        retailer: search.retailer,
-        min_drop_pct: 5,
-        sort: activeTab === "savings" ? "savings_desc" : "drop_desc",
-        page: currentPage,
-        page_size: pageSize,
-      }),
+    queryKey: ["market-deals", dealParams],
+    queryFn: () => fetchDeals(dealParams),
+    staleTime: 60_000,
+  });
+  const dealCountParams = { ...scope, min_drop_pct: 5, page_size: 1 };
+  const dealCountQuery = useQuery({
+    queryKey: ["market-deals-count", dealCountParams],
+    queryFn: () => fetchDeals(dealCountParams),
+    enabled: newLowOnly,
+    staleTime: 60_000,
+  });
+  const trapParams = {
+    ...scope,
+    page: showTraps ? currentPage : 1,
+    page_size: showTraps ? PAGE_SIZE : 1,
+  };
+  const trapsQuery = useQuery({
+    queryKey: ["market-traps", trapParams],
+    queryFn: () => fetchDealTraps(trapParams),
+    staleTime: 60_000,
   });
 
-  const updateSearch = (patch: Partial<DealsSearchParams>) => {
-    void navigate({
-      search: (prev: DealsSearchParams) => ({
-        ...prev,
-        ...patch,
-        page: patch.page ?? 1,
-      }),
-    });
-  };
-
-  const rawItems = dealsQuery.data?.items ?? [];
-  const visibleItems =
-    activeTab === "new_low"
-      ? rawItems.filter((d) => d.deal_tier === "new_low" || Boolean(d.is_new_30d_low))
-      : rawItems;
+  const activeQuery = showTraps ? trapsQuery : dealsQuery;
+  const total = activeQuery.data?.total;
+  const realTotal = (newLowOnly ? dealCountQuery : dealsQuery).data?.total;
+  const trapTotal = trapsQuery.data?.total;
+  const pageCount = Math.max(1, Math.ceil((total ?? 0) / (activeQuery.data?.page_size ?? PAGE_SIZE)));
+  const tabDataLabel = showTraps
+    ? (total === 1 ? "oferta inflada" : "ofertas infladas")
+    : (total === 1 ? "bajada real" : "bajadas reales");
 
   return (
     <div className="space-y-8">
-      <header className="pt-2">
-        <div className="flex items-center gap-2 text-xs font-semibold uppercase tracking-wider text-[var(--good)]">
-          <TrendingDown className="h-4 w-4" aria-hidden="true" />
-          <span>Auditoría de precios 30d</span>
+      <OffersRankingNav {...search} />
+
+      <header className="grid items-end gap-4 border-b border-hairline pb-6 lg:grid-cols-[7fr_5fr]">
+        <div className="space-y-2">
+          <h1 className="text-3xl leading-tight font-extrabold tracking-tight text-ink sm:text-4xl">{heading}</h1>
+          <p className="max-w-2xl text-sm text-muted">{description}</p>
+          {dataDate && (
+            <p className="font-mono-num text-xs text-muted">
+              Datos al <time dateTime={dataDate}>{formatDateShort(dataDate)}</time>
+            </p>
+          )}
         </div>
-        <h1 className="mt-2 text-2xl font-semibold tracking-tight text-[var(--ink)] sm:text-3xl">
-          Ofertas y bajadas reales verificadas
-        </h1>
-        <p className="mt-1.5 max-w-2xl text-sm text-[var(--ink-muted)]">
-          Comparamos cada oferta frente a su mediana de los últimos 30 días para filtrar descuentos
-          inflados en PlazaVea, Metro, Wong y Tottus.
-          {metaQuery.data?.data_dt
-            ? ` Corte del ${formatDateShort(metaQuery.data.data_dt)}.`
-            : ""}
-        </p>
+        <div className="flex flex-wrap items-center gap-x-5 gap-y-3 lg:justify-end">
+          {walletCards.length > 0 ? (
+            <button
+              type="button"
+              aria-pressed={withCards}
+              onClick={() => onRegularChange(withCards ? true : undefined)}
+              className={cn(
+                "font-mono-num inline-flex min-h-10 cursor-pointer items-center gap-2 rounded-sm border border-border px-3 text-xs font-semibold",
+                withCards ? "bg-ink text-canvas" : "bg-surface text-ink hover:border-ink",
+              )}
+            >
+              <CreditCard className="size-4" aria-hidden="true" />
+              Usar mis tarjetas
+            </button>
+          ) : (
+            <Link to="/lista" className="inline-flex min-h-10 items-center gap-2 text-xs font-semibold text-ink underline underline-offset-4">
+              <CreditCard className="size-4" aria-hidden="true" />
+              Configurar mis tarjetas
+            </Link>
+          )}
+          <dl className="font-mono-num flex items-center divide-x divide-hairline text-xs">
+            <div className="pr-4">
+              <dt className="text-muted">Bajadas reales</dt>
+              <dd className="text-lg font-bold text-good">{realTotal ?? "—"}</dd>
+            </div>
+            <div className="pl-4">
+              <dt className="text-muted">Ofertas infladas</dt>
+              <dd className="text-lg font-bold text-bad">{trapTotal ?? "—"}</dd>
+            </div>
+          </dl>
+        </div>
       </header>
 
-      <section
-        aria-label="Filtros de ofertas"
-        className="space-y-4"
-      >
-        <div role="tablist" aria-label="Tipo de oferta" className="flex flex-wrap gap-6 border-b border-[var(--hairline)]">
-          {TABS.map((tab) => {
-            const active = activeTab === tab.id;
+      {highlightsQuery.isPending && <p role="status" className="border-y border-hairline py-4 text-sm text-muted">Cargando destacados…</p>}
+      {highlightsQuery.isError && <p role="alert" className="text-sm text-bad">No pudimos cargar los destacados.</p>}
+      {highlightsQuery.data && (
+        <HighlightsStrip data={highlightsQuery.data} onShowTraps={() => onDealsChange({ tab: "traps" })} />
+      )}
+
+      <section aria-label="Filtrar índice y ofertas" className="flex min-w-0 flex-wrap items-center justify-between gap-3">
+        <div role="group" aria-label="Departamento" className="flex min-w-0 items-center gap-2 overflow-x-auto p-1">
+          {[{ slug: undefined, label: "Todos los departamentos" }, ...departments].map((department) => {
+            const active = search.department === department.slug;
+
             return (
               <button
-                key={tab.id}
+                key={department.slug ?? "all"}
                 type="button"
-                role="tab"
-                aria-selected={active}
-                onClick={() => updateSearch({ tab: tab.id, page: 1 })}
-                className={`-mb-px border-b-2 pb-3 text-sm font-medium transition-colors cursor-pointer ${
-                  active
-                    ? "border-[var(--ink)] text-[var(--ink)]"
-                    : "border-transparent text-[var(--ink-muted)] hover:text-[var(--ink)]"
-                }`}
+                aria-pressed={active}
+                onClick={() => onDepartmentChange(department.slug)}
+                className={cn(
+                  "min-h-9 shrink-0 cursor-pointer rounded-sm border px-3 text-xs font-medium",
+                  active ? "border-ink bg-ink text-canvas" : "border-border bg-surface text-ink hover:border-ink",
+                )}
               >
-                {tab.label}
+                {department.label}
               </button>
             );
           })}
         </div>
-
-        <div className="flex flex-wrap items-center justify-between gap-3 border-b border-[var(--hairline)] pb-3">
-          <div className="flex flex-wrap items-center gap-1.5">
-            <button
-              type="button"
-              onClick={() => updateSearch({ retailer: undefined, page: 1 })}
-              className={`min-h-8 rounded-md px-2.5 text-xs font-medium cursor-pointer transition-colors ${
-                !search.retailer
-                  ? "bg-[var(--ink)] text-[var(--canvas)]"
-                  : "text-[var(--ink-muted)] hover:text-[var(--ink)] hover:bg-[var(--surface-subtle)]"
-              }`}
-            >
-              Todos
-            </button>
-            {ALL_RETAILERS.map((ret) => {
-              const active = search.retailer === ret;
-              return (
-                <button
-                  key={ret}
-                  type="button"
-                  onClick={() =>
-                    updateSearch({ retailer: active ? undefined : (ret as Retailer), page: 1 })
-                  }
-                  className={`min-h-8 rounded-md px-2.5 text-xs font-medium cursor-pointer transition-colors ${
-                    active
-                      ? "bg-[var(--ink)] text-[var(--canvas)]"
-                      : "text-[var(--ink-muted)] hover:text-[var(--ink)] hover:bg-[var(--surface-subtle)]"
-                  }`}
-                >
-                  {RETAILER_META[ret].label}
-                </button>
-              );
-            })}
-          </div>
-
-          <div className="flex items-center gap-2">
-            <label htmlFor="deals-dept-select" className="text-xs font-medium text-[var(--ink-muted)]">
-              Departamento:
-            </label>
-            <select
-              id="deals-dept-select"
-              aria-label="Departamento"
-              value={search.department ?? ""}
-              onChange={(e) =>
-                updateSearch({ department: e.target.value || undefined, page: 1 })
-              }
-              className="min-h-9 rounded-md border border-[var(--hairline-strong)] bg-transparent px-2.5 text-sm text-[var(--ink)] focus:border-[var(--ink)] focus:outline-none"
-            >
-              <option value="">Todos los departamentos</option>
-              {(metaQuery.data?.departments ?? []).map((dept) => (
-                <option key={dept.slug} value={dept.slug}>
-                  {dept.label}
-                </option>
-              ))}
-            </select>
-          </div>
-        </div>
+        {search.retailer && (
+          <button
+            type="button"
+            aria-label="Quitar filtro de cadena"
+            onClick={() => onDealsChange({ retailer: undefined })}
+            className="font-mono-num inline-flex min-h-9 cursor-pointer items-center gap-2 rounded-sm bg-ink px-3 text-xs text-canvas"
+          >
+            Ofertas de {RETAILER_META[search.retailer].label}
+            <X className="size-3.5 text-accent" aria-hidden="true" />
+          </button>
+        )}
       </section>
 
-      {dealsQuery.isLoading ? (
-        <div className="py-10 text-center text-sm text-[var(--ink-muted)]">
-          Cargando ofertas verificadas...
-        </div>
-      ) : dealsQuery.isError ? (
-        <div className="py-10 text-center text-sm text-[var(--bad)]">
-          No pudimos cargar las ofertas en este momento. Intenta nuevamente.
-        </div>
-      ) : visibleItems.length === 0 ? (
-        <div className="py-10 text-center space-y-3">
-          <p className="text-sm font-medium text-[var(--ink)]">
-            No hay bajadas reales que coincidan con estos filtros.
-          </p>
-          <Button
-            variant="secondary"
-            size="sm"
-            onClick={() =>
-              updateSearch({
-                tab: "all",
-                retailer: undefined,
-                department: undefined,
-                page: 1,
-              })
-            }
-          >
-            Limpiar filtros
-          </Button>
-        </div>
-      ) : (
-        <>
-          <div className="grid grid-cols-2 md:grid-cols-3 lg:grid-cols-4 gap-x-5 gap-y-10">
-            {visibleItems.map((deal) => {
-              const qtyInList = itemsInBasket[deal.trade_item_id]?.qty ?? 0;
-              return (
-                <article
-                  key={`${deal.trade_item_id}-${deal.retailer}`}
-                  className="flex flex-col justify-between"
+      <ChainIndexTable
+        data={rankingQuery.data}
+        department={search.department}
+        departmentLabel={departmentLabel}
+        withCards={withCards}
+        retailer={search.retailer}
+        onSelectRetailer={(retailer) => onDealsChange({ retailer })}
+        isLoading={rankingQuery.isPending}
+        isError={rankingQuery.isError}
+      />
+
+      <section aria-label="Ofertas verificadas y trampas">
+        <Tabs.Root
+          value={activeTab}
+          onValueChange={(value) => {
+            const chosen = TABS.find((tab) => tab.id === value);
+            if (chosen) onDealsChange({ tab: chosen.id });
+          }}
+        >
+          <div className="flex flex-wrap items-end justify-between gap-x-4 border-b border-hairline">
+            <Tabs.List aria-label="Tipo de oferta" className="flex flex-wrap items-end gap-x-4 sm:gap-x-6">
+              {TABS.map((tab) => (
+                <Tabs.Tab
+                  key={tab.id}
+                  value={tab.id}
+                  className={cn(
+                    "-mb-px min-h-10 cursor-pointer border-b-2 border-transparent py-2 text-sm font-medium",
+                    "data-active:border-current data-active:font-bold",
+                    tab.id === "traps" ? "text-bad" : "text-muted data-active:text-ink hover:text-ink",
+                  )}
                 >
-                  <div>
-                    <ProductImage
-                      src={deal.image_thumb_url}
-                      departmentSlug={deal.department_slug}
-                      alt={deal.canonical_name}
-                      className="aspect-square w-full"
-                    />
-                    <div className="mt-3">
-                      <RetailerBadge retailer={deal.retailer} />
-                      <Link
-                        to="/producto/$tradeItemId"
-                        params={{ tradeItemId: deal.trade_item_id }}
-                        className="mt-1 block line-clamp-2 min-h-[2.5rem] text-sm font-medium leading-snug text-[var(--ink)] hover:underline underline-offset-4"
-                      >
-                        {deal.canonical_name}
-                      </Link>
-                    </div>
-                  </div>
+                  {tab.label}
+                </Tabs.Tab>
+              ))}
+            </Tabs.List>
+            {total != null && (
+              <p className="font-mono-num py-2 text-xs text-muted">{total} {tabDataLabel}</p>
+            )}
+          </div>
 
-                  <div className="mt-3">
-                    <div className="flex items-baseline gap-2">
-                      <p className="price-num tabular-nums text-[18px] font-semibold leading-tight text-[var(--ink)]">
-                        {formatPEN(deal.selling_price_cents)}
+          {TABS.map((tab) => (
+            <Tabs.Panel key={tab.id} value={tab.id} className="space-y-5 pt-5">
+              {activeTab === tab.id && (
+                <>
+                  {activeTab === "savings" && <p className="text-xs text-muted">Los mínimos de 30 días aparecen primero. Dentro de cada grupo, las ofertas se ordenan por ahorro.</p>}
+                  {activeQuery.isPending ? (
+                    <p role="status" className="py-8 text-center text-sm text-muted">Cargando ofertas…</p>
+                  ) : activeQuery.isError ? (
+                    <p role="alert" className="py-8 text-center text-sm text-bad">No pudimos cargar las ofertas en este momento.</p>
+                  ) : activeQuery.data?.items.length === 0 ? (
+                    <div className="space-y-3 py-8 text-center">
+                      <p className="text-sm text-muted">
+                        {total
+                          ? "Esta página ya no tiene resultados."
+                          : showTraps
+                            ? "Sin ofertas infladas detectadas en este filtro."
+                            : "No hay bajadas reales que coincidan con estos filtros."}
                       </p>
-                      <span className="price-num tabular-nums text-xs font-semibold text-[var(--good)]">
-                        {formatDropPct(deal.drop_vs_median_pct)}
-                      </span>
-                    </div>
-                    <span className="mt-0.5 block text-xs text-[var(--ink-muted)] price-num tabular-nums">
-                      Mediana 30d:{" "}
-                      <span className="line-through">
-                        {formatPEN(deal.ref_price_cents ?? deal.median_30d_cents)}
-                      </span>{" "}
-                      ({deal.n_obs_30d}d)
-                    </span>
-                    {deal.savings_vs_median_cents > 0 ? (
-                      <p className="price-num tabular-nums mt-0.5 text-xs font-medium text-[var(--good)]">
-                        Ahorras {formatPEN(deal.savings_vs_median_cents)}
-                      </p>
-                    ) : null}
-
-                    <div className="mt-2.5">
-                      {qtyInList > 0 ? (
-                        <div className="flex items-center justify-between gap-1">
-                          <Button
-                            size="sm"
-                            variant="secondary"
-                            className="min-h-9 min-w-9 px-0"
-                            aria-label={`Disminuir cantidad de ${deal.canonical_name}`}
-                            onClick={() => setQty(deal.trade_item_id, qtyInList - 1)}
-                          >
-                            <Minus className="h-3.5 w-3.5" aria-hidden="true" />
-                          </Button>
-                          <span className="min-w-6 text-center text-xs font-semibold price-num tabular-nums sm:text-sm">
-                            {qtyInList}
-                          </span>
-                          <Button
-                            size="sm"
-                            variant="secondary"
-                            className="min-h-9 min-w-9 px-0"
-                            aria-label={`Aumentar cantidad de ${deal.canonical_name}`}
-                            onClick={() => setQty(deal.trade_item_id, qtyInList + 1)}
-                          >
-                            <Plus className="h-3.5 w-3.5" aria-hidden="true" />
-                          </Button>
-                        </div>
-                      ) : (
-                        <Button
-                          size="sm"
-                          variant="secondary"
-                          className="w-full"
-                          onClick={() => addItem(deal.trade_item_id, 1, deal.canonical_name)}
-                        >
-                          + Lista
+                      {total ? (
+                        <Button variant="secondary" size="sm" onClick={() => onDealsChange({ page: 1 })}>Volver a la primera página</Button>
+                      ) : (search.department || search.retailer || activeTab === "new_low") && (
+                        <Button variant="secondary" size="sm" onClick={() => onDealsChange({ department: undefined, retailer: undefined, tab: showTraps ? "traps" : "all" })}>
+                          Limpiar filtros
                         </Button>
                       )}
                     </div>
-                  </div>
-                </article>
-              );
-            })}
-          </div>
-
-          {dealsQuery.data && dealsQuery.data.total > pageSize ? (
-            <div className="flex items-center justify-center gap-3 pt-4">
-              <Button
-                variant="secondary"
-                size="sm"
-                disabled={currentPage <= 1}
-                onClick={() => updateSearch({ page: currentPage - 1 })}
-              >
-                Anterior
-              </Button>
-              <span className="text-sm text-[var(--ink-muted)] price-num tabular-nums">
-                Página {currentPage}
-              </span>
-              <Button
-                variant="secondary"
-                size="sm"
-                disabled={currentPage * pageSize >= dealsQuery.data.total}
-                onClick={() => updateSearch({ page: currentPage + 1 })}
-              >
-                Siguiente
-              </Button>
-            </div>
-          ) : null}
-
-          <AdSlot slotId="deals-post-list" variant="post-list" />
-        </>
-      )}
+                  ) : showTraps ? (
+                    <>
+                      <p className="border-l-2 border-bad bg-bad/5 px-3 py-2 text-sm text-bad">
+                        La auditoría detecta precios de lista inflados frente a la semana anterior u ofertas cuyo precio actual iguala o supera la mediana de 30 días.
+                      </p>
+                      <div className="divide-y divide-hairline border-y border-hairline">
+                        {trapsQuery.data?.items.map((trap) => (
+                          <TrapRow key={`${trap.trade_item_id}-${trap.retailer}`} trap={trap} />
+                        ))}
+                      </div>
+                    </>
+                  ) : (
+                    <div className="grid grid-cols-2 gap-x-4 gap-y-8 md:grid-cols-3 lg:grid-cols-4 lg:gap-x-5">
+                      {dealsQuery.data?.items.map((deal) => (
+                        <DealCard key={`${deal.trade_item_id}-${deal.retailer}`} deal={deal} />
+                      ))}
+                    </div>
+                  )}
+                  {total != null && pageCount > 1 && currentPage <= pageCount && (
+                    <nav aria-label="Paginación de ofertas" className="flex flex-wrap items-center justify-center gap-3 pt-2">
+                      <Button variant="secondary" size="sm" disabled={currentPage <= 1} onClick={() => onDealsChange({ page: currentPage - 1 })}>
+                        Anterior
+                      </Button>
+                      <span className="price-num text-sm text-muted">Página {currentPage} de {pageCount}</span>
+                      <Button variant="secondary" size="sm" disabled={currentPage >= pageCount} onClick={() => onDealsChange({ page: currentPage + 1 })}>
+                        Siguiente
+                      </Button>
+                    </nav>
+                  )}
+                </>
+              )}
+            </Tabs.Panel>
+          ))}
+        </Tabs.Root>
+      </section>
+      {children}
+      <AdSlot key={adSlotId} slotId={adSlotId} variant="post-list" />
     </div>
   );
 }

@@ -31,14 +31,30 @@ export type StoreBarDatum = {
   todayPen: number;
   median30dPen: number | null;
   cardPen: number | null;
-  minPen: number;
-  maxPen: number;
+  minPen: number | null;
+  maxPen: number | null;
 };
 
 function addDaysIso(iso: string, delta: number): string {
   const [y, m, d] = iso.split("-").map(Number);
   const dt = new Date(Date.UTC(y, m - 1, d + delta));
   return dt.toISOString().slice(0, 10);
+}
+
+export function clipHistoryEvents(
+  events: PriceChangeEvent[],
+  endDate: string,
+  days: number,
+): PriceChangeEvent[] {
+  const startDate = addDaysIso(endDate, 1 - days);
+  return events.flatMap((event) => {
+    if (event.valid_to < startDate || event.valid_from > endDate) return [];
+    return [{
+      ...event,
+      valid_from: event.valid_from < startDate ? startDate : event.valid_from,
+      valid_to: event.valid_to > endDate ? endDate : event.valid_to,
+    }];
+  });
 }
 
 export function buildDailyHistorySeries(
@@ -251,8 +267,8 @@ export function buildStoreBarData(
         todayPen,
         median30dPen,
         cardPen,
-        minPen: rng ? Math.min(rng.min, todayPen) : todayPen,
-        maxPen: rng ? Math.max(rng.max, todayPen) : todayPen,
+        minPen: rng ? Math.min(rng.min, todayPen) : null,
+        maxPen: rng ? Math.max(rng.max, todayPen) : null,
       };
     })
     .sort((a, b) => a.todayPen - b.todayPen);

@@ -88,7 +88,8 @@ const basketRoute = createRoute({
 });
 
 const dealsSearchSchema = z.object({
-  tab: z.enum(["all", "new_low", "savings"]).optional().default("all").catch("all"),
+  tab: z.enum(["all", "new_low", "savings", "traps"]).optional().default("all").catch("all"),
+  regular: z.boolean().optional().catch(undefined),
   retailer: z
     .enum(["plazavea", "metro", "wong", "tottus"])
     .optional()
@@ -98,7 +99,8 @@ const dealsSearchSchema = z.object({
 });
 
 export type DealsSearchParams = {
-  tab?: "all" | "new_low" | "savings";
+  tab?: "all" | "new_low" | "savings" | "traps";
+  regular?: boolean;
   retailer?: Retailer;
   department?: string;
   page?: number;
@@ -114,6 +116,10 @@ const dealsRoute = createRoute({
 const rankingRoute = createRoute({
   getParentRoute: () => rootRoute,
   path: "/ranking",
+  validateSearch: z.object({
+    department: z.string().optional().catch(undefined),
+    regular: z.boolean().optional().catch(undefined),
+  }).parse,
   component: RankingPage,
 });
 
@@ -123,6 +129,7 @@ const categorySearchSchema = z.object({
     .optional()
     .catch(undefined),
   only_comparable: z.boolean().optional().default(false).catch(false),
+  has_card: z.boolean().optional().default(false).catch(false),
   has_real_drop: z.boolean().optional().default(false).catch(false),
   sort: z
     .enum(["relevance", "price_asc", "spread_desc", "drop_desc"])
@@ -135,6 +142,7 @@ const categorySearchSchema = z.object({
 export type CategorySearchParams = {
   retailer?: Retailer;
   only_comparable?: boolean;
+  has_card?: boolean;
   has_real_drop?: boolean;
   sort?: "relevance" | "price_asc" | "spread_desc" | "drop_desc";
   page?: number;
@@ -150,6 +158,10 @@ const categoryRoute = createRoute({
 const compareChainsRoute = createRoute({
   getParentRoute: () => rootRoute,
   path: "/comparar/$pair",
+  validateSearch: z.object({
+    scope: z.enum(["list", "catalog"]).optional().catch(undefined),
+    department: z.string().optional().catch(undefined),
+  }).parse,
   component: CompareChainsPage,
 });
 

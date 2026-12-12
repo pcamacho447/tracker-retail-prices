@@ -9,6 +9,7 @@ import {
   type OfferDetail,
 } from "@/api/client";
 import { AdSlot } from "@/components/AdSlot";
+import { EquivalentsSection } from "@/components/EquivalentsSection";
 import { PriceAlertModal } from "@/components/PriceAlertModal";
 import { ProductImage } from "@/components/ProductImage";
 import { RetailerBadge } from "@/components/RetailerBadge";
@@ -20,6 +21,7 @@ import { DEFAULT_HOME_SEARCH } from "@/router";
 import { useAlertsStore } from "@/store/alertsStore";
 import { useBasketStore } from "@/store/basketStore";
 import { useFavoritesStore } from "@/store/favoritesStore";
+import { usePantryStore } from "@/store/pantryStore";
 
 const PriceHistoryChart = lazy(() => import("@/components/PriceHistoryChart"));
 
@@ -62,6 +64,8 @@ export function ProductDetailPage() {
 
   const resolvedKey = detailQuery.data?.trade_item_id ?? tradeItemId;
   const resolvedQty = useBasketStore((s) => s.items[resolvedKey]?.qty ?? 0);
+  const isInPantry = usePantryStore((s) => Boolean(s.items[resolvedKey]));
+  const addPantryItem = usePantryStore((s) => s.addItem);
   const isFav = useFavoritesStore((s) => Boolean(s.items[resolvedKey]));
   const toggleFavorite = useFavoritesStore((s) => s.toggleFavorite);
   const allAlerts = useAlertsStore((s) => s.alerts);
@@ -74,13 +78,12 @@ export function ProductDetailPage() {
   const [alertModalOpen, setAlertModalOpen] = useState(false);
   const [alertInitialCents, setAlertInitialCents] = useState<number | undefined>(undefined);
 
-  const equivalentsQuery = useQuery({
-    queryKey: ["product-equivalents", tradeItemId],
-    queryFn: () => fetchProductEquivalents(tradeItemId),
-    enabled: Boolean(detailQuery.data),
-  });
-
   const loadedProduct = detailQuery.data;
+  const equivalentsQuery = useQuery({
+    queryKey: ["product-equivalents", resolvedKey, { exclude_self: true }],
+    queryFn: () => fetchProductEquivalents(resolvedKey, { exclude_self: true }),
+    enabled: Boolean(loadedProduct?.comparison_group_id),
+  });
   const loadedMinSelling =
     loadedProduct && loadedProduct.offers.length > 0
       ? Math.min(...loadedProduct.offers.map((o) => o.selling_price_cents))
@@ -160,6 +163,7 @@ export function ProductDetailPage() {
     .filter((v): v is number => typeof v === "number" && Number.isFinite(v) && v > 0);
   const min30dCents = min30dCandidates.length > 0 ? Math.min(...min30dCandidates) : null;
   const availableRetailers = Array.from(new Set(sortedOffers.map((o) => o.retailer)));
+  const cardPrograms = Array.from(new Set(sortedOffers.flatMap((offer) => offer.card_program ? [offer.card_program] : [])));
   const shareUrl =
     typeof window !== "undefined"
       ? `${window.location.origin}/producto/${encodeURIComponent(resolvedId)}`
@@ -181,7 +185,7 @@ export function ProductDetailPage() {
         </Link>
       </div>
 
-      <section className="grid grid-cols-1 gap-8 lg:grid-cols-[380px_1fr] lg:items-start">
+      <section className="grid grid-cols-1 gap-8 lg:grid-cols-[minmax(0,380px)_minmax(0,1fr)] lg:items-start">
         <div className="lg:sticky lg:top-20">
           <ProductImage
             src={product.image_thumb_url ?? product.image_url}
@@ -216,7 +220,7 @@ export function ProductDetailPage() {
               </p>
             ) : null}
 
-            <h1 className="text-2xl font-semibold tracking-tight text-[var(--ink)] sm:text-3xl">
+            <h1 className="text-2xl font-extrabold tracking-tight text-[var(--ink)] sm:text-4xl">
               {product.canonical_name}
             </h1>
           </div>
@@ -225,7 +229,7 @@ export function ProductDetailPage() {
             <div>
               <p className="text-xs text-[var(--ink-muted)]">Mejor precio normal</p>
               <div className="mt-1 flex flex-wrap items-baseline gap-x-4 gap-y-1">
-                <p className="price-num text-3xl font-semibold tabular-nums text-[var(--ink)]">
+                <p className="price-pen text-3xl font-semibold tabular-nums text-[var(--ink)]">
                   {formatPEN(minSelling)}
                 </p>
                 {hasFakeDiscount ? (
@@ -243,6 +247,23 @@ export function ProductDetailPage() {
                 ) : null}
               </div>
             </div>
+
+            {verdictTarget && (verdictTarget.median_30d_cents != null || min30dCents != null) ? (
+              <dl className="flex flex-wrap items-baseline gap-x-6 gap-y-2 text-xs text-[var(--ink-muted)]">
+                {verdictTarget.median_30d_cents != null ? (
+                  <div className="flex items-baseline gap-2">
+                    <dt>Mediana 30d · {RETAILER_META[verdictTarget.retailer].label}</dt>
+                    <dd className="price-num font-semibold text-[var(--ink)]">{formatPEN(verdictTarget.median_30d_cents)}</dd>
+                  </div>
+                ) : null}
+                {min30dCents != null ? (
+                  <div className="flex items-baseline gap-2">
+                    <dt>Mínimo 30d</dt>
+                    <dd className="price-num font-semibold text-[var(--ink)]">{formatPEN(min30dCents)}</dd>
+                  </div>
+                ) : null}
+              </dl>
+            ) : null}
 
             <div className="flex flex-wrap items-center gap-2.5">
               {resolvedQty > 0 ? (
@@ -273,6 +294,16 @@ export function ProductDetailPage() {
                   <span>Añadir a Mi Lista</span>
                 </Button>
               )}
+
+              <Button
+                type="button"
+                variant="secondary"
+                className="min-h-11"
+                disabled={isInPantry}
+                onClick={() => addPantryItem({ tradeItemId: resolvedId, name: product.canonical_name, defaultQty: resolvedQty || 1 })}
+              >
+                {isInPantry ? "En Mi Despensa" : "+ Mi Despensa"}
+              </Button>
 
               {activeAlert ? (
                 <Button
@@ -355,17 +386,13 @@ export function ProductDetailPage() {
                 return (
                   <article
                     key={offer.retailer}
-                    className={
-                      isBest
-                        ? "space-y-2.5 bg-[#15803D]/[0.05] px-2 py-4"
-                        : "space-y-2.5 py-4"
-                    }
+                    className="space-y-2.5 py-4"
                   >
                     <div className="flex flex-wrap items-center justify-between gap-2">
                       <div className="flex flex-wrap items-center gap-2">
                         <RetailerBadge retailer={offer.retailer} />
                         {isBest ? (
-                          <span className="text-xs font-semibold text-[var(--good)]">
+                          <span className="bg-[var(--accent-surface)] px-1.5 py-0.5 text-xs font-semibold text-[var(--ink)]">
                             Mejor precio
                           </span>
                         ) : null}
@@ -475,17 +502,13 @@ export function ProductDetailPage() {
                     return (
                       <tr
                         key={offer.retailer}
-                        className={
-                          isBest
-                            ? "bg-[#15803D]/[0.05]"
-                            : "transition-colors hover:bg-[var(--surface-subtle)]"
-                        }
+                        className="transition-colors hover:bg-[var(--surface-subtle)]"
                       >
                         <td className="py-3.5 pl-0 pr-4">
                           <div className="flex flex-wrap items-center gap-2">
                             <RetailerBadge retailer={offer.retailer} />
                             {isBest ? (
-                              <span className="text-xs font-semibold text-[var(--good)]">
+                              <span className="bg-[var(--accent-surface)] px-1.5 py-0.5 text-xs font-semibold text-[var(--ink)]">
                                 Mejor precio
                               </span>
                             ) : null}
@@ -583,13 +606,15 @@ export function ProductDetailPage() {
       <div className="border-t border-[var(--hairline)] pt-10">
         <Suspense
           fallback={
-            <div className="py-10 text-center text-sm text-[var(--ink-muted)]">
-              Cargando gráfica histórica...
+            <div role="status" className="relative flex h-72 items-center justify-center text-sm text-[var(--ink)]">
+              <div className="absolute inset-0 motion-safe:animate-pulse bg-[var(--surface-subtle)]" aria-hidden="true" />
+              <span className="relative">Cargando gráfica histórica…</span>
             </div>
           }
         >
           <PriceHistoryChart
             tradeItemId={resolvedId}
+            dataDate={product.data_dt}
             offers={product.offers}
             onRequestAlert={(suggested) => {
               setAlertInitialCents(suggested);
@@ -599,64 +624,50 @@ export function ProductDetailPage() {
         </Suspense>
       </div>
 
-      {equivalentsQuery.data && equivalentsQuery.data.items.length > 0 ? (
-        <section
-          aria-label="Equivalentes por precio unitario"
-          className="border-t border-[var(--hairline)] pt-10"
-        >
-          <h2 className="text-lg font-semibold text-[var(--ink)]">
-            Equivalentes más baratos
-          </h2>
-          {equivalentsQuery.data.group_description ? (
-            <p className="mt-1 text-xs text-[var(--ink-muted)]">
-              {equivalentsQuery.data.group_description} (unidad: {equivalentsQuery.data.comparison_unit})
-            </p>
-          ) : null}
-          <div className="mt-4 divide-y divide-[var(--hairline)] border-y border-[var(--hairline)]">
-            {equivalentsQuery.data.items.slice(0, 6).map((eq) => (
-              <div
-                key={`${eq.trade_item_id}-${eq.retailer}`}
-                className="flex flex-wrap items-center justify-between gap-3 py-3 transition-colors hover:bg-[var(--surface-subtle)]"
-              >
-                <div className="flex min-w-0 items-center gap-3">
-                  <RetailerBadge retailer={eq.retailer} />
-                  <Link
-                    to="/producto/$tradeItemId"
-                    params={{ tradeItemId: eq.trade_item_id }}
-                    className="truncate text-sm font-medium text-[var(--ink)] underline-offset-4 hover:underline"
-                  >
-                    {eq.canonical_name}
-                  </Link>
+      <EquivalentsSection comparisonGroupId={product.comparison_group_id} equivalents={equivalentsQuery.data} />
+
+      <section aria-label="Ficha técnica y auditoría" className="divide-y divide-[var(--hairline)] border-y border-[var(--hairline-strong)]">
+        <details className="group">
+          <summary className="flex min-h-11 cursor-pointer list-none items-center justify-between gap-3 py-3 text-sm font-semibold text-[var(--ink)] [&::-webkit-details-marker]:hidden">
+            Ficha técnica del producto
+            <Plus className="size-4 text-[var(--ink-muted)] transition-transform group-open:rotate-45" aria-hidden="true" />
+          </summary>
+          <dl className="grid grid-cols-2 gap-4 pb-4 text-xs sm:grid-cols-4">
+            <div>
+              <dt className="text-[var(--ink-muted)]">EAN</dt>
+              <dd className="price-num mt-1 font-medium">{product.primary_gtin ?? "Sin registro"}</dd>
+            </div>
+            <div>
+              <dt className="text-[var(--ink-muted)]">Marca</dt>
+              <dd className="mt-1 font-medium">{product.brand ?? "Sin registro"}</dd>
+            </div>
+            <div>
+              <dt className="text-[var(--ink-muted)]">Programas de tarjeta</dt>
+              <dd className="mt-1 font-medium">{cardPrograms.length > 0 ? cardPrograms.join(" · ") : "Precio regular"}</dd>
+            </div>
+            <div>
+              <dt className="text-[var(--ink-muted)]">Fecha de corte</dt>
+              <dd className="price-num mt-1 font-medium"><time dateTime={product.data_dt}>{formatDateShort(product.data_dt)}</time></dd>
+            </div>
+          </dl>
+        </details>
+        {sortedOffers.length > 0 ? (
+          <details className="group">
+            <summary className="flex min-h-11 cursor-pointer list-none items-center justify-between gap-3 py-3 text-sm font-semibold text-[var(--ink)] [&::-webkit-details-marker]:hidden">
+              Disponibilidad por supermercado
+              <Plus className="size-4 text-[var(--ink-muted)] transition-transform group-open:rotate-45" aria-hidden="true" />
+            </summary>
+            <dl className="grid grid-cols-2 gap-4 pb-4 text-xs sm:grid-cols-4">
+              {sortedOffers.map((offer) => (
+                <div key={offer.retailer}>
+                  <dt><RetailerBadge retailer={offer.retailer} /></dt>
+                  <dd className="mt-1"><AvailabilityCell status={offer.availability_status} /></dd>
                 </div>
-                <div className="flex items-center gap-3">
-                  <span className="price-num text-sm font-semibold tabular-nums text-[var(--ink)]">
-                    {formatPEN(eq.selling_price_cents)}
-                  </span>
-                  <span className="price-num text-xs text-[var(--ink-muted)] tabular-nums">
-                    S/ {eq.unit_price_pen.toFixed(2)}/{equivalentsQuery.data?.comparison_unit}
-                  </span>
-                  {eq.gap_vs_cheapest_pct != null && eq.gap_vs_cheapest_pct > 0 ? (
-                    <span className="price-num text-xs font-medium text-[var(--ink-muted)] tabular-nums">
-                      +
-                      {eq.gap_vs_cheapest_pct >= 1
-                        ? Math.round(eq.gap_vs_cheapest_pct)
-                        : Number(eq.gap_vs_cheapest_pct.toFixed(1))}
-                      %
-                    </span>
-                  ) : null}
-                  <Button
-                    size="sm"
-                    variant="secondary"
-                    onClick={() => addItem(eq.trade_item_id, 1, eq.canonical_name)}
-                  >
-                    + Lista
-                  </Button>
-                </div>
-              </div>
-            ))}
-          </div>
-        </section>
-      ) : null}
+              ))}
+            </dl>
+          </details>
+        ) : null}
+      </section>
 
       {minSelling > 0 ? (
         <PriceAlertModal

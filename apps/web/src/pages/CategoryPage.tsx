@@ -1,25 +1,33 @@
 import { useQuery } from "@tanstack/react-query";
 import { Link, useNavigate, useParams, useSearch } from "@tanstack/react-router";
 import { ChevronRight } from "lucide-react";
+import { useState } from "react";
 
-import { fetchMeta, fetchSearch, type Retailer } from "@/api/client";
+import { fetchMeta, fetchSearch } from "@/api/client";
 import { AdSlot } from "@/components/AdSlot";
-import { ProductCard } from "@/components/ProductCard";
+import { CategoryStrip } from "@/components/CategoryStrip";
+import { CatalogFilterButton, PantryStrip, usePantryCatalog } from "@/components/PantryStrip";
+import { CatalogLayoutToggle, ProductCard, type CatalogLayout } from "@/components/ProductCard";
 import { Button } from "@/components/ui/button";
 import { ALL_RETAILERS, RETAILER_META } from "@/lib/format";
 import { buildBreadcrumbJsonLd, getSiteOrigin, useDocumentMeta } from "@/lib/seo";
 import { type CategorySearchParams, DEFAULT_HOME_SEARCH } from "@/router";
 import { useBasketStore } from "@/store/basketStore";
 
+const PAGE_SIZE = 24;
+
 export function CategoryPage() {
   const { slug } = useParams({ from: "/categoria/$slug" });
   const search = useSearch({ from: "/categoria/$slug" });
   const navigate = useNavigate({ from: "/categoria/$slug" });
+  const [layout, setLayout] = useState<CatalogLayout>("grid");
+  const [showPantry, setShowPantry] = useState(false);
 
   const currentPage = search.page ?? 1;
   const sort = search.sort ?? "relevance";
   const onlyComparable = search.only_comparable ?? false;
   const hasRealDrop = search.has_real_drop ?? false;
+  const hasCard = search.has_card ?? false;
 
   const itemsInBasket = useBasketStore((s) => s.items);
   const addItem = useBasketStore((s) => s.addItem);
@@ -33,6 +41,7 @@ export function CategoryPage() {
 
   const department = metaQuery.data?.departments.find((d) => d.slug === slug);
   const isNotFound = Boolean(metaQuery.data && !department);
+  const pantry = usePantryCatalog(showPantry && Boolean(department), { ...search, department: slug });
 
   useDocumentMeta({
     title: department
@@ -62,6 +71,7 @@ export function CategoryPage() {
       search.retailer,
       onlyComparable,
       hasRealDrop,
+      hasCard,
       sort,
       currentPage,
     ],
@@ -71,11 +81,12 @@ export function CategoryPage() {
         retailer: search.retailer,
         only_comparable: onlyComparable,
         has_real_drop: hasRealDrop,
+        has_card: hasCard,
         sort,
         page: currentPage,
-        page_size: 24,
+        page_size: PAGE_SIZE,
       }),
-    enabled: Boolean(department),
+    enabled: Boolean(department) && !showPantry,
   });
 
   const updateSearch = (patch: Partial<CategorySearchParams>) => {
@@ -114,11 +125,14 @@ export function CategoryPage() {
     );
   }
 
-  const items = searchQuery.data?.items ?? [];
-  const totalCount = searchQuery.data?.total ?? department.count;
+  const items = showPantry
+    ? pantry.items.slice((currentPage - 1) * PAGE_SIZE, currentPage * PAGE_SIZE)
+    : searchQuery.data?.items ?? [];
+  const totalCount = showPantry ? pantry.items.length : searchQuery.data?.total ?? department.count;
+  const catalogPending = showPantry ? pantry.loading : searchQuery.isLoading;
 
   return (
-    <div className="space-y-8">
+    <div className="space-y-8 sm:space-y-10">
       <nav aria-label="Breadcrumb" className="flex items-center gap-1.5 text-xs text-[var(--ink-muted)]">
         <Link to="/" search={DEFAULT_HOME_SEARCH} className="hover:text-[var(--ink)] hover:underline underline-offset-4">
           Inicio
@@ -127,69 +141,66 @@ export function CategoryPage() {
         <span className="font-medium text-[var(--ink)]">{department.label}</span>
       </nav>
 
-      <header className="pt-1">
-        <h1 className="text-2xl font-semibold tracking-tight text-[var(--ink)] sm:text-3xl">
+      <header className="space-y-3 border-b border-[var(--hairline)] pb-8">
+        <h1 className="max-w-3xl text-3xl font-extrabold leading-[1.05] text-[var(--ink)] sm:text-5xl">
           Precios de {department.label} en supermercados del Perú
         </h1>
-        <p className="mt-1.5 text-sm text-[var(--ink-muted)] price-num tabular-nums">
+        <p className="font-mono-num text-xs uppercase tracking-wide text-[var(--ink-muted)]">
           {totalCount.toLocaleString("es-PE")} productos comparados en PlazaVea, Metro, Wong y
           Tottus.
         </p>
       </header>
+
+      <CategoryStrip
+        departments={metaQuery.data?.departments ?? []}
+        activeSlug={slug}
+        onSelect={(departmentSlug) => {
+          if (departmentSlug) {
+            void navigate({ to: "/categoria/$slug", params: { slug: departmentSlug }, search: { ...search, page: 1 } });
+          } else {
+            void navigate({ to: "/", search: DEFAULT_HOME_SEARCH });
+          }
+        }}
+      />
 
       <section
         aria-label="Filtros de categoría"
         className="flex flex-wrap items-center justify-between gap-3 border-y border-[var(--hairline)] py-3"
       >
         <div className="flex flex-wrap items-center gap-1.5">
-          <button
-            type="button"
-            onClick={() => updateSearch({ retailer: undefined, page: 1 })}
-            className={`min-h-8 rounded-md px-2.5 text-xs font-medium cursor-pointer transition-colors ${
-              !search.retailer
-                ? "bg-[var(--ink)] text-[var(--canvas)]"
-                : "text-[var(--ink-muted)] hover:text-[var(--ink)] hover:bg-[var(--surface-subtle)]"
-            }`}
-          >
-            Todos
-          </button>
+          <CatalogFilterButton pressed={!search.retailer} onClick={() => updateSearch({ retailer: undefined })}>
+            Todas
+          </CatalogFilterButton>
           {ALL_RETAILERS.map((ret) => {
             const active = search.retailer === ret;
             return (
-              <button
+              <CatalogFilterButton
                 key={ret}
-                type="button"
+                pressed={active}
                 onClick={() =>
-                  updateSearch({ retailer: active ? undefined : (ret as Retailer), page: 1 })
+                  updateSearch({ retailer: active ? undefined : ret })
                 }
-                className={`min-h-8 rounded-md px-2.5 text-xs font-medium cursor-pointer transition-colors ${
-                  active
-                    ? "bg-[var(--ink)] text-[var(--canvas)]"
-                    : "text-[var(--ink-muted)] hover:text-[var(--ink)] hover:bg-[var(--surface-subtle)]"
-                }`}
               >
+                <span className={`size-1.5 rounded-full ${RETAILER_META[ret].dotClass}`} aria-hidden="true" />
                 {RETAILER_META[ret].label}
-              </button>
+              </CatalogFilterButton>
             );
           })}
-          <label className="ml-2 flex cursor-pointer items-center gap-1.5 text-xs font-medium text-[var(--ink)]">
-            <input
-              type="checkbox"
-              checked={onlyComparable}
-              onChange={(e) => updateSearch({ only_comparable: e.target.checked, page: 1 })}
-              className="h-4 w-4 rounded-sm border-[var(--hairline-strong)] accent-[#141413]"
-            />
-            <span>2+ tiendas</span>
-          </label>
-          <label className="ml-1 flex cursor-pointer items-center gap-1.5 text-xs font-medium text-[var(--ink)]">
-            <input
-              type="checkbox"
-              checked={hasRealDrop}
-              onChange={(e) => updateSearch({ has_real_drop: e.target.checked, page: 1 })}
-              className="h-4 w-4 rounded-sm border-[var(--hairline-strong)] accent-[#141413]"
-            />
-            <span>Bajadas reales</span>
-          </label>
+          <CatalogFilterButton pressed={onlyComparable} onClick={() => updateSearch({ only_comparable: !onlyComparable })}>
+            2+ tiendas
+          </CatalogFilterButton>
+          <CatalogFilterButton pressed={hasRealDrop} onClick={() => updateSearch({ has_real_drop: !hasRealDrop })}>
+            Bajadas reales
+          </CatalogFilterButton>
+          <CatalogFilterButton pressed={hasCard} onClick={() => updateSearch({ has_card: !hasCard })}>
+            Con precio tarjeta
+          </CatalogFilterButton>
+          <CatalogFilterButton pressed={showPantry} onClick={() => {
+            setShowPantry(!showPantry);
+            updateSearch({ page: 1 });
+          }}>
+            Mi Despensa ({pantry.count})
+          </CatalogFilterButton>
         </div>
 
         <div className="flex items-center gap-2">
@@ -209,14 +220,17 @@ export function CategoryPage() {
             <option value="spread_desc">Mayor diferencia</option>
             <option value="drop_desc">Mayor bajada 30d</option>
           </select>
+          <CatalogLayoutToggle layout={layout} onChange={setLayout} />
         </div>
       </section>
 
-      {searchQuery.isLoading ? (
+      {showPantry ? <PantryStrip {...pantry} /> : null}
+
+      {catalogPending ? (
         <div className="py-10 text-center text-sm text-[var(--ink-muted)]">
           Cargando productos de {department.label}...
         </div>
-      ) : searchQuery.isError ? (
+      ) : !showPantry && searchQuery.isError ? (
         <div className="py-10 text-center text-sm text-[var(--bad)]">
           No pudimos cargar los productos de esta categoría.
         </div>
@@ -226,11 +240,15 @@ export function CategoryPage() {
         </div>
       ) : (
         <>
-          <div className="grid grid-cols-2 md:grid-cols-3 lg:grid-cols-4 gap-x-5 gap-y-10">
+          <div className={layout === "grid"
+            ? "grid grid-cols-2 gap-x-4 gap-y-8 md:grid-cols-3 lg:grid-cols-4 lg:gap-x-6 lg:gap-y-10"
+            : "divide-y divide-[var(--hairline)] border-y border-[var(--hairline)]"
+          }>
             {items.map((item) => (
               <ProductCard
                 key={item.trade_item_id}
                 item={item}
+                layout={layout}
                 qtyInList={itemsInBasket[item.trade_item_id]?.qty ?? 0}
                 onAdd={addItem}
                 onSetQty={setQty}
@@ -238,7 +256,7 @@ export function CategoryPage() {
             ))}
           </div>
 
-          {searchQuery.data && searchQuery.data.total > 24 ? (
+          {totalCount > PAGE_SIZE ? (
             <div className="flex items-center justify-center gap-3 pt-4">
               <Button
                 variant="secondary"
@@ -254,7 +272,7 @@ export function CategoryPage() {
               <Button
                 variant="secondary"
                 size="sm"
-                disabled={currentPage * 24 >= searchQuery.data.total}
+                disabled={currentPage * PAGE_SIZE >= totalCount}
                 onClick={() => updateSearch({ page: currentPage + 1 })}
               >
                 Siguiente
@@ -302,7 +320,7 @@ export function CategoryPage() {
         </div>
       </section>
 
-      {items.length > 0 && !searchQuery.isError ? (
+      {!showPantry && items.length > 0 && !searchQuery.isError ? (
         <AdSlot slotId="category-post-list" variant="post-list" />
       ) : null}
     </div>

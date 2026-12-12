@@ -1,11 +1,38 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { createMemoryHistory, RouterProvider } from "@tanstack/react-router";
-import { render, screen, within } from "@testing-library/react";
+import { createMemoryHistory, createRouter, RouterProvider } from "@tanstack/react-router";
+import { act, render, screen, waitFor, within } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
 import { http, HttpResponse } from "msw";
 import { setupServer } from "msw/node";
-import { afterAll, afterEach, beforeAll, describe, expect, it } from "vitest";
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 
-import { router } from "@/router";
+import type { BasketCompareRequest, CatalogDuelRow } from "@/api/client";
+import { router as appRouter } from "@/router";
+import { useBasketStore } from "@/store/basketStore";
+
+const catalogRequests = vi.fn();
+const listRequests = vi.fn();
+const leftWin: CatalogDuelRow = {
+  trade_item_id: "ti_aceite",
+  slug: "aceite-vegetal",
+  canonical_name: "Aceite Vegetal 1L",
+  brand: null,
+  image_thumb_url: null,
+  left_cents: 750,
+  right_cents: 1050,
+  winner: "left",
+  diff_cents: 300,
+};
+const rightWin: CatalogDuelRow = {
+  ...leftWin,
+  trade_item_id: "ti_leche",
+  slug: "leche-entera",
+  canonical_name: "Leche Entera 1L",
+  left_cents: 500,
+  right_cents: 400,
+  winner: "right",
+  diff_cents: 100,
+};
 
 const server = setupServer(
   http.get("*/api/v1/meta", () =>
@@ -15,164 +42,174 @@ const server = setupServer(
       trade_items: 100,
       comparable_2plus: 50,
       departments: [{ slug: "abarrotes", label: "Abarrotes", count: 40 }],
-      card_programs: ["Oh!", "CMR"],
+      card_programs: ["Oh!", "CMR", "Cencosud"],
     }),
   ),
-  http.get("*/api/v1/search", ({ request }) => {
-    const url = new URL(request.url);
-    const sort = url.searchParams.get("sort");
-    if (sort === "spread_desc") {
-      return HttpResponse.json({
-        snapshot_id: "snap-1",
-        total: 1,
-        page: 1,
-        page_size: 8,
-        items: [
-          {
-            trade_item_id: "ti_spread_1",
-            slug: "aceite-spread",
-            canonical_name: "Aceite Vegetal 1L",
-            brand: "Primor",
-            department_slug: "abarrotes",
-            department_label: "Abarrotes",
-            image_thumb_url: null,
-            fallback_image_urls: [],
-            n_retailers: 3,
-            min_selling_cents: 750,
-            max_selling_cents: 1050,
-            min_effective_cents: 750,
-            spread_pct: 40,
-            has_card_offer: false,
-            has_promo_offer: false,
-            has_real_drop: false,
-            best_drop_pct: null,
-          },
-        ],
-      });
-    }
-
-    const q = url.searchParams.get("q") ?? "item";
+  http.get("*/api/v1/compare/:left/:right", ({ params, request }) => {
+    const search = new URL(request.url).searchParams;
+    catalogRequests(params.left, params.right, search);
     return HttpResponse.json({
       snapshot_id: "snap-1",
-      total: 1,
-      page: 1,
-      page_size: 1,
-      items: [
-        {
-          trade_item_id: `ti_${q}`,
-          slug: `slug-${q}`,
-          canonical_name: `Producto ${q}`,
-          brand: "Marca",
-          department_slug: "abarrotes",
-          department_label: "Abarrotes",
-          image_thumb_url: null,
-          fallback_image_urls: [],
-          n_retailers: 4,
-          min_selling_cents: 500,
-          max_selling_cents: 650,
-          min_effective_cents: 500,
-          spread_pct: 30,
-          has_card_offer: false,
-          has_promo_offer: false,
-          has_real_drop: false,
-          best_drop_pct: null,
-        },
-      ],
+      data_dt: "2026-12-08",
+      left: params.left,
+      right: params.right,
+      common_count: 10,
+      left_wins_count: 4,
+      right_wins_count: 5,
+      ties_count: 1,
+      left_total_cents: 10450,
+      right_total_cents: 9800,
+      winner: "right",
+      diff_pct: 6.63,
+      top_left_wins: [leftWin],
+      top_right_wins: [rightWin],
+      sample_rows: [leftWin, rightWin],
     });
   }),
-  http.post("*/api/v1/basket/optimize", () =>
-    HttpResponse.json({
+  http.post("*/api/v1/basket/compare", async ({ request }) => {
+    const body = await request.json() as BasketCompareRequest;
+    listRequests(body);
+    return HttpResponse.json({
       snapshot_id: "snap-1",
       data_dt: "2026-12-08",
-      single_store_ranking: [
-        {
-          retailer: "tottus",
-          covered_items: 10,
-          missing_items_count: 0,
-          total_cents: 9800,
-          complete: true,
-        },
-        {
-          retailer: "plazavea",
-          covered_items: 10,
-          missing_items_count: 0,
-          total_cents: 10450,
-          complete: true,
-        },
-      ],
-      best_split: {
-        stores: ["tottus"],
-        total_cents: 9800,
-      },
-      savings_vs_best_single_cents: 0,
-      per_item_breakdown: [],
-      missing_items: [],
-    }),
-  ),
+      left: body.left,
+      right: body.right,
+      common_items: body.items.filter(({ trade_item_id }) => trade_item_id === "ti_aceite").map(({ qty }) => ({
+        ...leftWin,
+        qty,
+        left_cents: 750 * qty,
+        right_cents: 1050 * qty,
+        left_mechanism: "normal",
+        right_mechanism: "card",
+        diff_cents: 300 * qty,
+      })),
+      left_only_items: [{
+        trade_item_id: "ti_unico",
+        slug: "arroz",
+        canonical_name: "Arroz 1kg",
+        qty: 1,
+        left_cents: 900,
+        right_cents: null,
+        left_mechanism: "normal",
+        right_mechanism: null,
+        winner: null,
+        diff_cents: null,
+      }],
+      right_only_items: [],
+      neither_items: [],
+      left_common_total_cents: 1500,
+      right_common_total_cents: 2100,
+      winner: "left",
+      savings_cents: 600,
+      savings_pct: 28.57,
+    });
+  }),
 );
 
 beforeAll(() => server.listen({ onUnhandledRequest: "error" }));
+beforeEach(() => {
+  catalogRequests.mockClear();
+  listRequests.mockClear();
+  useBasketStore.getState().clearBasket();
+  useBasketStore.getState().setCard("cencosud", false);
+});
 afterEach(() => server.resetHandlers());
 afterAll(() => server.close());
 
-describe("CompareChainsPage integration (/comparar/$pair)", () => {
-  it("renders valid pair head-to-head comparison, spread products, and cross-links", async () => {
-    router.update({
-      history: createMemoryHistory({ initialEntries: ["/comparar/plaza-vea-vs-tottus"] }),
-    });
-    const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+function renderCompareAt(initialEntry: string) {
+  const router = createRouter({
+    routeTree: appRouter.routeTree,
+    history: createMemoryHistory({ initialEntries: [initialEntry] }),
+  });
+  const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+  render(
+    <QueryClientProvider client={qc}>
+      <RouterProvider router={router} />
+    </QueryClientProvider>,
+  );
+  return router;
+}
 
-    render(
-      <QueryClientProvider client={qc}>
-        <RouterProvider router={router} />
-      </QueryClientProvider>,
-    );
+describe("CompareChainsPage", () => {
+  it("renders the catalog duel, filters to top wins and adds a result to the shared list", async () => {
+    renderCompareAt("/comparar/plaza-vea-vs-tottus?department=abarrotes");
 
-    expect(
-      await screen.findByRole("heading", {
-        name: "PlazaVea vs Tottus: comparativa de precios hoy",
-      }),
-    ).toBeInTheDocument();
-
+    expect(await screen.findByRole("heading", {
+      name: "PlazaVea vs Tottus: comparativa de precios hoy",
+    })).toBeInTheDocument();
     expect(await screen.findByText("S/ 98.00")).toBeInTheDocument();
     expect(screen.getByText("S/ 104.50")).toBeInTheDocument();
-    expect(screen.getByText(/Ganador hoy/i)).toBeInTheDocument();
     expect(screen.getByText(/S\/ 6\.50/)).toBeInTheDocument();
+    expect(screen.getByRole("img", { name: /PlazaVea.*40%.*Tottus.*50%.*10%/i })).toBeInTheDocument();
+    expect(catalogRequests.mock.lastCall?.[2].get("department")).toBe("abarrotes");
 
-    expect(
-      await screen.findByText("Productos con mayor diferencia de precio hoy"),
-    ).toBeInTheDocument();
-    expect(await screen.findByText("Aceite Vegetal 1L")).toBeInTheDocument();
+    await userEvent.click(screen.getByRole("button", { name: "Gana PlazaVea (4)" }));
+    expect(screen.queryByText("Leche Entera 1L")).not.toBeInTheDocument();
+    await userEvent.click(screen.getByRole("button", { name: "+ Lista", description: "Aceite Vegetal 1L" }));
+    expect(useBasketStore.getState().items.ti_aceite?.qty).toBe(1);
 
     const otherSection = screen.getByRole("region", { name: "Otras comparativas" });
     expect(within(otherSection).getByRole("link", { name: /Metro vs Tottus/i })).toHaveAttribute(
       "href",
-      "/comparar/metro-vs-tottus",
+      "/comparar/metro-vs-tottus?department=abarrotes",
     );
+    expect(screen.getByRole("link", { name: "Optimizador" })).toHaveAttribute("href", "/lista");
+
+    await userEvent.selectOptions(screen.getByRole("combobox", { name: "Categoría del catálogo" }), "");
+    await waitFor(() => expect(catalogRequests.mock.lastCall?.[2].has("department")).toBe(false));
+    expect(listRequests).not.toHaveBeenCalled();
   });
 
-  it("renders clean not-found state for invalid pair slug", async () => {
-    router.update({
-      history: createMemoryHistory({ initialEntries: ["/comparar/falso-vs-otro"] }),
-    });
-    const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+  it("prices the list with the same wallet, separates missing coverage and keeps the scope on swap", async () => {
+    useBasketStore.getState().addItem("ti_aceite", 2, "Aceite Vegetal 1L");
+    useBasketStore.getState().addItem("ti_unico", 1, "Arroz 1kg");
+    const router = renderCompareAt("/comparar/plaza-vea-vs-tottus?department=abarrotes");
 
-    render(
-      <QueryClientProvider client={qc}>
-        <RouterProvider router={router} />
-      </QueryClientProvider>,
-    );
-    await router.navigate({
-      to: "/comparar/$pair",
-      params: { pair: "falso-vs-otro" },
+    await userEvent.click(await screen.findByRole("button", { name: "Tarjeta Cencosud" }));
+    await userEvent.click(screen.getByRole("link", { name: "Sobre Mi Lista" }));
+    expect(await screen.findByText(/1 de 2 productos en común/)).toBeInTheDocument();
+    expect(screen.getByText(/Solo en PlazaVea/)).toBeInTheDocument();
+    expect(listRequests).toHaveBeenLastCalledWith({
+      left: "plazavea",
+      right: "tottus",
+      items: [{ trade_item_id: "ti_aceite", qty: 2 }, { trade_item_id: "ti_unico", qty: 1 }],
+      cards_held: ["Cencosud"],
+      include_listed_unknown: true,
     });
+    await userEvent.click(screen.getByRole("button", { name: "Intercambiar cadenas" }));
+    expect(await screen.findByRole("heading", { name: /Tottus vs PlazaVea/ })).toBeInTheDocument();
+    expect(router.state.location.href).toBe("/comparar/tottus-vs-plaza-vea?scope=list&department=abarrotes");
+    expect(await screen.findByText(/1 de 2 productos en común/)).toBeInTheDocument();
+    expect(listRequests.mock.lastCall?.[0]).toMatchObject({ left: "tottus", right: "plazavea" });
+    await userEvent.selectOptions(screen.getByRole("combobox", { name: "Supermercado A" }), "metro");
+    expect(await screen.findByRole("heading", { name: /Metro vs PlazaVea/ })).toBeInTheDocument();
+  });
 
-    expect(
-      await screen.findByRole("heading", { name: "Comparativa no encontrada" }),
-    ).toBeInTheDocument();
-    expect(screen.getByRole("link", { name: "Ver ranking diario" })).toHaveAttribute(
-      "href",
-      "/ranking",
-    );
+  it("offers a way back to the list without posting an empty comparison", async () => {
+    renderCompareAt("/comparar/plaza-vea-vs-tottus?scope=list");
+    expect(await screen.findByRole("link", { name: "Agregar productos a Mi Lista" })).toHaveAttribute("href", "/lista");
+    expect(listRequests).not.toHaveBeenCalled();
+    expect(catalogRequests).not.toHaveBeenCalled();
+  });
+
+  it("holds list comparison at 61 products and prices the whole list when it returns to 60", async () => {
+    useBasketStore.getState().loadItems(Array.from({ length: 61 }, (_, index) => ({
+      id: `ti_${index + 1}`, qty: 1,
+    })));
+    renderCompareAt("/comparar/plaza-vea-vs-tottus?scope=list");
+
+    expect(await screen.findByText(/límite de 60 productos distintos/i)).toBeInTheDocument();
+    expect(screen.getByRole("link", { name: "Editar Mi Lista" })).toHaveAttribute("href", "/lista");
+    expect(listRequests).not.toHaveBeenCalled();
+
+    act(() => useBasketStore.getState().removeItem("ti_61"));
+    await waitFor(() => expect(listRequests).toHaveBeenCalledOnce());
+    expect(listRequests.mock.lastCall?.[0].items).toHaveLength(60);
+  });
+
+  it("renders the not-found state for an invalid pair slug", async () => {
+    renderCompareAt("/comparar/falso-vs-otro");
+    expect(await screen.findByRole("heading", { name: "Comparativa no encontrada" })).toBeInTheDocument();
+    expect(screen.getByRole("link", { name: "Ver ranking diario" })).toHaveAttribute("href", "/ranking");
   });
 });

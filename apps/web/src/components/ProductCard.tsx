@@ -1,32 +1,88 @@
+import { Dialog } from "@base-ui/react/dialog";
 import { Link } from "@tanstack/react-router";
-import { Heart, Minus, Plus } from "lucide-react";
+import { ChartNoAxesColumn, Heart, LayoutGrid, List, Minus, Plus } from "lucide-react";
+import { useEffect, useState } from "react";
 
 import type { TradeItemSummary } from "@/api/client";
 import { ProductImage } from "@/components/ProductImage";
+import { ProductQuickModal, QuickOffers } from "@/components/ProductQuickModal";
 import { Button } from "@/components/ui/button";
 import { formatDropPct, formatPEN } from "@/lib/format";
 import { cn } from "@/lib/utils";
 import { useFavoritesStore } from "@/store/favoritesStore";
+
+export type CatalogLayout = "grid" | "list";
+
+export function CatalogLayoutToggle({
+  layout,
+  onChange,
+}: {
+  layout: CatalogLayout;
+  onChange: (layout: CatalogLayout) => void;
+}) {
+  return (
+    <div role="group" aria-label="Cambiar vista" className="inline-flex rounded-sm border border-[var(--hairline-strong)] p-0.5">
+      {([
+        { value: "grid", label: "Vista grilla", Icon: LayoutGrid },
+        { value: "list", label: "Vista lista compacta", Icon: List },
+      ] as const).map(({ value, label, Icon }) => (
+        <button
+          key={value}
+          type="button"
+          aria-label={label}
+          aria-pressed={layout === value}
+          onClick={() => onChange(value)}
+          className="flex size-9 cursor-pointer items-center justify-center rounded-[2px] text-[var(--ink-muted)] hover:text-[var(--ink)] aria-pressed:bg-[var(--ink)] aria-pressed:text-[var(--canvas)]"
+        >
+          <Icon className="size-4" aria-hidden="true" />
+        </button>
+      ))}
+    </div>
+  );
+}
 
 export type ProductCardProps = {
   item: TradeItemSummary;
   qtyInList: number;
   onAdd: (tradeItemId: string, qty?: number, name?: string) => void;
   onSetQty: (tradeItemId: string, qty: number) => void;
+  layout?: CatalogLayout;
 };
 
-export function ProductCard({ item, qtyInList, onAdd, onSetQty }: ProductCardProps) {
+export function ProductCard({ item, qtyInList, onAdd, onSetQty, layout = "grid" }: ProductCardProps) {
   const isFav = useFavoritesStore((s) => Boolean(s.items[item.trade_item_id]));
   const toggleFavorite = useFavoritesStore((s) => s.toggleFavorite);
+  const [compareOpen, setCompareOpen] = useState(false);
+  const [hovering, setHovering] = useState(false);
+  const [showQuickOffers, setShowQuickOffers] = useState(false);
+  const isList = layout === "list";
   const showSpreadSavings =
     item.n_retailers >= 2 &&
     item.max_selling_cents > item.min_selling_cents &&
     item.spread_pct >= 8;
   const spreadSavingsCents = item.max_selling_cents - item.min_selling_cents;
 
+  useEffect(() => {
+    if (!hovering || compareOpen) return;
+    const timer = window.setTimeout(() => setShowQuickOffers(true), 180);
+    return () => window.clearTimeout(timer);
+  }, [hovering, compareOpen]);
+
   return (
-    <article className="group/card relative flex min-w-0 flex-col justify-between">
-      <div className="relative mb-3 min-w-0">
+    <article
+      className={cn(
+        "group/card relative min-w-0",
+        isList ? "grid grid-cols-[minmax(0,1fr)_auto] items-center gap-x-3 gap-y-2 py-3 sm:gap-x-6" : "flex flex-col justify-between",
+      )}
+      onPointerEnter={(event) => {
+        if (event.pointerType === "mouse") setHovering(true);
+      }}
+      onPointerLeave={() => {
+        setHovering(false);
+        setShowQuickOffers(false);
+      }}
+    >
+      <div className={cn("relative min-w-0", !isList && "mb-3")}>
         <button
           type="button"
           aria-pressed={isFav}
@@ -39,7 +95,10 @@ export function ProductCard({ item, qtyInList, onAdd, onSetQty }: ProductCardPro
               departmentSlug: item.department_slug,
             })
           }
-          className="absolute right-2 top-2 z-10 inline-flex h-8 w-8 items-center justify-center rounded-md text-[var(--ink-muted)] transition-colors hover:text-[var(--ink)] cursor-pointer"
+          className={cn(
+            "absolute z-10 inline-flex size-10 cursor-pointer items-center justify-center rounded-sm text-[var(--ink-muted)] transition-colors hover:text-[var(--ink)]",
+            isList ? "-left-1 -top-1 size-8" : "right-1 top-1",
+          )}
         >
           <Heart
             className={cn(
@@ -52,33 +111,41 @@ export function ProductCard({ item, qtyInList, onAdd, onSetQty }: ProductCardPro
         <Link
           to="/producto/$tradeItemId"
           params={{ tradeItemId: item.trade_item_id }}
-          className="group block min-w-0"
+          className={cn("group min-w-0", isList ? "flex items-center gap-3 sm:gap-4" : "block")}
         >
-          <ProductImage
-            src={item.image_thumb_url}
-            fallbackUrls={item.fallback_image_urls}
-            departmentSlug={item.department_slug}
-            alt={item.canonical_name}
-            className="aspect-square w-full"
-          />
-
-          {item.brand ? (
-            <p className="mt-2.5 truncate text-[11px] font-medium uppercase tracking-wider text-[var(--ink-muted)]">
-              {item.brand}
-            </p>
-          ) : (
-            <p className="mt-2.5 h-4" aria-hidden="true" />
-          )}
-
-          <h2 className="mt-0.5 line-clamp-2 min-h-[2.5rem] text-sm font-medium leading-5 text-[var(--ink)] decoration-[var(--ink-muted)] underline-offset-2 group-hover:underline">
-            {item.canonical_name}
-          </h2>
+          <div className={cn("relative", isList && "size-14 shrink-0 sm:size-16")}>
+            <ProductImage
+              src={item.image_thumb_url}
+              fallbackUrls={item.fallback_image_urls}
+              departmentSlug={item.department_slug}
+              alt={item.canonical_name}
+              className="aspect-square w-full !rounded-none"
+            />
+            {showQuickOffers && !isList ? (
+              <div aria-hidden="true" className="pointer-events-none absolute inset-x-0 bottom-0 z-10 hidden bg-[var(--ink)] text-[var(--canvas)] sm:block">
+                <QuickOffers tradeItemId={item.trade_item_id} compact />
+              </div>
+            ) : null}
+          </div>
+          <div className={cn("min-w-0", !isList && "mt-3")}>
+            {item.brand ? (
+              <p className="truncate font-mono-num text-[11px] font-medium uppercase tracking-wider text-[var(--ink-muted)]">
+                {item.brand}
+              </p>
+            ) : null}
+            <h2 className={cn(
+              "mt-0.5 line-clamp-2 text-sm font-semibold leading-5 text-[var(--ink)] decoration-[var(--ink-muted)] underline-offset-4 group-hover:underline",
+              !isList && "min-h-10",
+            )}>
+              {item.canonical_name}
+            </h2>
+          </div>
         </Link>
       </div>
 
-      <div className="min-w-0">
+      <div className={cn("min-w-0", isList ? "max-w-48" : "border-t border-[var(--hairline)] pt-2.5")}>
         <div className="flex flex-wrap items-baseline gap-x-2 gap-y-0.5">
-          <span className="price-num text-[18px] font-semibold leading-tight text-[var(--ink)] tabular-nums">
+          <span className="price-pen text-[19px] font-semibold leading-tight text-[var(--ink)]">
             {formatPEN(item.min_selling_cents)}
           </span>
           {item.has_real_drop && item.best_drop_pct != null ? (
@@ -147,6 +214,27 @@ export function ProductCard({ item, qtyInList, onAdd, onSetQty }: ProductCardPro
             </Button>
           )}
         </div>
+      </div>
+      <div className={cn("relative", isList ? "col-span-2 flex justify-end" : "mt-1.5")}>
+        <Dialog.Root open={compareOpen} onOpenChange={(open) => {
+          setCompareOpen(open);
+          setHovering(false);
+          setShowQuickOffers(false);
+        }}>
+          <Dialog.Trigger
+            aria-label={`Comparar precios de ${item.canonical_name}`}
+            className="inline-flex min-h-9 cursor-pointer items-center gap-1.5 text-xs font-medium text-[var(--ink-muted)] underline-offset-4 hover:text-[var(--ink)] hover:underline"
+          >
+            <ChartNoAxesColumn className="size-3.5" aria-hidden="true" />
+            Comparar precios
+          </Dialog.Trigger>
+          <ProductQuickModal item={item} />
+        </Dialog.Root>
+        {showQuickOffers && isList ? (
+          <div aria-hidden="true" className="pointer-events-none absolute bottom-full left-0 z-10 hidden w-72 max-w-full bg-[var(--ink)] text-[var(--canvas)] sm:block">
+            <QuickOffers tradeItemId={item.trade_item_id} compact />
+          </div>
+        ) : null}
       </div>
     </article>
   );

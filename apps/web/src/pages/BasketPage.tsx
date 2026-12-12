@@ -8,20 +8,24 @@ import {
   Loader2,
   Minus,
   Plus,
-  Search,
   Share2,
-  Sparkles,
   Trash2,
 } from "lucide-react";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 
 import {
-  fetchSearch,
+  MAX_BASKET_ITEMS,
   postOptimizeBasket,
   type BasketOptimizeRequest,
+  type BasketOptimizeResponse,
   type LineBreakdown,
+  type Retailer,
 } from "@/api/client";
 import { AdSlot } from "@/components/AdSlot";
+import { OptimizerCardWallet, OptimizerDuelNav } from "@/components/OptimizerDuelNav";
+import { PromoTierBanner } from "@/components/PromoTierBanner";
+import { QuickAddSearch } from "@/components/QuickAddSearch";
+import { SupermarketModeChecklist } from "@/components/SupermarketModeChecklist";
 import { RetailerBadge } from "@/components/RetailerBadge";
 import { Button } from "@/components/ui/button";
 import { InfoPopover } from "@/components/ui/info-popover";
@@ -38,127 +42,19 @@ import { buildWhatsAppSharePayload, parseBasketFromQuery } from "@/lib/whatsappS
 import { useAuthStore } from "@/store/authStore";
 import {
   cardsToApiList,
-  type CardKey,
   useBasketStore,
 } from "@/store/basketStore";
 
-function QuickAddSearch() {
-  const addItem = useBasketStore((s) => s.addItem);
-  const [query, setQuery] = useState("");
-  const [debouncedQuery, setDebouncedQuery] = useState("");
+const DELIVERY_OPTIONS = [0, 690, 990, 1490] as const;
+type DeliveryFee = typeof DELIVERY_OPTIONS[number];
+
+function useDebouncedBasketItems(items: BasketOptimizeRequest["items"]) {
+  const [debounced, setDebounced] = useState(items);
 
   useEffect(() => {
-    const trimmed = query.trim();
-    if (trimmed.length < 2) {
-      setDebouncedQuery("");
-      return;
-    }
-    const timer = window.setTimeout(() => {
-      setDebouncedQuery(trimmed);
-    }, 250);
+    const timer = window.setTimeout(() => setDebounced(items), 300);
     return () => window.clearTimeout(timer);
-  }, [query]);
-
-  const searchQuery = useQuery({
-    queryKey: ["quick-add-search", debouncedQuery],
-    queryFn: () => fetchSearch({ q: debouncedQuery, page_size: 5 }),
-    enabled: debouncedQuery.length >= 2,
-  });
-
-  const results = searchQuery.data?.items ?? [];
-  const showResults = debouncedQuery.length >= 2;
-
-  return (
-    <div className="space-y-3 text-left">
-      <div className="relative">
-        <Search
-          className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-[var(--ink-faint)]"
-          aria-hidden="true"
-        />
-        <input
-          type="search"
-          value={query}
-          onChange={(e) => setQuery(e.target.value)}
-          placeholder="Buscar producto para agregar (ej. arroz, leche, detergente)..."
-          aria-label="Buscar producto para agregar a la lista"
-          className="min-h-11 w-full rounded-md border border-[var(--hairline-strong)] bg-transparent pl-9 pr-3 text-sm text-[var(--ink)] placeholder:text-[var(--ink-faint)] focus:border-[var(--ink)] focus:outline-none"
-        />
-      </div>
-
-      {showResults ? (
-        searchQuery.isLoading ? (
-          <div className="flex items-center gap-2 py-2 text-xs text-[var(--ink-muted)]">
-            <Loader2 className="h-3.5 w-3.5 animate-spin" aria-hidden="true" />
-            Buscando productos...
-          </div>
-        ) : searchQuery.isError ? (
-          <p className="text-xs text-[var(--bad)]">
-            No se pudo buscar productos. Intenta nuevamente.
-          </p>
-        ) : results.length === 0 ? (
-          <p className="text-xs text-[var(--ink-muted)]">
-            No encontramos productos para &ldquo;{debouncedQuery}&rdquo;.
-          </p>
-        ) : (
-          <ul className="divide-y divide-[var(--hairline)]">
-            {results.map((item) => (
-              <li
-                key={item.trade_item_id}
-                className="flex flex-wrap items-center justify-between gap-2 py-2.5"
-              >
-                <div className="min-w-0 flex-1">
-                  <p className="truncate text-sm font-medium text-[var(--ink)]">
-                    {item.canonical_name}
-                  </p>
-                  <p className="text-xs text-[var(--ink-muted)]">
-                    <span className="tabular-nums">{item.n_retailers}</span>{" "}
-                    {item.n_retailers === 1 ? "tienda" : "tiendas"} · desde{" "}
-                    <span className="price-num font-semibold tabular-nums text-[var(--ink)]">
-                      {formatPEN(item.min_effective_cents)}
-                    </span>
-                  </p>
-                </div>
-                <Button
-                  type="button"
-                  size="sm"
-                  variant="secondary"
-                  onClick={() => addItem(item.trade_item_id, 1, item.canonical_name)}
-                  className="min-h-10 shrink-0"
-                >
-                  + Agregar
-                </Button>
-              </li>
-            ))}
-          </ul>
-        )
-      ) : null}
-    </div>
-  );
-}
-
-function useDebouncedBasketRequest(req: BasketOptimizeRequest | null): BasketOptimizeRequest | null {
-  const [debounced, setDebounced] = useState<BasketOptimizeRequest | null>(req);
-  const itemsKey = JSON.stringify(req?.items ?? []);
-  const prefsKey = JSON.stringify({
-    cards: req?.cards_held ?? [],
-    inc: req?.include_listed_unknown ?? true,
-    max: req?.max_stores ?? 2,
-  });
-
-  // Immediate update on preference/card toggles or empty state
-  useEffect(() => {
-    setDebounced(req);
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [prefsKey]);
-
-  // 300ms debounce on rapid qty changes
-  useEffect(() => {
-    const timer = window.setTimeout(() => {
-      setDebounced(req);
-    }, 300);
-    return () => window.clearTimeout(timer);
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [itemsKey]);
+  }, [items]);
 
   return debounced;
 }
@@ -172,11 +68,9 @@ export function BasketPage() {
   const includeListedUnknown = useBasketStore((s) => s.includeListedUnknown);
   const maxStores = useBasketStore((s) => s.maxStores);
 
-  const setQty = useBasketStore((s) => s.setQty);
   const removeItem = useBasketStore((s) => s.removeItem);
   const replaceItem = useBasketStore((s) => s.replaceItem);
   const loadItems = useBasketStore((s) => s.loadItems);
-  const toggleCard = useBasketStore((s) => s.toggleCard);
   const setCard = useBasketStore((s) => s.setCard);
   const setIncludeListedUnknown = useBasketStore((s) => s.setIncludeListedUnknown);
   const setMaxStores = useBasketStore((s) => s.setMaxStores);
@@ -184,6 +78,7 @@ export function BasketPage() {
   const [loadingPresetId, setLoadingPresetId] = useState<PresetBasketId | null>(null);
   const [presetError, setPresetError] = useState<string | null>(null);
   const [copiedLink, setCopiedLink] = useState(false);
+  const [deliveryFee, setDeliveryFee] = useState<DeliveryFee>(0);
 
   const hydratedUrlKeyRef = useRef<string | null>(null);
   const copyTimerRef = useRef<number | null>(null);
@@ -225,7 +120,7 @@ export function BasketPage() {
           "Ocurrió un error al cargar la canasta prearmada. Intenta nuevamente.",
         );
       } finally {
-        if (isCurrent()) setLoadingPresetId(null);
+        if (presetRequestRef.current === requestId) setLoadingPresetId(null);
       }
     },
     [loadItems],
@@ -274,32 +169,32 @@ export function BasketPage() {
     handleSelectPreset,
   ]);
 
-  const itemEntries = Object.entries(items);
-
-  const rawRequest = useMemo<BasketOptimizeRequest | null>(() => {
-    if (itemEntries.length === 0) return null;
-    return {
-      items: itemEntries.map(([trade_item_id, meta]) => ({
-        trade_item_id,
-        qty: meta.qty,
-      })),
-      cards_held: cardsToApiList(cards),
-      include_listed_unknown: includeListedUnknown,
-      max_stores: maxStores,
-      suggest_substitutes: true,
-    };
-  }, [itemEntries, cards, includeListedUnknown, maxStores]);
-
-  const debouncedReq = useDebouncedBasketRequest(rawRequest);
-
+  const requestItems = useMemo(
+    () => Object.entries(items).map(([trade_item_id, meta]) => ({ trade_item_id, qty: meta.qty })),
+    [items],
+  );
+  const debouncedItems = useDebouncedBasketItems(requestItems);
+  const optimizeRequest: BasketOptimizeRequest = {
+    items: debouncedItems,
+    cards_held: cardsToApiList(cards),
+    include_listed_unknown: includeListedUnknown,
+    max_stores: maxStores,
+    suggest_substitutes: true,
+    delivery_cost_per_extra_store_cents: deliveryFee,
+  };
+  const hasItems = requestItems.length > 0;
+  const overItemLimit = requestItems.length > MAX_BASKET_ITEMS;
   const optimizeQuery = useQuery({
-    queryKey: ["basket-optimize", debouncedReq],
-    queryFn: () => postOptimizeBasket(debouncedReq!),
-    enabled: debouncedReq !== null,
+    queryKey: ["basket-optimize", optimizeRequest],
+    queryFn: () => postOptimizeBasket(optimizeRequest),
+    enabled: hasItems && !overItemLimit && debouncedItems.length > 0 &&
+      debouncedItems.length <= MAX_BASKET_ITEMS,
     placeholderData: keepPreviousData,
   });
 
-  const data = optimizeQuery.data;
+  const waitingForItems = requestItems !== debouncedItems;
+  const ready = !overItemLimit && !waitingForItems && !optimizeQuery.isPlaceholderData && !optimizeQuery.isError;
+  const data = ready ? optimizeQuery.data : undefined;
 
   useDocumentMeta({
     title: "Mi Lista Inteligente",
@@ -312,7 +207,7 @@ export function BasketPage() {
     if (!data) return null;
     const origin =
       typeof window !== "undefined" ? window.location.origin : "https://canastape.pe";
-    return buildWhatsAppSharePayload(data, origin, cards);
+    return buildWhatsAppSharePayload(data, origin, cards, { includeDelivery: true });
   }, [data, cards]);
 
   const handleCopyLink = useCallback(async () => {
@@ -332,9 +227,10 @@ export function BasketPage() {
     }
   }, [sharePayload]);
 
-  if (itemEntries.length === 0) {
+  if (!hasItems) {
     return (
       <div className="space-y-8">
+        <OptimizerDuelNav active="optimizer" />
         <div>
           <h1 className="text-2xl font-semibold tracking-tight text-[var(--ink)]">
             Tu lista está vacía
@@ -345,6 +241,7 @@ export function BasketPage() {
           </p>
         </div>
 
+        <OptimizerCardWallet />
         <QuickAddSearch />
 
         {presetError ? (
@@ -409,10 +306,9 @@ export function BasketPage() {
     );
   }
 
-  const bestSingle = data?.single_store_ranking[0];
-
-  const groupedByRetailer = new Map<string, LineBreakdown[]>();
-  for (const line of data?.per_item_breakdown ?? []) {
+  const groupedByRetailer = new Map<Retailer, LineBreakdown[]>();
+  for (const line of optimizeQuery.data?.per_item_breakdown ?? []) {
+    if (!(line.trade_item_id in items)) continue;
     const list = groupedByRetailer.get(line.retailer) ?? [];
     list.push(line);
     groupedByRetailer.set(line.retailer, list);
@@ -420,6 +316,7 @@ export function BasketPage() {
 
   return (
     <div className="space-y-8">
+      <OptimizerDuelNav active="optimizer" />
       <header className="flex flex-wrap items-end justify-between gap-3 border-b border-[var(--hairline)] pb-5">
         <div>
           <h1 className="text-2xl font-semibold tracking-tight text-[var(--ink)]">
@@ -430,12 +327,13 @@ export function BasketPage() {
           </p>
         </div>
 
-        {optimizeQuery.isPlaceholderData ? (
-          <span className="text-xs font-medium text-[var(--ink-muted)]">
+        {!overItemLimit && (waitingForItems || optimizeQuery.isFetching) ? (
+          <span role="status" className="text-xs font-medium text-[var(--ink-muted)]">
             Actualizando precios...
           </span>
         ) : null}
       </header>
+      <OptimizerCardWallet />
 
       <div className="grid grid-cols-1 gap-10 lg:grid-cols-[1fr_360px] lg:items-start">
         <div className="min-w-0 space-y-6">
@@ -445,33 +343,6 @@ export function BasketPage() {
             aria-label="Preferencias de optimización"
             className="flex flex-wrap items-center justify-between gap-4 border-b border-[var(--hairline)] py-4"
           >
-            <div className="flex flex-wrap items-center gap-2">
-              <span className="text-xs font-medium uppercase tracking-wider text-[var(--ink-muted)]">
-                Mis tarjetas:
-              </span>
-              {(
-                [
-                  ["oh", "Oh!"],
-                  ["cencosud", "Cencosud"],
-                  ["cmr", "CMR"],
-                ] as const
-              ).map(([key, label]) => (
-                <button
-                  key={key}
-                  type="button"
-                  aria-pressed={cards[key]}
-                  onClick={() => toggleCard(key)}
-                  className={`min-h-9 cursor-pointer rounded-md border px-3 text-xs font-medium transition-colors ${
-                    cards[key]
-                      ? "border-[var(--ink)] bg-[var(--ink)] text-[var(--canvas)]"
-                      : "border-[var(--hairline-strong)] bg-transparent text-[var(--ink)] hover:bg-[var(--surface-subtle)]"
-                  }`}
-                >
-                  {label}
-                </button>
-              ))}
-            </div>
-
             <div className="flex flex-wrap items-center gap-4">
               <div className="flex items-center gap-2">
                 <label
@@ -513,129 +384,98 @@ export function BasketPage() {
             </div>
           </section>
 
-          {Array.from(groupedByRetailer.entries()).map(([retailer, lines]) => (
-            <section key={retailer} className="space-y-1">
-              <div className="flex items-center justify-between border-b border-[var(--hairline-strong)] pb-2">
-                <RetailerBadge retailer={retailer as keyof typeof RETAILER_META} />
-                <span className="price-num text-sm font-semibold tabular-nums text-[var(--ink)]">
-                  {formatPEN(lines.reduce((acc, l) => acc + l.line_total_cents, 0))}
-                </span>
-              </div>
-
-              <div className="divide-y divide-[var(--hairline)]">
-                {lines.map((line) => (
-                  <div key={line.trade_item_id} className="space-y-2 py-3.5">
-                    <div className="flex flex-wrap items-start justify-between gap-3">
-                      <div className="min-w-0 flex-1">
-                        <Link
-                          to="/producto/$tradeItemId"
-                          params={{ tradeItemId: line.trade_item_id }}
-                          className="text-sm font-medium text-[var(--ink)] underline-offset-4 hover:underline"
-                        >
-                          {line.canonical_name}
-                        </Link>
-                        <div className="mt-1 flex flex-wrap items-center gap-2">
-                          <span className="text-xs font-medium text-[var(--ink-muted)]">
-                            {line.applied_mechanism === "card"
-                              ? "Tarjeta"
-                              : line.applied_mechanism === "promo"
-                                ? "Promo"
-                                : "Normal"}
-                          </span>
-                          {line.warnings.includes("STOCK_UNCONFIRMED_ONLINE") ? (
-                            <span className="inline-flex items-center gap-1">
-                              <span className="inline-flex items-center gap-1 text-xs font-medium text-[var(--bad)]">
-                                <AlertTriangle className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
-                                Stock sin confirmar
-                              </span>
-                              <InfoPopover label={`Información de stock para ${line.canonical_name}`}>
-                                Esta tienda no confirma stock exacto online en el catálogo. Verifica
-                                disponibilidad al comprar.
-                              </InfoPopover>
-                            </span>
-                          ) : null}
-                        </div>
-                      </div>
-
-                      <div className="flex items-center gap-1.5">
-                        <Button
-                          size="icon"
-                          variant="secondary"
-                          aria-label={`Disminuir ${line.canonical_name}`}
-                          onClick={() => setQty(line.trade_item_id, line.qty - 1)}
-                        >
-                          <Minus className="h-4 w-4" aria-hidden="true" />
-                        </Button>
-                        <span className="price-num min-w-6 text-center text-sm font-semibold tabular-nums text-[var(--ink)]">
-                          {line.qty}
-                        </span>
-                        <Button
-                          size="icon"
-                          variant="secondary"
-                          aria-label={`Aumentar ${line.canonical_name}`}
-                          onClick={() => setQty(line.trade_item_id, line.qty + 1)}
-                        >
-                          <Plus className="h-4 w-4" aria-hidden="true" />
-                        </Button>
-                        <Button
-                          size="icon"
-                          variant="ghost"
-                          aria-label={`Eliminar ${line.canonical_name}`}
-                          onClick={() => removeItem(line.trade_item_id)}
-                        >
-                          <Trash2 className="h-4 w-4" aria-hidden="true" />
-                        </Button>
-                      </div>
-
-                      <div className="text-right">
-                        <p className="price-num text-base font-semibold tabular-nums text-[var(--ink)]">
-                          {formatPEN(line.line_total_cents)}
-                        </p>
-                        <p className="price-num text-xs tabular-nums text-[var(--ink-muted)]">
-                          {formatPEN(line.unit_effective_cents)} c/u
-                        </p>
-                      </div>
-                    </div>
-
-                    {line.next_tier_hint ? (
-                      <button
-                        type="button"
-                        onClick={() => {
-                          const hint = line.next_tier_hint!;
-                          if (hint.kind === "promo_tier") {
-                            setQty(line.trade_item_id, hint.target_qty);
-                          } else if (hint.card_program) {
-                            const map: Record<string, CardKey> = {
-                              "Oh!": "oh",
-                              CMR: "cmr",
-                              Cencosud: "cencosud",
-                            };
-                            const k = map[hint.card_program];
-                            if (k) setCard(k, true);
-                          }
-                        }}
-                        className="inline-flex cursor-pointer items-center gap-1.5 text-xs font-medium text-[var(--good)] underline-offset-4 hover:underline"
-                      >
-                        <Sparkles className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
-                        {line.next_tier_hint.kind === "promo_tier" ? (
-                          <span className="price-num tabular-nums">
-                            Agrega +{line.next_tier_hint.add_qty} para llevar{" "}
-                            {line.next_tier_hint.target_qty} y ahorrar{" "}
-                            {formatPEN(line.next_tier_hint.potential_savings_cents)}
-                          </span>
-                        ) : (
-                          <span className="price-num tabular-nums">
-                            Activar tarjeta {line.next_tier_hint.card_program} y ahorrar{" "}
-                            {formatPEN(line.next_tier_hint.potential_savings_cents)}
-                          </span>
-                        )}
-                      </button>
-                    ) : null}
-                  </div>
-                ))}
-              </div>
+          {overItemLimit || optimizeQuery.isError || (!data && groupedByRetailer.size === 0) ? (
+            <section aria-label="Productos de tu lista" className="space-y-3">
+              <h2 className="text-base font-semibold">Productos de tu lista</h2>
+              {overItemLimit ? (
+                <p role="status" className="text-sm text-[var(--ink-muted)]">
+                  Tu lista tiene {requestItems.length} productos. Reduce la lista al límite de {MAX_BASKET_ITEMS} productos distintos para calcular precios.
+                </p>
+              ) : null}
+              <ul className="divide-y divide-[var(--hairline)] border-y border-[var(--hairline)]">
+                {Object.entries(items).map(([id, item]) => {
+                  const name = item.name ?? id;
+                  return (
+                    <li key={id} className="flex flex-wrap items-center justify-between gap-2 py-2">
+                      <Link to="/producto/$tradeItemId" params={{ tradeItemId: id }} className="text-sm font-medium underline-offset-4 hover:underline">
+                        {name}
+                      </Link>
+                      <BasketQuantityControls tradeItemId={id} name={name} qty={item.qty} />
+                    </li>
+                  );
+                })}
+              </ul>
             </section>
-          ))}
+          ) : (
+            <SupermarketModeChecklist groups={groupedByRetailer} items={items} ready={Boolean(data)}>
+              {(checkboxFor) => Array.from(groupedByRetailer.entries()).map(([retailer, lines]) => (
+                <section key={retailer} className="space-y-1">
+                  <div className="flex items-center justify-between border-b border-[var(--hairline-strong)] pb-2">
+                    <RetailerBadge retailer={retailer} />
+                    <span className="price-num text-sm font-semibold tabular-nums text-[var(--ink)]">
+                      {formatPEN(lines.reduce((acc, l) => acc + l.line_total_cents, 0))}
+                    </span>
+                  </div>
+
+                  <div className="divide-y divide-[var(--hairline)]">
+                    {lines.map((line) => {
+                      const qty = items[line.trade_item_id].qty;
+                      return (
+                        <div key={line.trade_item_id} className="space-y-2 py-3.5">
+                          <div className="flex flex-wrap items-start justify-between gap-3">
+                            {checkboxFor(line)}
+                            <div className="min-w-0 flex-1">
+                              <Link
+                                to="/producto/$tradeItemId"
+                                params={{ tradeItemId: line.trade_item_id }}
+                                className="text-sm font-medium text-[var(--ink)] underline-offset-4 hover:underline"
+                              >
+                                {line.canonical_name}
+                              </Link>
+                              <div className="mt-1 flex flex-wrap items-center gap-2">
+                                <span className="text-xs font-medium text-[var(--ink-muted)]">
+                                  {line.applied_mechanism === "card"
+                                    ? "Tarjeta"
+                                    : line.applied_mechanism === "promo"
+                                      ? "Promo"
+                                      : "Normal"}
+                                </span>
+                                {line.warnings.includes("STOCK_UNCONFIRMED_ONLINE") ? (
+                                  <span className="inline-flex items-center gap-1">
+                                    <span className="inline-flex items-center gap-1 text-xs font-medium text-[var(--bad)]">
+                                      <AlertTriangle className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+                                      Stock sin confirmar
+                                    </span>
+                                    <InfoPopover label={`Información de stock para ${line.canonical_name}`}>
+                                      Esta tienda no confirma stock exacto online en el catálogo. Verifica
+                                      disponibilidad al comprar.
+                                    </InfoPopover>
+                                  </span>
+                                ) : null}
+                              </div>
+                            </div>
+
+                            <BasketQuantityControls tradeItemId={line.trade_item_id} name={line.canonical_name} qty={qty} />
+
+                            <div className="text-right">
+                              <p className="price-num text-base font-semibold tabular-nums text-[var(--ink)]">
+                                {formatPEN(line.line_total_cents)}
+                              </p>
+                              <p className="price-num text-xs tabular-nums text-[var(--ink-muted)]">
+                                {formatPEN(line.unit_effective_cents)} c/u
+                              </p>
+                            </div>
+                          </div>
+
+                          {data ? <PromoTierBanner line={line} /> : null}
+                        </div>
+                      );
+                    })}
+                  </div>
+                </section>
+              ))}
+            </SupermarketModeChecklist>
+          )}
 
           {data && data.missing_items.length > 0 ? (
             <section className="space-y-3 border-t border-[var(--hairline)] pt-6">
@@ -714,99 +554,36 @@ export function BasketPage() {
         </div>
 
         <aside className="space-y-6 lg:sticky lg:top-20">
-          {data ? (
-            <>
-              <div className="divide-y divide-[var(--hairline)] border-y border-[var(--hairline)]">
-                <div className="space-y-2 py-4">
-                  <div className="flex items-center justify-between gap-2">
-                    <p className="text-xs font-medium uppercase tracking-wider text-[var(--ink-muted)]">
-                      Split óptimo ({data.best_split.stores.length}{" "}
-                      {data.best_split.stores.length === 1 ? "tienda" : "tiendas"})
-                    </p>
-                    {data.savings_vs_best_single_cents > 0 ? (
-                      <span className="price-num text-xs font-medium tabular-nums text-[var(--good)]">
-                        Ahorras {formatPEN(data.savings_vs_best_single_cents)}
-                      </span>
-                    ) : null}
-                  </div>
-                  <div className="flex flex-wrap items-baseline justify-between gap-2">
-                    <div className="flex flex-wrap gap-1.5">
-                      {data.best_split.stores.map((r) => (
-                        <RetailerBadge key={r} retailer={r} />
-                      ))}
-                    </div>
-                    <p className="price-num text-2xl font-semibold tabular-nums text-[var(--ink)]">
-                      {formatPEN(data.best_split.total_cents)}
-                    </p>
-                  </div>
-                </div>
-
-                <div className="space-y-2 py-4">
-                  <p className="text-xs font-medium uppercase tracking-wider text-[var(--ink-muted)]">
-                    Mejor tienda única
-                  </p>
-                  {bestSingle ? (
-                    <div className="flex items-baseline justify-between gap-2">
-                      <div className="flex items-center gap-2">
-                        <RetailerBadge retailer={bestSingle.retailer} />
-                        <span className="text-xs tabular-nums text-[var(--ink-muted)]">
-                          {bestSingle.covered_items}/
-                          {bestSingle.covered_items + bestSingle.missing_items_count} productos
-                        </span>
-                      </div>
-                      <p className="price-num text-xl font-semibold tabular-nums text-[var(--ink)]">
-                        {formatPEN(bestSingle.total_cents)}
-                      </p>
-                    </div>
-                  ) : null}
-                </div>
+          <section aria-label="Resultado de la optimización" className="space-y-4 border-y border-[var(--hairline)] py-4">
+            <div role="group" aria-label="Costo de envío o movilidad por tienda adicional">
+              <h2 className="text-xs font-semibold text-[var(--ink-muted)]">
+                Envío o movilidad por tienda adicional
+              </h2>
+              <div className="mt-2 grid grid-cols-2 gap-1.5 min-[400px]:grid-cols-4">
+                {DELIVERY_OPTIONS.map((fee) => (
+                  <Button
+                    key={fee}
+                    type="button"
+                    size="sm"
+                    variant={deliveryFee === fee ? "primary" : "secondary"}
+                    aria-pressed={deliveryFee === fee}
+                    onClick={() => setDeliveryFee(fee)}
+                    className="price-num min-h-10 tabular-nums"
+                  >
+                    {fee === 0 ? "S/ 0" : formatPEN(fee)}
+                  </Button>
+                ))}
               </div>
-
-              {data.single_store_ranking.length > 1 ? (
-                <section aria-label="Comparación en una sola tienda" className="space-y-3">
-                  <h2 className="text-xs font-medium uppercase tracking-wider text-[var(--ink-muted)]">
-                    Comparación en una sola tienda
-                  </h2>
-                  <div className="divide-y divide-[var(--hairline)] border-y border-[var(--hairline)]">
-                    {data.single_store_ranking.map((store) => {
-                      const isCheapest = bestSingle?.retailer === store.retailer;
-                      const diffCents = bestSingle
-                        ? store.total_cents - bestSingle.total_cents
-                        : 0;
-                      return (
-                        <div
-                          key={store.retailer}
-                          className="flex items-center justify-between gap-2 py-2.5"
-                        >
-                          <div className="min-w-0 space-y-0.5">
-                            <RetailerBadge retailer={store.retailer} />
-                            <p className="text-xs tabular-nums text-[var(--ink-muted)]">
-                              {store.covered_items}/
-                              {store.covered_items + store.missing_items_count} productos
-                            </p>
-                          </div>
-                          <div className="text-right">
-                            <p className="price-num text-sm font-semibold tabular-nums text-[var(--ink)]">
-                              {formatPEN(store.total_cents)}
-                            </p>
-                            {isCheapest ? (
-                              <p className="text-xs font-medium text-[var(--good)]">Más barata</p>
-                            ) : diffCents > 0 ? (
-                              <p className="price-num text-xs tabular-nums text-[var(--ink-muted)]">
-                                +{formatPEN(diffCents)}
-                              </p>
-                            ) : !store.complete ? (
-                              <p className="text-xs font-medium text-[var(--bad)]">Incompleta</p>
-                            ) : null}
-                          </div>
-                        </div>
-                      );
-                    })}
-                  </div>
-                </section>
-              ) : null}
-            </>
-          ) : null}
+            </div>
+            {data ? <OptimizationVerdict data={data} /> : null}
+            {optimizeQuery.isError && !waitingForItems && !overItemLimit ? (
+              <div className="space-y-2">
+                <p role="alert" className="text-sm text-[var(--bad)]">No pudimos calcular los precios de tu lista.</p>
+                <Button type="button" variant="secondary" onClick={() => void optimizeQuery.refetch()}>Reintentar</Button>
+              </div>
+            ) : null}
+          </section>
+          {data ? <SingleStoreRanking data={data} /> : null}
 
           {sharePayload ? (
             <div className="space-y-2.5">
@@ -847,5 +624,117 @@ export function BasketPage() {
         <AdSlot slotId="basket-post-list" variant="post-list" />
       ) : null}
     </div>
+  );
+}
+
+function BasketQuantityControls({ tradeItemId, name, qty }: { tradeItemId: string; name: string; qty: number }) {
+  const setQty = useBasketStore((state) => state.setQty);
+  const removeItem = useBasketStore((state) => state.removeItem);
+
+  return (
+    <div className="flex items-center gap-1.5">
+      <Button size="icon" variant="secondary" aria-label={`Disminuir ${name}`} onClick={() => setQty(tradeItemId, qty - 1)}>
+        <Minus className="h-4 w-4" aria-hidden="true" />
+      </Button>
+      <span className="price-num min-w-6 text-center text-sm font-semibold tabular-nums text-[var(--ink)]">
+        {qty}
+      </span>
+      <Button size="icon" variant="secondary" aria-label={`Aumentar ${name}`} onClick={() => setQty(tradeItemId, qty + 1)} disabled={qty >= 99}>
+        <Plus className="h-4 w-4" aria-hidden="true" />
+      </Button>
+      <Button size="icon" variant="ghost" aria-label={`Eliminar ${name}`} onClick={() => removeItem(tradeItemId)}>
+        <Trash2 className="h-4 w-4" aria-hidden="true" />
+      </Button>
+    </div>
+  );
+}
+
+function OptimizationVerdict({ data }: { data: BasketOptimizeResponse }) {
+  const bestSingle = data.single_store_ranking.find((store) => store.complete);
+  const split = data.best_split;
+  const covered = data.per_item_breakdown.length;
+  const total = covered + data.missing_items.length;
+  const coversList = covered > 0 && covered === total;
+  const goesToSeveralStores = split.stores.length > 1;
+  const recommendsSplit = coversList && goesToSeveralStores && bestSingle && data.split_recommended &&
+    data.net_savings_vs_best_single_cents > 0;
+  const verdict = !coversList
+    ? "Cobertura incompleta"
+    : !goesToSeveralStores
+      ? "Mejor 1 sola tienda"
+      : recommendsSplit
+        ? "Conviene dividir"
+        : "Varias tiendas cubren tu lista";
+
+  return (
+    <div className="space-y-3 bg-[var(--ink)] px-4 py-4 text-[var(--canvas)]" aria-live="polite">
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <h3 className="bg-[var(--accent)] px-2 py-1 text-xs font-semibold text-[var(--accent-ink)]">{verdict}</h3>
+        <span className="text-xs">{covered}/{total} productos</span>
+      </div>
+      {covered > 0 ? (
+        <div className="flex flex-wrap items-baseline justify-between gap-2">
+          <p className="text-xs">{coversList ? "Total estimado" : "Subtotal de productos disponibles"}</p>
+          <p className="price-num text-2xl font-semibold tabular-nums">{formatPEN(split.net_total_cents ?? split.total_cents)}</p>
+        </div>
+      ) : null}
+      {goesToSeveralStores ? (
+        <p className="text-xs">Incluye {formatPEN(split.delivery_cost_cents)} de envío o movilidad adicional.</p>
+      ) : null}
+      {recommendsSplit ? (
+        <p className="text-sm font-semibold text-[var(--accent)]">
+          Ahorro neto de {formatPEN(data.net_savings_vs_best_single_cents)} frente a {RETAILER_META[bestSingle.retailer].label}.
+        </p>
+      ) : coversList && goesToSeveralStores && !bestSingle ? (
+        <p className="text-xs">Ninguna tienda cubre todos los productos por sí sola.</p>
+      ) : null}
+      {split.stores.length > 0 ? (
+        <div className="flex flex-wrap gap-1.5">
+          {split.stores.map((retailer) => (
+            <RetailerBadge key={retailer} retailer={retailer} className="text-[var(--canvas)]" />
+          ))}
+        </div>
+      ) : null}
+    </div>
+  );
+}
+
+function SingleStoreRanking({ data }: { data: BasketOptimizeResponse }) {
+  const bestSingle = data.single_store_ranking.find((store) => store.complete);
+  if (data.single_store_ranking.length === 0) return null;
+
+  return (
+    <section aria-label="Comparación en una sola tienda" className="space-y-3">
+      <h2 className="text-xs font-semibold uppercase tracking-wider text-[var(--ink-muted)]">
+        Comparación en una sola tienda
+      </h2>
+      <div className="divide-y divide-[var(--hairline)] border-y border-[var(--hairline)]">
+        {data.single_store_ranking.map((store) => {
+          const diffCents = bestSingle && store.complete ? store.total_cents - bestSingle.total_cents : null;
+          return (
+            <div key={store.retailer} className="flex items-center justify-between gap-2 py-2.5">
+              <div className="min-w-0 space-y-0.5">
+                <RetailerBadge retailer={store.retailer} />
+                <p className="text-xs tabular-nums text-[var(--ink-muted)]">
+                  {store.covered_items}/{store.covered_items + store.missing_items_count} productos
+                </p>
+              </div>
+              <div className="text-right">
+                <p className="price-num text-sm font-semibold tabular-nums text-[var(--ink)]">
+                  {store.covered_items > 0 ? formatPEN(store.total_cents) : "—"}
+                </p>
+                {!store.complete ? (
+                  <p className="text-xs text-[var(--ink-muted)]">Incompleta</p>
+                ) : diffCents === 0 ? (
+                  <p className="text-xs font-medium text-[var(--good)]">Más barata</p>
+                ) : diffCents !== null ? (
+                  <p className="price-num text-xs tabular-nums text-[var(--ink-muted)]">+{formatPEN(diffCents)}</p>
+                ) : null}
+              </div>
+            </div>
+          );
+        })}
+      </div>
+    </section>
   );
 }
