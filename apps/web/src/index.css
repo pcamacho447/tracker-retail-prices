@@ -111,6 +111,10 @@
   border-bottom: 1px solid var(--hairline);
 }
 
+aside[data-ad-slot-variant]:has(> ins.adsbygoogle[data-ad-status="unfilled"]) {
+  display: none;
+}
+
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after {
     animation-duration: 0.01ms !important;
