@@ -244,7 +244,7 @@ export function OffersRankingWorkspace({
         {search.retailer && (
           <button
             type="button"
-            aria-label="Quitar filtro de cadena"
+            aria-label={`Ofertas de ${RETAILER_META[search.retailer].label}, quitar filtro de cadena`}
             onClick={() => onDealsChange({ retailer: undefined })}
             className="font-mono-num inline-flex min-h-9 cursor-pointer items-center gap-2 rounded-sm bg-ink px-3 text-xs text-canvas"
           >

@@ -611,10 +611,10 @@ export function HomePage() {
                     <Link
                       to="/lista"
                       search={{ preset: preset.id }}
-                      aria-label={`Cargar ${preset.title} y comparar`}
                       className="inline-flex min-h-10 w-full items-center justify-center rounded-sm border border-[var(--hairline-strong)] px-3 text-sm font-semibold text-[var(--ink)] transition-colors hover:border-[var(--ink)] hover:bg-[var(--ink)] hover:text-[var(--canvas)]"
                     >
-                      Cargar y comparar →
+                      <span>Cargar y comparar <span aria-hidden="true">→</span></span>
+                      <span className="sr-only">{preset.title}</span>
                     </Link>
                   </article>
                 ))}

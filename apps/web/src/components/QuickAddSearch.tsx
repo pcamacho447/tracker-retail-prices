@@ -46,7 +46,7 @@ export function QuickAddSearch() {
           onChange={(e) => setQuery(e.target.value)}
           placeholder="Buscar producto para agregar (ej. arroz, leche, detergente)..."
           aria-label="Buscar producto para agregar a la lista"
-          className="min-h-11 w-full rounded-md border border-[var(--hairline-strong)] bg-transparent pl-9 pr-3 text-sm text-[var(--ink)] placeholder:text-[var(--ink-faint)] focus:border-[var(--ink)] focus:outline-none"
+          className="min-h-11 w-full rounded-md border border-[var(--hairline-strong)] bg-transparent pl-9 pr-3 text-sm text-[var(--ink)] placeholder:text-[var(--ink-muted)] focus:border-[var(--ink)] focus:outline-none"
         />
       </div>
 

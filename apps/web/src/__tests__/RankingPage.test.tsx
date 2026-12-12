@@ -128,7 +128,7 @@ describe("RankingPage integration (/ranking)", () => {
     const pairs = within(screen.getByRole("region", { name: "Comparativas cara a cara" }));
     expect(pairs.getByRole("link", { name: /PlazaVea vs Tottus/i })).toHaveAttribute("href", "/comparar/plaza-vea-vs-tottus");
 
-    await user.click(index.getByRole("button", { name: "Filtrar ofertas de PlazaVea" }));
+    await user.click(index.getByRole("button", { name: /^Filtrar ofertas de PlazaVea/ }));
     expect(await screen.findByRole("heading", { name: "Ofertas y bajadas reales verificadas" })).toBeInTheDocument();
     expect(router.state.location.pathname).toBe("/ofertas");
     expect(router.state.location.search).toMatchObject({ retailer: "plazavea", department: "abarrotes", regular: true });
@@ -140,7 +140,7 @@ describe("RankingPage integration (/ranking)", () => {
     renderRanking("/ranking?department=bebidas");
     const index = within(await screen.findByRole("region", { name: "Índice Base 100 de supermercados" }));
     expect(await index.findByText(/No hay una canasta común/i)).toBeInTheDocument();
-    expect(index.getByRole("button", { name: "Filtrar ofertas de Wong" })).toBeInTheDocument();
+    expect(index.getByRole("button", { name: /^Filtrar ofertas de Wong/ })).toBeInTheDocument();
     expect(index.getByText("16/20 productos cubiertos")).toBeInTheDocument();
     expect(index.queryByText(/Más barato/i)).not.toBeInTheDocument();
   });

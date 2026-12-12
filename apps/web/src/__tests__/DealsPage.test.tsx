@@ -214,12 +214,12 @@ describe("DealsPage integration (/ofertas)", () => {
     expect(dealRequests.some((params) => params.get("sort") === "savings_desc")).toBe(true);
     expect(offers().getAllByRole("article")[0]).toHaveTextContent("Leche Gloria Pack x6");
 
-    await user.click(screen.getByRole("button", { name: "Filtrar ofertas de Tottus" }));
+    await user.click(screen.getByRole("button", { name: /^Filtrar ofertas de Tottus/ }));
     expect(await offers().findByRole("link", { name: "Leche Gloria Pack x6" })).toBeInTheDocument();
     expect(offers().queryByRole("link", { name: "Aceite Primor 1L" })).not.toBeInTheDocument();
     expect(dealRequests.some((params) => params.get("retailer") === "tottus")).toBe(true);
 
-    await user.click(screen.getByRole("button", { name: "Quitar filtro de cadena" }));
+    await user.click(screen.getByRole("button", { name: "Ofertas de Tottus, quitar filtro de cadena" }));
     await user.click(screen.getByRole("button", { name: "Abarrotes y Despensa" }));
     expect(await offers().findByRole("link", { name: "Aceite Primor 1L" })).toBeInTheDocument();
     expect(offers().queryByRole("link", { name: "Leche Gloria Pack x6" })).not.toBeInTheDocument();

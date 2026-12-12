@@ -81,7 +81,6 @@ export function Footer({ dataDt }: { dataDt?: string }) {
               <li>
                 <Link
                   to="/lista"
-                  aria-label="Ir al optimizador de canasta"
                   className="text-[var(--ink-muted)] transition-colors hover:text-[var(--ink)]"
                 >
                   Mi Lista

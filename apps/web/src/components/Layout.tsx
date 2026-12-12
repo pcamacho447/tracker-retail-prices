@@ -66,8 +66,8 @@ export function Layout({ children }: { children: React.ReactNode }) {
             <span className="truncate uppercase">Auditoría diaria {metaQuery.data ? `· Corte ${formatDateShort(metaQuery.data.data_dt)}` : "de precios"}</span>
           </span>
           <span className="hidden uppercase md:inline">PlazaVea · Metro · Wong · Tottus</span>
-          <button type="button" onClick={toggleAccent} className="inline-flex h-8 shrink-0 cursor-pointer items-center gap-1.5 px-1 xl:hidden"
-            aria-label={`Cambiar a ${accent === "pop" ? "Coral" : "Pop"}`}>
+          <button type="button" onClick={toggleAccent} className="inline-flex h-8 shrink-0 cursor-pointer items-center gap-1.5 px-1 focus-visible:outline-canvas xl:hidden"
+            aria-label={accent === "pop" ? "Pop, cambiar a Coral" : "Coral, cambiar a Pop"}>
             <Palette className="size-3.5" aria-hidden="true" />
             {accent === "pop" ? "Pop" : "Coral"}
           </button>
@@ -117,11 +117,12 @@ export function Layout({ children }: { children: React.ReactNode }) {
               <Heart className={cn("size-4", favCount > 0 && "fill-current text-[var(--bad)]")} aria-hidden="true" />
               {favCount > 0 && <span data-testid="nav-favorites-count" className="font-mono-num text-xs font-semibold text-[var(--ink)]">{favCount}</span>}
             </button>
-            <button type="button" disabled={restoring} aria-label={`Mi Lista (${totalQty})`} onClick={() => setPanel("basket")}
+            <button type="button" disabled={restoring} onClick={() => setPanel("basket")}
               className="inline-flex min-h-10 cursor-pointer items-center gap-1.5 rounded-sm bg-[var(--ink)] px-1.5 text-sm font-medium text-[var(--canvas)] hover:opacity-90 sm:px-3">
               <ShoppingBasket className="size-4" aria-hidden="true" />
-              <span className="hidden lg:inline">Mi Lista</span>
+              <span className="sr-only lg:not-sr-only">Mi Lista</span>
               <span data-testid="nav-basket-count" className="font-mono-num rounded-[2px] bg-[var(--accent)] px-1.5 text-xs font-bold text-[var(--accent-ink)]">{totalQty}</span>
+              <span className="sr-only">{totalQty === 1 ? "producto" : "productos"}</span>
             </button>
             <button type="button" aria-label={signedIn ? "Cuenta" : "Ingresar a Cuenta"} onClick={() => setPanel("account")}
               className="inline-flex min-h-10 min-w-8 cursor-pointer items-center justify-center gap-1.5 rounded-sm border border-[var(--hairline-strong)] bg-[var(--surface-elevated)] px-1.5 text-xs font-semibold hover:border-[var(--ink)] sm:px-2.5">

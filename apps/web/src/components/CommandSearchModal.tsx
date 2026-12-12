@@ -182,7 +182,7 @@ function CommandSearchContent({ open, onOpenChange }: CommandSearchModalProps) {
           className="min-h-11 min-w-0 flex-1 bg-transparent text-base outline-offset-2 placeholder:text-[var(--ink-muted)] focus-visible:outline-2 focus-visible:outline-[var(--ink)] sm:text-sm"
         />
         <Dialog.Close
-          aria-label="Cerrar búsqueda rápida"
+          aria-label="Esc, cerrar búsqueda rápida"
           className="inline-flex min-h-11 min-w-11 shrink-0 cursor-pointer items-center justify-center text-xs font-semibold text-[var(--ink-muted)] hover:text-[var(--ink)] focus-visible:outline-2 focus-visible:outline-[var(--ink)]"
         >
           <kbd className="rounded-xs border border-[var(--hairline-strong)] px-1.5 py-0.5">Esc</kbd>

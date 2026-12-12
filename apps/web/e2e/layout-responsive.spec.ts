@@ -35,7 +35,11 @@ test.describe("Responsive layout & visual regression guards", () => {
   }) => {
     const viewport = page.viewportSize() ?? { width: 1280, height: 800 };
     await page.goto("/");
-    await expect(page.locator("main article").first()).toBeVisible();
+    const firstCard = page
+      .getByRole("region", { name: "Catálogo de productos" })
+      .getByRole("article")
+      .first();
+    await expect(firstCard).toBeVisible();
 
     await assertNoHorizontalOverflow(page);
     await assertAdSlotsHealthy(page, viewport.width);
@@ -46,18 +50,19 @@ test.describe("Responsive layout & visual regression guards", () => {
 
     if (viewport.width < 768) {
       await expect(bottomNav).toBeVisible();
+      await expect(
+        bottomNav.getByRole("link", { name: "Explorar" }),
+      ).toHaveAttribute("aria-current", "page");
 
-      const firstCardCta = page
-        .locator("main article button", { hasText: /Lista/i })
-        .first();
-      await expect(firstCardCta).toBeVisible();
-      await firstCardCta.click({ trial: true });
+      await firstCard
+        .getByRole("button", { name: "Lista", exact: true })
+        .click({ trial: true });
 
       await page.evaluate(() =>
         window.scrollTo(0, document.documentElement.scrollHeight),
       );
       const navBox = await bottomNav.boundingBox();
-      const footerBox = await page.locator("footer").boundingBox();
+      const footerBox = await page.getByRole("contentinfo").boundingBox();
       expect(navBox).not.toBeNull();
       expect(footerBox).not.toBeNull();
       if (navBox && footerBox) {
@@ -67,7 +72,7 @@ test.describe("Responsive layout & visual regression guards", () => {
       }
 
       const footerLink = page
-        .locator("footer")
+        .getByRole("contentinfo")
         .getByRole("link", { name: "Contacto" });
       await footerLink.scrollIntoViewIfNeeded();
       await footerLink.click({ trial: true });
@@ -82,9 +87,9 @@ test.describe("Responsive layout & visual regression guards", () => {
     const viewport = page.viewportSize() ?? { width: 1280, height: 800 };
     await openComparableProductFromCatalog(page, { query: "arroz" });
 
-    const comparisonSection = page.locator(
-      'section[aria-label="Comparativa por supermercado"]',
-    );
+    const comparisonSection = page.getByRole("region", {
+      name: "Comparativa por supermercado",
+    });
     await expect(comparisonSection).toBeVisible();
     await expect(
       page.getByRole("heading", {
@@ -134,12 +139,20 @@ test.describe("Responsive layout & visual regression guards", () => {
       }
     }
 
+    const bottomNav = page.getByRole("navigation", {
+      name: "Navegación móvil inferior",
+    });
+    const stickyBar = page.getByTestId("mobile-sticky-bar");
     if (viewport.width < 768) {
-      const bottomNav = page.getByRole("navigation", {
-        name: "Navegación móvil inferior",
-      });
-      const stickyBar = page.getByTestId("mobile-sticky-bar");
       await expect(bottomNav).toBeVisible();
+      await expect(
+        bottomNav.getByRole("link", { name: "Explorar" }),
+      ).toHaveAttribute("aria-current", "page");
+    } else {
+      await expect(bottomNav).toBeHidden();
+    }
+
+    if (viewport.width < 640) {
       await expect(stickyBar).toBeVisible();
 
       const navBox = await bottomNav.boundingBox();
@@ -153,15 +166,19 @@ test.describe("Responsive layout & visual regression guards", () => {
       }
 
       await page
-        .getByRole("button", { name: /Añadir a Mi Lista/i })
+        .getByRole("button", { name: "Añadir a Mi Lista", exact: true })
         .click({ trial: true });
-      await stickyBar.getByRole("button").first().click({ trial: true });
+      await stickyBar
+        .getByRole("button", { name: "Lista", exact: true })
+        .click({ trial: true });
 
       const footerLink = page
-        .locator("footer")
+        .getByRole("contentinfo")
         .getByRole("link", { name: "Contacto" });
       await footerLink.scrollIntoViewIfNeeded();
       await footerLink.click({ trial: true });
+    } else {
+      await expect(stickyBar).toBeHidden();
     }
   });
 
@@ -171,34 +188,42 @@ test.describe("Responsive layout & visual regression guards", () => {
     const viewport = page.viewportSize() ?? { width: 1280, height: 800 };
     await page.goto("/?only_comparable=true");
 
-    const addBtn = page
-      .locator("main article button", { hasText: /Lista/i })
+    const firstCard = page
+      .getByRole("region", { name: "Catálogo de productos" })
+      .getByRole("article")
       .first();
-    await expect(addBtn).toBeVisible();
-    await addBtn.click();
+    await firstCard.getByRole("button", { name: "Lista", exact: true }).click();
 
-    await page
-      .getByRole("navigation", { name: "Navegación principal" })
-      .getByRole("link", { name: /Mi Lista/i })
-      .click();
+    const bottomNav = page.getByRole("navigation", {
+      name: "Navegación móvil inferior",
+    });
+    const hubNav = viewport.width < 768
+      ? bottomNav
+      : page.getByRole("navigation", { name: "Navegación principal" });
+    const optimizerLink = hubNav.getByRole("link", { name: "Optimizador y Duelo" });
+    await optimizerLink.click();
     await expect(page).toHaveURL(/\/lista/);
-    await expect(page.getByText(/Mejor tienda única/i)).toBeVisible();
-    await expect(page.getByText(/Split óptimo/i)).toBeVisible();
+    await expect(optimizerLink).toHaveAttribute("aria-current", "page");
+    await expect(
+      page.getByRole("region", { name: "Comparación en una sola tienda" }),
+    ).toBeVisible();
+    await expect(
+      page
+        .getByRole("region", { name: "Resultado de la optimización" })
+        .getByText("Total estimado", { exact: true }),
+    ).toBeVisible();
 
     await assertNoHorizontalOverflow(page);
     await assertAdSlotsHealthy(page, viewport.width);
 
     if (viewport.width < 768) {
-      const bottomNav = page.getByRole("navigation", {
-        name: "Navegación móvil inferior",
-      });
       await expect(bottomNav).toBeVisible();
 
       await page
         .getByRole("link", { name: /Compartir por WhatsApp/i })
         .click({ trial: true });
       await page
-        .locator("main")
+        .getByRole("main")
         .getByRole("button", { name: /^Aumentar /i })
         .first()
         .click({ trial: true });
@@ -207,7 +232,7 @@ test.describe("Responsive layout & visual regression guards", () => {
         window.scrollTo(0, document.documentElement.scrollHeight),
       );
       const navBox = await bottomNav.boundingBox();
-      const footerBox = await page.locator("footer").boundingBox();
+      const footerBox = await page.getByRole("contentinfo").boundingBox();
       expect(navBox).not.toBeNull();
       expect(footerBox).not.toBeNull();
       if (navBox && footerBox) {
@@ -217,10 +242,12 @@ test.describe("Responsive layout & visual regression guards", () => {
       }
 
       const footerLink = page
-        .locator("footer")
+        .getByRole("contentinfo")
         .getByRole("link", { name: "Contacto" });
       await footerLink.scrollIntoViewIfNeeded();
       await footerLink.click({ trial: true });
+    } else {
+      await expect(bottomNav).toBeHidden();
     }
   });
 });

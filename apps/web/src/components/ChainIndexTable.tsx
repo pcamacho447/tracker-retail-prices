@@ -1,5 +1,4 @@
 import { Link } from "@tanstack/react-router";
-import { useId } from "react";
 
 import type { ChainRankingResponse, Retailer } from "@/api/client";
 import { RetailerBadge } from "@/components/RetailerBadge";
@@ -33,7 +32,6 @@ export function ChainIndexTable({
   isLoading: boolean;
   isError: boolean;
 }) {
-  const headingId = useId();
   const items = data?.items ?? [];
   const indexMax = Math.max(100, ...items.map((item) => item.index_base_100 ?? 0));
   const leader = items.find((item) => item.index_base_100 != null);
@@ -64,7 +62,6 @@ export function ChainIndexTable({
             const { total_cents: total, index_base_100: index } = item;
             const selected = item.retailer === retailer;
             const cheapest = leader != null && total === leader.total_cents;
-            const itemId = `${headingId}-${item.retailer}`;
             const opponent = item.retailer === leader?.retailer
               ? items.find((other) => other.retailer !== item.retailer)?.retailer
               : leader?.retailer;
@@ -77,9 +74,7 @@ export function ChainIndexTable({
               <li key={item.retailer} className={cn("flex min-w-0 flex-col", selected ? "bg-ink text-canvas" : "bg-surface text-ink")}>
                 <button
                   type="button"
-                  aria-label={`Filtrar ofertas de ${RETAILER_META[item.retailer].label}`}
                   aria-pressed={selected}
-                  aria-describedby={`${itemId}-price ${itemId}-coverage`}
                   onClick={() => onSelectRetailer(selected ? undefined : item.retailer)}
                   className={cn(
                     "flex flex-1 cursor-pointer flex-col gap-2.5 p-4 text-left focus-visible:outline-offset-[-3px]",
@@ -87,10 +82,11 @@ export function ChainIndexTable({
                   )}
                 >
                   <span className="flex flex-wrap items-center justify-between gap-2">
+                    <span className="sr-only">Filtrar ofertas de</span>
                     <RetailerBadge retailer={item.retailer} className="font-display text-base font-bold text-inherit" />
                     {cheapest && <span className="font-mono-num bg-accent px-1.5 py-0.5 text-xs font-bold text-accent-ink">Más barato</span>}
                   </span>
-                  <span id={`${itemId}-price`} className="flex flex-wrap items-baseline justify-between gap-x-2">
+                  <span className="flex flex-wrap items-baseline justify-between gap-x-2">
                     <span className="price-num text-2xl leading-tight font-bold">
                       <span className="sr-only">Índice </span>
                       {index == null ? "—" : formatIndex(index)}
@@ -105,7 +101,7 @@ export function ChainIndexTable({
                       />
                     </span>
                   )}
-                  <span id={`${itemId}-coverage`} className={cn("font-mono-num text-xs", selected ? "text-canvas/85" : "text-muted")}>
+                  <span className={cn("font-mono-num text-xs", selected ? "text-canvas/85" : "text-muted")}>
                     {item.covered_items}/{data?.comparable_items} productos cubiertos
                   </span>
                 </button>
