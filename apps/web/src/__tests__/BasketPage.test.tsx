@@ -1,12 +1,13 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { createMemoryHistory, RouterProvider } from "@tanstack/react-router";
-import { render, screen } from "@testing-library/react";
+import { act, render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { http, HttpResponse } from "msw";
 import { setupServer } from "msw/node";
-import { afterAll, afterEach, beforeAll, describe, expect, it } from "vitest";
+import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 
 import { router } from "@/router";
+import * as presets from "@/lib/presetBaskets";
 import { useBasketStore } from "@/store/basketStore";
 
 const server = setupServer(
@@ -240,6 +241,24 @@ describe("BasketPage integration (MSW v2 + TanStack Router)", () => {
       await screen.findByText("Mi Lista Inteligente", {}, { timeout: 3000 }),
     ).toBeInTheDocument();
     expect(Object.keys(useBasketStore.getState().items).length).toBeGreaterThan(0);
+  });
+
+  it("ignores a preset response after leaving the shopping workspace", async () => {
+    let finish!: (items: presets.ResolvedPresetEntry[]) => void;
+    const pending = new Promise<presets.ResolvedPresetEntry[]>((resolve) => { finish = resolve; });
+    const resolvePreset = vi.spyOn(presets, "resolvePresetBasket").mockReturnValueOnce(pending);
+    try {
+      useBasketStore.getState().clearBasket();
+      const view = renderBasketAt("/lista");
+      await userEvent.click((await screen.findAllByRole("button", { name: /Cargar canasta/i }))[0]);
+      expect(resolvePreset).toHaveBeenCalledOnce();
+      view.unmount();
+      useBasketStore.getState().addItem("current", 1, "Producto actual");
+      await act(async () => { finish([{ id: "late", qty: 1, name: "Canasta anterior" }]); });
+      expect(Object.keys(useBasketStore.getState().items)).toEqual(["current"]);
+    } finally {
+      resolvePreset.mockRestore();
+    }
   });
 
   it("hydrates basket and cards from ?items= and ?cards= query params", async () => {

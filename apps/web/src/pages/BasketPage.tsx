@@ -35,6 +35,7 @@ import {
 } from "@/lib/presetBaskets";
 import { useDocumentMeta } from "@/lib/seo";
 import { buildWhatsAppSharePayload, parseBasketFromQuery } from "@/lib/whatsappShare";
+import { useAuthStore } from "@/store/authStore";
 import {
   cardsToApiList,
   type CardKey,
@@ -186,9 +187,12 @@ export function BasketPage() {
 
   const hydratedUrlKeyRef = useRef<string | null>(null);
   const copyTimerRef = useRef<number | null>(null);
+  const presetRequestRef = useRef(0);
 
   useEffect(() => {
     return () => {
+      presetRequestRef.current += 1;
+      hydratedUrlKeyRef.current = null;
       if (copyTimerRef.current !== null) {
         window.clearTimeout(copyTimerRef.current);
       }
@@ -197,10 +201,17 @@ export function BasketPage() {
 
   const handleSelectPreset = useCallback(
     async (presetId: PresetBasketId) => {
+      const requestId = ++presetRequestRef.current;
+      const { status, user } = useAuthStore.getState();
+      const isCurrent = () => {
+        const session = useAuthStore.getState();
+        return presetRequestRef.current === requestId && session.status === status && session.user === user;
+      };
       setLoadingPresetId(presetId);
       setPresetError(null);
       try {
         const resolved = await resolvePresetBasket(presetId);
+        if (!isCurrent()) return;
         if (resolved.length === 0) {
           setPresetError(
             "No pudimos encontrar productos disponibles para esa canasta en este momento.",
@@ -209,11 +220,12 @@ export function BasketPage() {
         }
         loadItems(resolved, "replace");
       } catch {
+        if (!isCurrent()) return;
         setPresetError(
           "Ocurrió un error al cargar la canasta prearmada. Intenta nuevamente.",
         );
       } finally {
-        setLoadingPresetId(null);
+        if (isCurrent()) setLoadingPresetId(null);
       }
     },
     [loadItems],

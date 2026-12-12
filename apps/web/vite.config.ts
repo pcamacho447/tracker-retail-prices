@@ -15,7 +15,8 @@ export default defineConfig({
     proxy: {
       "/api": {
         target: "http://localhost:8080",
-        changeOrigin: true,
+        // Keep the browser origin intact for the account API's CSRF check.
+        changeOrigin: false,
       },
     },
   },

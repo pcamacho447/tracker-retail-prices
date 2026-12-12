@@ -5,13 +5,39 @@
   --canvas: #FAF9F6;
   --surface-subtle: #F2F1EC;
   --surface-elevated: #FFFFFF;
-  --ink: #141413;
+  --ink: #0E0E0E;
   --ink-muted: #6B6A65;
   --ink-faint: #9C9A92;
-  --hairline: rgba(20, 20, 19, 0.08);
-  --hairline-strong: rgba(20, 20, 19, 0.16);
+  --hairline: rgba(14, 14, 14, 0.09);
+  --hairline-strong: rgba(14, 14, 14, 0.18);
   --good: #15803D;
   --bad: #B91C1C;
+  --display-font: "Plus Jakarta Sans", "Inter", system-ui, sans-serif;
+}
+
+:root,
+[data-accent="pop"] {
+  --accent: #F0FE53;
+  --accent-ink: #0E0E0E;
+  --accent-text: #0E0E0E;
+  --accent-border: #0E0E0E;
+  --accent-surface: rgba(240, 254, 83, 0.35);
+}
+
+[data-accent="coral"] {
+  --accent: #DF6C4F;
+  --accent-ink: #0E0E0E;
+  --accent-text: #B54328;
+  --accent-border: #DF6C4F;
+  --accent-surface: rgba(223, 108, 79, 0.14);
+}
+
+@theme inline {
+  --color-accent: var(--accent);
+  --color-accent-ink: var(--accent-ink);
+  --color-accent-text: var(--accent-text);
+  --color-accent-border: var(--accent-border);
+  --color-accent-surface: var(--accent-surface);
 }
 
 @theme {
@@ -33,7 +59,7 @@
   --color-makro: #003B71;
 
   --font-sans: "Inter", system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
-  --font-price: "Inter", system-ui, -apple-system, sans-serif;
+  --font-price: "JetBrains Mono", ui-monospace, monospace;
 }
 
 @layer base {
@@ -44,8 +70,8 @@
   }
 
   h1, h2, h3, h4 {
-    font-family: var(--font-sans);
-    letter-spacing: -0.02em;
+    font-family: var(--display-font);
+    letter-spacing: -0.025em;
   }
 
   :focus-visible {
@@ -54,15 +80,35 @@
   }
 }
 
-.tabular-nums {
-  font-variant-numeric: tabular-nums;
+.font-display {
+  font-family: var(--display-font);
+  letter-spacing: -0.025em;
+}
+
+.font-mono-num,
+.price-num,
+.price-pen {
+  font-family: var(--font-price);
+}
+
+.tabular-nums,
+.font-mono-num,
+.price-num,
+.price-pen {
+  font-variant-numeric: tabular-nums lining-nums;
 }
 
 .price-num,
 .price-pen {
-  font-family: var(--font-price);
-  font-variant-numeric: tabular-nums lining-nums;
   letter-spacing: -0.02em;
+}
+
+.hairline-t {
+  border-top: 1px solid var(--hairline);
+}
+
+.hairline-b {
+  border-bottom: 1px solid var(--hairline);
 }
 
 @media (prefers-reduced-motion: reduce) {
