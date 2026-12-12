@@ -121,11 +121,6 @@ export function ProductCard({ item, qtyInList, onAdd, onSetQty, layout = "grid" 
               alt={item.canonical_name}
               className="aspect-square w-full !rounded-none"
             />
-            {showQuickOffers && !isList ? (
-              <div aria-hidden="true" className="pointer-events-none absolute inset-x-0 bottom-0 z-10 hidden bg-[var(--ink)] text-[var(--canvas)] sm:block">
-                <QuickOffers tradeItemId={item.trade_item_id} compact />
-              </div>
-            ) : null}
           </div>
           <div className={cn("min-w-0", !isList && "mt-3")}>
             {item.brand ? (
@@ -141,6 +136,13 @@ export function ProductCard({ item, qtyInList, onAdd, onSetQty, layout = "grid" 
             </h2>
           </div>
         </Link>
+        {showQuickOffers && !isList ? (
+          <div className="pointer-events-none absolute inset-x-0 top-0 z-10 hidden aspect-square items-end sm:grid">
+            <div className="bg-[var(--ink)] text-[var(--canvas)]">
+              <QuickOffers tradeItemId={item.trade_item_id} compact />
+            </div>
+          </div>
+        ) : null}
       </div>
 
       <div className={cn("min-w-0", isList ? "max-w-48" : "border-t border-[var(--hairline)] pt-2.5")}>
@@ -231,7 +233,7 @@ export function ProductCard({ item, qtyInList, onAdd, onSetQty, layout = "grid" 
           <ProductQuickModal item={item} />
         </Dialog.Root>
         {showQuickOffers && isList ? (
-          <div aria-hidden="true" className="pointer-events-none absolute bottom-full left-0 z-10 hidden w-72 max-w-full bg-[var(--ink)] text-[var(--canvas)] sm:block">
+          <div className="pointer-events-none absolute bottom-full left-0 z-10 hidden w-72 max-w-full bg-[var(--ink)] text-[var(--canvas)] sm:block">
             <QuickOffers tradeItemId={item.trade_item_id} compact />
           </div>
         ) : null}

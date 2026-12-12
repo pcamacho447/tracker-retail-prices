@@ -149,7 +149,8 @@
         "summary": "Comparable unit-price equivalents in the same comparison group",
         "parameters": [
           {"name": "trade_item_id", "in": "path", "required": true, "schema": {"type": "string"}},
-          {"name": "exclude_self", "in": "query", "description": "Omit the requested trade item from the comparison group.", "schema": {"type": "boolean", "default": false}}
+          {"name": "exclude_self", "in": "query", "description": "Omit the requested trade item from the comparison group.", "schema": {"type": "boolean", "default": false}},
+          {"name": "cards_held", "in": "query", "style": "form", "explode": true, "schema": {"type": "array", "items": {"$ref": "#/components/schemas/CardProgram"}, "default": []}}
         ],
         "responses": {
           "200": {
@@ -523,8 +524,11 @@
           "canonical_name": {"type": "string"},
           "image_thumb_url": {"type": ["string", "null"]},
           "selling_price_cents": {"type": "integer"},
-          "unit_price_pen": {"type": "number"},
-          "gap_vs_cheapest_pct": {"type": "number"},
+          "card_price_cents": {"type": ["integer", "null"]},
+          "card_program": {"anyOf": [{"$ref": "#/components/schemas/CardProgram"}, {"type": "null"}]},
+          "effective_price_cents": {"type": ["integer", "null"], "description": "Selling price or a lower price available with a held card."},
+          "unit_price_pen": {"type": "number", "description": "Regular selling price per comparison unit."},
+          "gap_vs_cheapest_pct": {"type": "number", "description": "Percentage above the cheapest effective unit price in the group, including discounts from held cards when applicable."},
           "availability_status": {"$ref": "#/components/schemas/AvailabilityStatus"}
         }
       },
@@ -689,9 +693,10 @@
           "right_total_cents": {"type": "integer"},
           "winner": {"$ref": "#/components/schemas/DuelWinner", "description": "Side with the lower total, or tie for equal totals, including an empty comparison."},
           "diff_pct": {"type": "number", "description": "Absolute difference as a percentage of the cheaper total, or zero for an empty comparison."},
+          "savings_pct": {"type": "number", "description": "Absolute savings as a percentage of the more expensive total, or zero when neither total is positive."},
           "top_left_wins": {"type": "array", "items": {"$ref": "#/components/schemas/CatalogDuelRow"}, "description": "Up to top_n left wins, largest absolute price difference first."},
           "top_right_wins": {"type": "array", "items": {"$ref": "#/components/schemas/CatalogDuelRow"}, "description": "Up to top_n right wins, largest absolute price difference first."},
-          "sample_rows": {"type": "array", "items": {"$ref": "#/components/schemas/CatalogDuelRow"}, "description": "Up to top_n common products ordered by trade item ID."}
+          "sample_rows": {"type": "array", "items": {"$ref": "#/components/schemas/CatalogDuelRow"}, "description": "Up to top_n common products, largest absolute price difference first, with ties ordered by trade item ID."}
         }
       }
     }

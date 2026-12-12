@@ -139,7 +139,7 @@ describe("CompareChainsPage", () => {
     })).toBeInTheDocument();
     expect(await screen.findByText("S/ 98.00")).toBeInTheDocument();
     expect(screen.getByText("S/ 104.50")).toBeInTheDocument();
-    expect(screen.getByText(/S\/ 6\.50/)).toBeInTheDocument();
+    expect(screen.getByText("Ahorro de S/ 6.50 (6.22%)")).toBeInTheDocument();
     expect(screen.getByRole("img", { name: /PlazaVea.*40%.*Tottus.*50%.*10%/i })).toBeInTheDocument();
     expect(catalogRequests.mock.lastCall?.[2].get("department")).toBe("abarrotes");
 
@@ -160,6 +160,70 @@ describe("CompareChainsPage", () => {
     expect(listRequests).not.toHaveBeenCalled();
   });
 
+  it("expands the catalog sample up to 50 products and resets it for each comparison", async () => {
+    const sampleRows = Array.from({ length: 60 }, (_, index) => ({
+      ...leftWin,
+      trade_item_id: `ti_sample_${index + 1}`,
+      canonical_name: `Producto ${index + 1}`,
+    }));
+    server.use(http.get("*/api/v1/compare/:left/:right", ({ params, request }) => {
+      const search = new URL(request.url).searchParams;
+      catalogRequests(params.left, params.right, search);
+      const rows = sampleRows.slice(0, Number(search.get("top_n")));
+      return HttpResponse.json({
+        snapshot_id: "snap-1",
+        data_dt: "2026-12-08",
+        left: params.left,
+        right: params.right,
+        common_count: 60,
+        left_wins_count: 60,
+        right_wins_count: 0,
+        ties_count: 0,
+        left_total_cents: 45000,
+        right_total_cents: 63000,
+        winner: "left",
+        diff_pct: 40,
+        savings_pct: 28.57,
+        top_left_wins: rows,
+        top_right_wins: [],
+        sample_rows: rows,
+      });
+    }));
+    renderCompareAt("/comparar/plaza-vea-vs-tottus?department=abarrotes");
+
+    expect(await screen.findByText("Producto 12")).toBeInTheDocument();
+    expect(screen.getByText("Ahorro de S/ 180.00 (28.57%)")).toBeInTheDocument();
+    expect(screen.getByText(/ordenados por mayor diferencia de precio/)).toBeInTheDocument();
+    await userEvent.click(screen.getByRole("button", { name: "Ver más productos" }));
+    expect(await screen.findByText("Producto 25")).toBeInTheDocument();
+    await userEvent.click(screen.getByRole("button", { name: "Ver más productos" }));
+    expect(await screen.findByText("Producto 50")).toBeInTheDocument();
+    expect(screen.queryByText("Producto 51")).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Ver más productos" })).not.toBeInTheDocument();
+    expect(catalogRequests.mock.calls.map(([, , query]) => query.get("top_n"))).toEqual(["12", "25", "50"]);
+
+    await userEvent.selectOptions(screen.getByRole("combobox", { name: "Categoría del catálogo" }), "");
+    expect(await screen.findByText("Producto 12")).toBeInTheDocument();
+    expect(screen.queryByText("Producto 25")).not.toBeInTheDocument();
+    expect(catalogRequests.mock.lastCall?.[2].get("top_n")).toBe("12");
+
+    await userEvent.click(screen.getByRole("button", { name: "Ver más productos" }));
+    expect(await screen.findByText("Producto 25")).toBeInTheDocument();
+    await userEvent.click(screen.getByRole("link", { name: "Sobre Mi Lista" }));
+    expect(await screen.findByText("Tu lista está vacía.")).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Ver más productos" })).not.toBeInTheDocument();
+    await userEvent.click(screen.getByRole("link", { name: "Todo el Catálogo" }));
+    expect(await screen.findByText("Producto 12")).toBeInTheDocument();
+    expect(screen.queryByText("Producto 25")).not.toBeInTheDocument();
+
+    await userEvent.click(screen.getByRole("button", { name: "Ver más productos" }));
+    expect(await screen.findByText("Producto 25")).toBeInTheDocument();
+    await userEvent.click(screen.getByRole("button", { name: "Intercambiar cadenas" }));
+    expect(await screen.findByText("Producto 12")).toBeInTheDocument();
+    expect(screen.queryByText("Producto 25")).not.toBeInTheDocument();
+    expect(catalogRequests.mock.lastCall?.[2].get("top_n")).toBe("12");
+  });
+
   it("prices the list with the same wallet, separates missing coverage and keeps the scope on swap", async () => {
     useBasketStore.getState().addItem("ti_aceite", 2, "Aceite Vegetal 1L");
     useBasketStore.getState().addItem("ti_unico", 1, "Arroz 1kg");
@@ -168,6 +232,7 @@ describe("CompareChainsPage", () => {
     await userEvent.click(await screen.findByRole("button", { name: "Tarjeta Cencosud" }));
     await userEvent.click(screen.getByRole("link", { name: "Sobre Mi Lista" }));
     expect(await screen.findByText(/1 de 2 productos en común/)).toBeInTheDocument();
+    expect(screen.getByText("Ahorro de S/ 6.00 (28.57%)")).toBeInTheDocument();
     expect(screen.getByText(/Solo en PlazaVea/)).toBeInTheDocument();
     expect(listRequests).toHaveBeenLastCalledWith({
       left: "plazavea",

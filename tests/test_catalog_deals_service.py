@@ -14,7 +14,9 @@ fastapi = pytest.importorskip("fastapi")
 from fastapi.testclient import TestClient  # noqa: E402
 
 from catalog_deals_service.app import create_app  # noqa: E402
+from catalog_deals_service.comparisons import read_chain_ranking  # noqa: E402
 from catalog_deals_service.config import CatalogSettings  # noqa: E402
+from catalog_deals_service.snapshot import CatalogSnapshotState  # noqa: E402
 from catalog_deals_service.typesense import TypesenseClient, TypesenseUnavailableError  # noqa: E402
 from serving_exporter.config import ExporterConfig  # noqa: E402
 from serving_exporter.exporter import export_snapshot  # noqa: E402
@@ -549,6 +551,66 @@ def test_equivalents_repair_old_ranks_and_filter_self(catalog_snapshot: Path) ->
     assert _catalog_client(catalog_snapshot).get("/api/v1/products/ti_000/equivalents").json()["items"] == []
 
 
+def test_equivalents_rank_by_eligible_card_unit_price(catalog_snapshot: Path) -> None:
+    with closing(sqlite3.connect(catalog_snapshot / "current" / "catalog.sqlite")) as con, con:
+        con.execute(
+            """
+            UPDATE offers SET card_price_cents = 100, card_program = 'Cencosud'
+            WHERE trade_item_id = 'ti_001' AND retailer = 'metro'
+            """
+        )
+    client = _catalog_client(catalog_snapshot)
+    path = "/api/v1/products/ti_000/equivalents"
+    regular = client.get(path)
+    assert regular.status_code == 200
+    regular_rows = regular.json()["items"]
+    metro_regular = next(r for r in regular_rows if (r["trade_item_id"], r["retailer"]) == ("ti_001", "metro"))
+    assert metro_regular["card_price_cents"] == 100
+    assert metro_regular["card_program"] == "Cencosud"
+    assert metro_regular["effective_price_cents"] == metro_regular["selling_price_cents"]
+
+    response = client.get(
+        path,
+        params=[("cards_held", "Oh!"), ("cards_held", "Cencosud")],
+        headers={"If-None-Match": regular.headers["ETag"]},
+    )
+    assert response.status_code == 200
+    rows = response.json()["items"]
+    cheapest = rows[0]
+    assert (cheapest["trade_item_id"], cheapest["retailer"], cheapest["effective_price_cents"]) == ("ti_001", "metro", 100)
+    assert cheapest["selling_price_cents"] == metro_regular["selling_price_cents"]
+    assert cheapest["unit_price_pen"] == metro_regular["unit_price_pen"]
+    effective_unit_price = cheapest["unit_price_pen"] * 100 / cheapest["selling_price_cents"]
+    assert cheapest["gap_vs_cheapest_pct"] == 0.0
+    previous_cheapest = next(
+        r for r in rows
+        if (r["trade_item_id"], r["retailer"]) == (regular_rows[0]["trade_item_id"], regular_rows[0]["retailer"])
+    )
+    assert previous_cheapest["gap_vs_cheapest_pct"] == round(
+        (previous_cheapest["unit_price_pen"] - effective_unit_price) / effective_unit_price * 100, 2
+    )
+    assert client.get(path, params={"cards_held": "other"}).status_code == 422
+
+
+@pytest.mark.parametrize(("card_program", "price_difference"), [("Tarjeta anterior", 0), ("Cencosud", 500)])
+def test_equivalents_ignore_incompatible_card_offers(
+    catalog_snapshot: Path, card_program: str, price_difference: int,
+) -> None:
+    with closing(sqlite3.connect(catalog_snapshot / "current" / "catalog.sqlite")) as con, con:
+        con.execute(
+            """
+            UPDATE offers SET card_price_cents = 100, card_program = ?, selling_price_cents = selling_price_cents + ?
+            WHERE trade_item_id = 'ti_001' AND retailer = 'metro'
+            """,
+            (card_program, price_difference),
+        )
+    response = _catalog_client(catalog_snapshot).get("/api/v1/products/ti_000/equivalents?cards_held=Cencosud")
+    assert response.status_code == 200
+    metro = next(r for r in response.json()["items"] if (r["trade_item_id"], r["retailer"]) == ("ti_001", "metro"))
+    assert metro["card_program"] is None
+    assert metro["effective_price_cents"] == metro["selling_price_cents"]
+
+
 @pytest.fixture
 def market_snapshot(catalog_snapshot: Path) -> Path:
     with closing(sqlite3.connect(catalog_snapshot / "current" / "catalog.sqlite")) as con, con:
@@ -607,6 +669,29 @@ def test_ranking_handles_disjoint_coverage(market_snapshot: Path) -> None:
     assert all(r["total_cents"] is None and r["index_base_100"] is None for r in empty["items"])
 
 
+def test_ranking_places_null_totals_after_priced_chains(tmp_path: Path) -> None:
+    state = CatalogSnapshotState("snapshot", "2026-12-12", tmp_path, "", "", 1, 1, (), ())
+    with closing(sqlite3.connect(":memory:")) as con:
+        con.row_factory = sqlite3.Row
+        con.executescript(
+            """
+            CREATE TABLE trade_items (trade_item_id TEXT, es_fmcg_core INTEGER, n_retailers INTEGER);
+            CREATE TABLE offers (trade_item_id TEXT, retailer TEXT, selling_price_cents INTEGER, availability_status TEXT);
+            INSERT INTO trade_items VALUES ('ti_000', 1, 3);
+            INSERT INTO offers VALUES
+              ('ti_000', 'metro', NULL, 'in_stock'),
+              ('ti_000', 'plazavea', 1200, 'in_stock'),
+              ('ti_000', 'wong', 1500, 'in_stock');
+            """
+        )
+        result = read_chain_ranking(con, state, None, [], True, True)
+    assert [(row.retailer, row.total_cents, row.index_base_100) for row in result.items] == [
+        ("plazavea", 1200, 100.0),
+        ("wong", 1500, 125.0),
+        ("metro", None, None),
+    ]
+
+
 def test_ranking_requires_two_eligible_chains_for_base_100(market_snapshot: Path) -> None:
     with closing(sqlite3.connect(market_snapshot / "current" / "catalog.sqlite")) as con, con:
         con.execute(
@@ -637,6 +722,7 @@ def test_catalog_duel_counts_wins_and_uses_common_eligible_offers(market_snapsho
     assert (body["left_total_cents"], body["right_total_cents"], body["winner"], body["diff_pct"]) == (
         5650, 5900, "left", 4.42
     )
+    assert body["savings_pct"] == 4.24
     assert [r["trade_item_id"] for r in body["top_left_wins"]] == ["ti_000"]
     assert [r["trade_item_id"] for r in body["top_right_wins"]] == ["ti_001"]
     assert len(body["sample_rows"]) == 1
@@ -651,3 +737,17 @@ def test_catalog_duel_counts_wins_and_uses_common_eligible_offers(market_snapsho
     empty = client.get("/api/v1/compare/metro/wong?department=absent").json()
     assert empty["common_count"] == empty["left_total_cents"] == empty["right_total_cents"] == 0
     assert empty["winner"] == "tie" and empty["diff_pct"] == 0.0
+    assert empty["savings_pct"] == 0.0
+
+
+def test_catalog_duel_sample_prioritizes_largest_difference(market_snapshot: Path) -> None:
+    with closing(sqlite3.connect(market_snapshot / "current" / "catalog.sqlite")) as con, con:
+        con.execute(
+            "UPDATE offers SET selling_price_cents = 1000 WHERE retailer = 'metro' AND trade_item_id = 'ti_001'"
+        )
+    client = _catalog_client(market_snapshot)
+    path = "/api/v1/compare/plazavea/metro?department=ranking"
+    rows = client.get(f"{path}&top_n=3").json()["sample_rows"]
+    assert [r["trade_item_id"] for r in rows] == ["ti_001", "ti_000", "ti_002"]
+    assert [r["diff_cents"] for r in rows] == sorted((r["diff_cents"] for r in rows), reverse=True)
+    assert client.get(f"{path}&top_n=1").json()["sample_rows"] == rows[:1]

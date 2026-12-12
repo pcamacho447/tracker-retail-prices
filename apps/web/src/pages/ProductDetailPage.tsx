@@ -19,7 +19,7 @@ import { formatDateShort, formatPEN, formatUnitPrice, RETAILER_META } from "@/li
 import { buildProductJsonLd, getSiteOrigin, useDocumentMeta } from "@/lib/seo";
 import { DEFAULT_HOME_SEARCH } from "@/router";
 import { useAlertsStore } from "@/store/alertsStore";
-import { useBasketStore } from "@/store/basketStore";
+import { cardsToApiList, useBasketStore } from "@/store/basketStore";
 import { useFavoritesStore } from "@/store/favoritesStore";
 import { usePantryStore } from "@/store/pantryStore";
 
@@ -56,6 +56,7 @@ export function ProductDetailPage() {
   const { tradeItemId } = useParams({ from: "/producto/$tradeItemId" });
   const addItem = useBasketStore((s) => s.addItem);
   const setQty = useBasketStore((s) => s.setQty);
+  const cards = useBasketStore((s) => s.cards);
 
   const detailQuery = useQuery({
     queryKey: ["product-detail", tradeItemId],
@@ -79,9 +80,10 @@ export function ProductDetailPage() {
   const [alertInitialCents, setAlertInitialCents] = useState<number | undefined>(undefined);
 
   const loadedProduct = detailQuery.data;
+  const equivalentsParams = { exclude_self: true, cards_held: cardsToApiList(cards) };
   const equivalentsQuery = useQuery({
-    queryKey: ["product-equivalents", resolvedKey, { exclude_self: true }],
-    queryFn: () => fetchProductEquivalents(resolvedKey, { exclude_self: true }),
+    queryKey: ["product-equivalents", resolvedKey, equivalentsParams],
+    queryFn: () => fetchProductEquivalents(resolvedKey, equivalentsParams),
     enabled: Boolean(loadedProduct?.comparison_group_id),
   });
   const loadedMinSelling =

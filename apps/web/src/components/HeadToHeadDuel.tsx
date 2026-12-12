@@ -1,4 +1,4 @@
-import { useQuery } from "@tanstack/react-query";
+import { hashKey, useQuery } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
 import { ArrowLeftRight } from "lucide-react";
 import { useId, useState } from "react";
@@ -31,6 +31,7 @@ type DuelResult = {
   rightTotal: number;
   winner: CatalogDuelResponse["winner"];
   savings: number;
+  savingsPct: number;
   rows: Record<DuelFilter, DuelRow[]>;
   coverage?: {
     leftOnly: number;
@@ -45,6 +46,8 @@ const scopeActive = "border-[var(--ink)] bg-[var(--ink)] text-[var(--canvas)]";
 const scopeInactive = "border-[var(--hairline-strong)] text-[var(--ink)] hover:bg-[var(--surface-subtle)]";
 
 function catalogResult(data: CatalogDuelResponse): DuelResult {
+  const savings = Math.abs(data.left_total_cents - data.right_total_cents);
+  const highestTotal = Math.max(data.left_total_cents, data.right_total_cents);
   return {
     date: data.data_dt,
     commonCount: data.common_count,
@@ -54,7 +57,8 @@ function catalogResult(data: CatalogDuelResponse): DuelResult {
     leftTotal: data.left_total_cents,
     rightTotal: data.right_total_cents,
     winner: data.winner,
-    savings: Math.abs(data.left_total_cents - data.right_total_cents),
+    savings,
+    savingsPct: data.savings_pct ?? (highestTotal > 0 ? Math.round(savings * 10_000 / highestTotal) / 100 : 0),
     rows: { all: data.sample_rows, left: data.top_left_wins, right: data.top_right_wins },
   };
 }
@@ -72,6 +76,7 @@ function listResult(data: BasketCompareResponse): DuelResult {
     rightTotal: data.right_common_total_cents,
     winner: data.winner,
     savings: data.savings_cents,
+    savingsPct: data.savings_pct,
     rows: {
       all: [...data.common_items, ...data.left_only_items, ...data.right_only_items, ...data.neither_items],
       left: leftWins,
@@ -190,17 +195,21 @@ export function HeadToHeadDuel({ left, right, pair, search, onPairChange, onDepa
   onDepartmentChange: (department: string | undefined) => void;
 }) {
   const [filter, setFilter] = useState<DuelFilter>("all");
+  const scope = search.scope ?? "catalog";
+  const [page, setPage] = useState({ scope, department: search.department, topN: 12 });
+  const sameScope = page.scope === scope && page.department === search.department;
+  if (!sameScope) setPage({ scope, department: search.department, topN: 12 });
+  const topN = sameScope ? page.topN : 12;
   const items = useBasketStore((state) => state.items);
   const cards = useBasketStore((state) => state.cards);
   const includeListedUnknown = useBasketStore((state) => state.includeListedUnknown);
-  const scope = search.scope ?? "catalog";
   const cardsHeld = cardsToApiList(cards);
-  const catalogParams = {
+  const catalogFilters = {
     department: search.department,
     cards_held: cardsHeld,
     include_listed_unknown: includeListedUnknown,
-    top_n: 12,
   };
+  const catalogKey = ["catalog-duel", left, right, catalogFilters] as const;
   const listRequest = {
     left,
     right,
@@ -216,9 +225,11 @@ export function HeadToHeadDuel({ left, right, pair, search, onPairChange, onDepa
     enabled: scope === "catalog",
   });
   const catalogQuery = useQuery({
-    queryKey: ["catalog-duel", left, right, catalogParams],
-    queryFn: () => fetchCatalogDuel(left, right, catalogParams),
+    queryKey: [...catalogKey, topN],
+    queryFn: () => fetchCatalogDuel(left, right, { ...catalogFilters, top_n: topN }),
     enabled: scope === "catalog",
+    placeholderData: (previous, previousQuery) =>
+      previousQuery && hashKey(previousQuery.queryKey.slice(0, -1)) === hashKey(catalogKey) ? previous : undefined,
     select: catalogResult,
   });
   const listQuery = useQuery({
@@ -353,7 +364,9 @@ export function HeadToHeadDuel({ left, right, pair, search, onPairChange, onDepa
               </div>
               {scope === "catalog" ? (
                 <p className="text-xs text-[var(--ink-muted)]">
-                  {filter === "all" ? "Muestra de productos en común." : "Productos con mayor diferencia a favor de esta cadena."}
+                  {filter === "all"
+                    ? "Productos en común ordenados por mayor diferencia de precio."
+                    : "Productos con mayor diferencia a favor de esta cadena."}
                 </p>
               ) : null}
               {result.rows[filter].length > 0 ? (
@@ -375,6 +388,18 @@ export function HeadToHeadDuel({ left, right, pair, search, onPairChange, onDepa
               ) : (
                 <p className="py-4 text-sm text-[var(--ink-muted)]">Sin productos en este filtro.</p>
               )}
+              {scope === "catalog" && (topN < 50 || catalogQuery.isPlaceholderData) && result.commonCount > result.rows[filter].length ? (
+                <Button
+                  type="button"
+                  variant="secondary"
+                  aria-disabled={catalogQuery.isPlaceholderData || undefined}
+                  onClick={() => {
+                    if (!catalogQuery.isPlaceholderData) setPage({ ...page, topN: topN === 12 ? 25 : 50 });
+                  }}
+                >
+                  Ver más productos
+                </Button>
+              ) : null}
             </div>
           ) : null}
         </>
@@ -399,7 +424,9 @@ function DuelSummary({ result, left, right }: { result: DuelResult; left: Retail
               {result.winner === "tie" ? "Empate" : `${winner} tiene el menor total`}
             </h2>
             {result.savings > 0 ? (
-              <p className="price-num mt-1 text-sm font-semibold text-[var(--good)]">Ahorro de {formatPEN(result.savings)}</p>
+              <p className="price-num mt-1 text-sm font-semibold text-[var(--good)]">
+                Ahorro de {formatPEN(result.savings)} ({result.savingsPct}%)
+              </p>
             ) : null}
           </div>
           <WinShareBar left={left} right={right} result={result} />

@@ -324,7 +324,13 @@ export interface components {
             canonical_name: string;
             image_thumb_url?: string | null;
             selling_price_cents: number;
+            card_price_cents?: number | null;
+            card_program?: components["schemas"]["CardProgram"] | null;
+            /** @description Selling price or a lower price available with a held card. */
+            effective_price_cents?: number | null;
+            /** @description Regular selling price per comparison unit. */
             unit_price_pen: number;
+            /** @description Percentage above the cheapest effective unit price in the group, including discounts from held cards when applicable. */
             gap_vs_cheapest_pct: number;
             availability_status: components["schemas"]["AvailabilityStatus"];
         };
@@ -451,11 +457,13 @@ export interface components {
             winner: components["schemas"]["DuelWinner"];
             /** @description Absolute difference as a percentage of the cheaper total, or zero for an empty comparison. */
             diff_pct: number;
+            /** @description Absolute savings as a percentage of the more expensive total, or zero when neither total is positive. */
+            savings_pct?: number;
             /** @description Up to top_n left wins, largest absolute price difference first. */
             top_left_wins: components["schemas"]["CatalogDuelRow"][];
             /** @description Up to top_n right wins, largest absolute price difference first. */
             top_right_wins: components["schemas"]["CatalogDuelRow"][];
-            /** @description Up to top_n common products ordered by trade item ID. */
+            /** @description Up to top_n common products, largest absolute price difference first, with ties ordered by trade item ID. */
             sample_rows: components["schemas"]["CatalogDuelRow"][];
         };
     };
@@ -658,6 +666,7 @@ export interface operations {
             query?: {
                 /** @description Omit the requested trade item from the comparison group. */
                 exclude_self?: boolean;
+                cards_held?: components["schemas"]["CardProgram"][];
             };
             header?: never;
             path: {

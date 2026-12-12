@@ -139,6 +139,9 @@ class EquivalentItem(BaseModel):
     unit_price_pen: float
     gap_vs_cheapest_pct: float
     availability_status: AvailabilityStatus
+    card_price_cents: int | None = None
+    card_program: CardProgram | None = None
+    effective_price_cents: int | None = None
 
 
 class ProductEquivalentsResponse(BaseModel):
@@ -263,3 +266,4 @@ class CatalogDuelResponse(BaseModel):
     top_left_wins: list[CatalogDuelRow]
     top_right_wins: list[CatalogDuelRow]
     sample_rows: list[CatalogDuelRow]
+    savings_pct: float = 0.0

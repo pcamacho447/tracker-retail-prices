@@ -7,7 +7,7 @@ import json
 import re
 import sqlite3
 import time
-from typing import Annotated, Any, Literal
+from typing import Annotated, Any, Literal, get_args
 import uuid
 
 from fastapi import FastAPI, HTTPException, Query, Request, Response
@@ -59,6 +59,7 @@ RETAILER_MASK: dict[str, int] = {
 _AVAIL_ORDER = "CASE availability_status WHEN 'in_stock' THEN 0 WHEN 'listed_unknown' THEN 1 ELSE 2 END"
 _AVAILABILITY_RANK = {"in_stock": 0, "listed_unknown": 1, "out_of_stock": 2}
 _CARDS_HELD_QUERY = Query(default=[])
+_SUPPORTED_CARDS = frozenset(get_args(CardProgram))
 _RE_REQ_ID = re.compile(r"^[A-Za-z0-9._-]{1,64}$")
 
 
@@ -543,7 +544,12 @@ def create_app(
         return _etag_json_response(request, payload, state.snapshot_id)
 
     @app.get("/api/v1/products/{trade_item_id}/equivalents", response_model=ProductEquivalentsResponse)
-    def get_product_equivalents(request: Request, trade_item_id: str, exclude_self: bool = False) -> Response:
+    def get_product_equivalents(
+        request: Request,
+        trade_item_id: str,
+        exclude_self: bool = False,
+        cards_held: list[CardProgram] = _CARDS_HELD_QUERY,
+    ) -> Response:
         state, cat_con, _ = snap_mgr.get_connections()
         ti = _resolve_trade_item(cat_con, trade_item_id)
         resolved_id = str(ti["trade_item_id"])
@@ -565,9 +571,12 @@ def create_app(
             """
             SELECT cgi.trade_item_id, ti.slug, cgi.retailer, cgi.brand,
                    COALESCE(NULLIF(cgi.canonical_name, 'None'), ti.canonical_name) AS canonical_name,
-                   cgi.image_thumb_url, cgi.selling_price_cents, cgi.unit_price_pen, cgi.availability_status
+                   cgi.image_thumb_url, cgi.selling_price_cents, cgi.unit_price_pen, cgi.availability_status,
+                   o.card_price_cents, o.card_program
             FROM comparison_group_items cgi
             JOIN trade_items ti ON ti.trade_item_id = cgi.trade_item_id
+            LEFT JOIN offers o ON o.trade_item_id = cgi.trade_item_id AND o.retailer = cgi.retailer
+                              AND o.selling_price_cents = cgi.selling_price_cents
             WHERE cgi.comparison_group_id = ? AND cgi.unit_price_pen > 0
             ORDER BY cgi.rank_in_group
             """,
@@ -582,22 +591,41 @@ def create_app(
         for row in sorted(item_rows, key=lambda r: (stock_rank(r), r["selling_price_cents"])):
             unique.setdefault((row["trade_item_id"], row["retailer"]), row)
 
+        held = set(cards_held)
+        priced: list[tuple[sqlite3.Row, int, float]] = []
+        for row in unique.values():
+            selling_price = row["selling_price_cents"]
+            card_price = row["card_price_cents"]
+            effective_price = selling_price
+            effective_unit_price = row["unit_price_pen"]
+            if row["card_program"] in held and card_price is not None and 0 < card_price < selling_price:
+                effective_price = card_price
+                effective_unit_price = row["unit_price_pen"] * card_price / selling_price
+            priced.append((row, effective_price, effective_unit_price))
+
         ranked = sorted(
-            unique.values(),
-            key=lambda r: (r["availability_status"] == "out_of_stock", r["unit_price_pen"], r["trade_item_id"], r["retailer"]),
+            priced,
+            key=lambda entry: (
+                entry[0]["availability_status"] == "out_of_stock",
+                entry[2],
+                entry[0]["trade_item_id"],
+                entry[0]["retailer"],
+            ),
         )
         items: list[EquivalentItem] = []
-        if ranked and ranked[0]["availability_status"] != "out_of_stock":
-            min_unit_price = ranked[0]["unit_price_pen"]
+        if ranked and ranked[0][0]["availability_status"] != "out_of_stock":
+            min_unit_price = ranked[0][2]
             items = [
                 EquivalentItem.model_validate(
                     {
                         **dict(row),
+                        "card_program": row["card_program"] if row["card_program"] in _SUPPORTED_CARDS else None,
+                        "effective_price_cents": effective_price,
                         "rank_in_group": rank,
-                        "gap_vs_cheapest_pct": round((row["unit_price_pen"] - min_unit_price) / min_unit_price * 100.0, 2),
+                        "gap_vs_cheapest_pct": round((unit_price - min_unit_price) / min_unit_price * 100.0, 2),
                     }
                 )
-                for rank, row in enumerate(ranked, start=1)
+                for rank, (row, effective_price, unit_price) in enumerate(ranked, start=1)
                 if not exclude_self or row["trade_item_id"] != resolved_id
             ]
         payload = ProductEquivalentsResponse(

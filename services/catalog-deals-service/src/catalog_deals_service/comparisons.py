@@ -104,12 +104,12 @@ def read_chain_ranking(
         FROM basket
         LEFT JOIN coverage ON TRUE
         LEFT JOIN totals USING (retailer)
-        ORDER BY total_cents ASC, covered_items DESC, retailer ASC
+        ORDER BY total_cents IS NULL, total_cents ASC, covered_items DESC, retailer ASC
         """,
         params,
     ).fetchall()
     comparable_count = rows[0]["comparable_count"]
-    base_cents = rows[0]["total_cents"]
+    base_cents = next((row["total_cents"] for row in rows if row["total_cents"] is not None), None)
     return ChainRankingResponse(
         snapshot_id=state.snapshot_id,
         data_dt=state.data_dt,
@@ -119,9 +119,13 @@ def read_chain_ranking(
             ChainRankingItem(
                 retailer=row["retailer"],
                 covered_items=row["covered_items"],
-                coverage_pct=round(row["covered_items"] * 100.0 / comparable_count, 2),
+                coverage_pct=round(row["covered_items"] * 100.0 / comparable_count, 2) if comparable_count else 0.0,
                 total_cents=row["total_cents"],
-                index_base_100=round(row["total_cents"] * 100.0 / base_cents, 2) if base_cents else None,
+                index_base_100=(
+                    round(row["total_cents"] * 100.0 / base_cents, 2)
+                    if base_cents and row["total_cents"] is not None
+                    else None
+                ),
             )
             for row in rows
             if row["retailer"] is not None
@@ -167,7 +171,7 @@ def read_catalog_duel(
         ranked AS (
             SELECT *,
                    ROW_NUMBER() OVER (PARTITION BY winner ORDER BY diff_cents DESC, trade_item_id) AS win_rank,
-                   ROW_NUMBER() OVER (ORDER BY trade_item_id) AS sample_rank
+                   ROW_NUMBER() OVER (ORDER BY diff_cents DESC, trade_item_id ASC) AS sample_rank
             FROM outcomes
         )
         SELECT summary.*, ranked.*, ti.slug, ti.canonical_name, ti.brand, ti.image_thumb_url
@@ -180,6 +184,8 @@ def read_catalog_duel(
     ).fetchall()
     left_total, right_total = rows[0]["left_total_cents"], rows[0]["right_total_cents"]
     cheaper_total = min(left_total, right_total)
+    higher_total = max(left_total, right_total)
+    savings_cents = higher_total - cheaper_total
     left_wins: list[CatalogDuelRow] = []
     right_wins: list[CatalogDuelRow] = []
     sample: list[CatalogDuelRow] = []
@@ -207,7 +213,8 @@ def read_catalog_duel(
         left_total_cents=left_total,
         right_total_cents=right_total,
         winner="left" if left_total < right_total else "right" if right_total < left_total else "tie",
-        diff_pct=round(abs(left_total - right_total) * 100.0 / cheaper_total, 2) if cheaper_total else 0.0,
+        diff_pct=round(savings_cents * 100.0 / cheaper_total, 2) if cheaper_total else 0.0,
+        savings_pct=round(savings_cents * 100.0 / higher_total, 2) if higher_total > 0 else 0.0,
         top_left_wins=sorted(left_wins, key=lambda item: (-item.diff_cents, item.trade_item_id)),
         top_right_wins=sorted(right_wins, key=lambda item: (-item.diff_cents, item.trade_item_id)),
         sample_rows=sample,

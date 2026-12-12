@@ -32,8 +32,14 @@ export function EquivalentsSection({
         {items.slice(0, 6).map((item) => {
           const retailer = RETAILER_META[item.retailer];
           const id = item.trade_item_id || item.slug;
-          const unitPrice = formatUnitPrice(item.unit_price_pen, equivalents.comparison_unit);
           const gap = item.gap_vs_cheapest_pct;
+          const isCheapest = gap === 0;
+          const effectivePrice = item.effective_price_cents ?? item.selling_price_cents;
+          const appliedCard = effectivePrice < item.selling_price_cents ? item.card_program : null;
+          const effectiveUnitPrice = appliedCard && item.selling_price_cents > 0
+            ? item.unit_price_pen * (effectivePrice / item.selling_price_cents)
+            : item.unit_price_pen;
+          const unitPrice = formatUnitPrice(effectiveUnitPrice, equivalents.comparison_unit);
           return (
             <li key={`${id ?? item.canonical_name}-${item.retailer}`} className="flex flex-wrap items-center justify-between gap-x-6 gap-y-2 py-3">
               <div className="min-w-0">
@@ -42,6 +48,7 @@ export function EquivalentsSection({
                     {item.canonical_name}
                   </Link>
                 ) : <span className="text-sm font-semibold text-[var(--ink)]">{item.canonical_name}</span>}
+                {item.brand ? <span className="ml-2 text-xs text-[var(--ink-muted)]">{item.brand}</span> : null}
                 <p className="mt-1 flex items-center gap-1.5 text-xs text-[var(--ink-muted)]">
                   <span className={`size-1.5 rounded-full ${retailer.dotClass}`} aria-hidden="true" />
                   {retailer.label}
@@ -49,9 +56,14 @@ export function EquivalentsSection({
                 </p>
               </div>
               <div className="flex flex-wrap items-center gap-3">
-                <span className="price-pen text-sm font-semibold text-[var(--ink)]">{formatPEN(item.selling_price_cents)}</span>
+                <span className={`price-pen text-sm font-semibold ${isCheapest ? "text-[var(--good)]" : "text-[var(--ink)]"}`}>
+                  {formatPEN(effectivePrice)}
+                </span>
+                {appliedCard ? <span className="text-xs text-[var(--ink-muted)]">Con tarjeta {appliedCard}</span> : null}
                 {unitPrice ? <span className="price-num text-xs text-[var(--ink-muted)]">{unitPrice}</span> : null}
-                {Number.isFinite(gap) ? (
+                {isCheapest ? (
+                  <span className="text-xs font-semibold text-[var(--good)]">Menor precio unitario</span>
+                ) : Number.isFinite(gap) ? (
                   <span className="price-num text-xs text-[var(--ink-muted)]" title="Frente al menor precio unitario del grupo">
                     {gap > 0 ? "+" : ""}{Math.abs(gap) >= 1 ? Math.round(gap) : Number(gap.toFixed(1))}%
                   </span>
