@@ -22,14 +22,14 @@ export function ToggleSwitch({
       checked={checked}
       onCheckedChange={onCheckedChange}
       className={cn(
-        "relative inline-flex h-6 w-11 shrink-0 cursor-pointer items-center rounded-full border border-[var(--hairline-strong)] transition-colors",
-        checked ? "border-[var(--ink)] bg-[var(--ink)]" : "bg-[var(--surface-subtle)]",
+        "relative inline-flex h-6 w-11 shrink-0 cursor-pointer items-center rounded-full border transition-colors",
+        checked ? "border-accent-border bg-accent" : "border-muted bg-surface-subtle",
       )}
     >
       <Switch.Thumb
         className={cn(
-          "pointer-events-none block h-4 w-4 rounded-full bg-[var(--canvas)] transition-transform",
-          checked ? "translate-x-5" : "translate-x-0.5",
+          "pointer-events-none block h-4 w-4 rounded-full transition-transform",
+          checked ? "translate-x-5 bg-accent-ink" : "translate-x-0.5 bg-muted",
         )}
       />
     </Switch.Root>

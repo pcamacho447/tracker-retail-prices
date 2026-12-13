@@ -15,7 +15,9 @@ async function assertSeoAndRenderedMain(page: Page, expectedTitlePart: RegExp) {
   const canonical = await page
     .locator('link[rel="canonical"]')
     .getAttribute("href");
-  expect(canonical).toMatch(/^https?:\/\//);
+  const canonicalUrl = new URL(canonical ?? "");
+  expect(canonicalUrl.protocol).toMatch(/^https?:$/);
+  expect(canonicalUrl.pathname).toBe(new URL(page.url()).pathname);
 
   const mainText = ((await page.locator("main").textContent()) ?? "").trim();
   expect(mainText.length).toBeGreaterThan(20);
@@ -33,7 +35,12 @@ test.describe("Secondary routes & SEO basics", () => {
         name: "Ofertas y bajadas reales verificadas",
       }),
     ).toBeVisible();
-    await expect(page.locator("main article").first()).toBeVisible();
+    const offers = page.getByRole("region", {
+      name: "Ofertas verificadas y trampas",
+    });
+    await expect(
+      offers.getByRole("tabpanel").getByRole("article").first(),
+    ).toBeVisible();
     await assertSeoAndRenderedMain(page, /Ofertas.*CanastaPE$/);
 
     const min30Tab = page.getByRole("tab", { name: "Mínimo 30 días" });
@@ -50,7 +57,18 @@ test.describe("Secondary routes & SEO basics", () => {
   test("/ranking and /comparar/$pair render live basket index and head-to-head comparison", async ({
     page,
   }) => {
-    await page.goto("/ranking");
+    await page.goto("/ofertas");
+    const offersRankingNav = page.getByRole("navigation", {
+      name: "Ofertas y ranking",
+      exact: true,
+    });
+    const rankingLink = offersRankingNav.getByRole("link", {
+      name: "Ranking",
+      exact: true,
+    });
+    await rankingLink.click();
+    await expect(page).toHaveURL(/\/ranking$/);
+    await expect(rankingLink).toHaveAttribute("aria-current", "page");
 
     await expect(
       page.getByRole("heading", {
@@ -58,32 +76,33 @@ test.describe("Secondary routes & SEO basics", () => {
         name: "¿Qué supermercado está más barato hoy en Perú?",
       }),
     ).toBeVisible();
-    await expect(page.getByText("#1 Más barato hoy")).toBeVisible();
+    const index = page.getByRole("region", {
+      name: "Índice Base 100 de supermercados",
+    });
     await expect(
-      page.getByRole("heading", { name: "Comparativa de las 4 cadenas hoy" }),
+      index.getByRole("heading", { name: "Índice Base 100", exact: true }),
     ).toBeVisible();
-    await expect(
-      page.locator('section[aria-label="Tabla comparativa de cadenas"] .price-pen').first(),
-    ).toHaveText(/S\/\s*\d+\.\d{2}/);
+    const chainFilters = index.getByRole("button", { name: /^Filtrar ofertas de / });
+    await expect(chainFilters).toHaveCount(4);
+    const leader = chainFilters.filter({ hasText: "Más barato" }).first();
+    await expect(leader.getByText(/^S\/ [\d,]+\.\d{2}$/)).toBeVisible();
     await assertSeoAndRenderedMain(page, /Ranking diario \| CanastaPE$/);
 
     const compareLink = page
-      .locator('section[aria-label="Comparativas cara a cara"]')
-      .getByRole("link")
-      .first();
+      .getByRole("region", { name: "Comparativas cara a cara" })
+      .getByRole("link", { name: "PlazaVea vs Tottus", exact: true });
     await expect(compareLink).toBeVisible();
     await compareLink.click();
 
-    await expect(page).toHaveURL(/\/comparar\/[^/?#]+/);
+    await expect(page).toHaveURL(/\/comparar\/plaza-vea-vs-tottus$/);
     await expect(
       page.getByRole("heading", {
         level: 1,
         name: /comparativa de precios hoy/i,
       }),
     ).toBeVisible();
-    await expect(
-      page.locator('section[aria-label="Resultado cara a cara"] .price-pen').first(),
-    ).toHaveText(/S\/\s*\d+\.\d{2}/);
+    const duelResult = page.getByRole("region", { name: "Resultado cara a cara" });
+    await expect(duelResult.getByText(/^S\/ [\d,]+\.\d{2}$/)).toHaveCount(2);
     await assertSeoAndRenderedMain(page, /CanastaPE$/);
   });
 
@@ -103,14 +122,16 @@ test.describe("Secondary routes & SEO basics", () => {
     await expect(
       page.getByRole("heading", {
         level: 1,
-        name: new RegExp(`Precios de ${dept.label}`, "i"),
+        name: `Precios de ${dept.label} en supermercados del Perú`,
+        exact: true,
       }),
     ).toBeVisible();
     await expect(page.locator("main article").first()).toBeVisible();
     await expect(
       page.getByRole("heading", {
         level: 2,
-        name: new RegExp(`Preguntas frecuentes sobre ${dept.label}`, "i"),
+        name: `Preguntas frecuentes sobre ${dept.label}`,
+        exact: true,
       }),
     ).toBeVisible();
     await assertSeoAndRenderedMain(page, /CanastaPE$/);

@@ -93,6 +93,7 @@ export function buildWhatsAppSharePayload(
   data: BasketOptimizeResponse,
   origin: string,
   cards: PersistedBasketState["cards"],
+  { includeDelivery = false }: { includeDelivery?: boolean } = {},
 ): { text: string; shareUrl: string; whatsappUrl: string } {
   const itemMap: Record<string, PersistedBasketItem> = {};
   const now = new Date().toISOString();
@@ -139,11 +140,33 @@ export function buildWhatsAppSharePayload(
     lines.push("");
   }
 
-  lines.push(`*Total óptimo:* ${formatPEN(data.best_split.total_cents)}`);
-  if (data.savings_vs_best_single_cents > 0) {
-    lines.push(
-      `💰 *Ahorro vs mejor tienda única:* ${formatPEN(data.savings_vs_best_single_cents)}`,
-    );
+  if (includeDelivery) {
+    const { best_split: split, missing_items: missing, per_item_breakdown: priced } = data;
+    if (priced.length > 0) {
+      const totalLabel = missing.length > 0 ? "Subtotal con cobertura parcial" : "Total estimado";
+      lines.push(`*${totalLabel}:* ${formatPEN(split.net_total_cents ?? split.total_cents)}`);
+      if (split.delivery_cost_cents > 0) {
+        lines.push(`Incluye ${formatPEN(split.delivery_cost_cents)} de envío o movilidad adicional.`);
+      }
+    }
+    if (missing.length > 0) {
+      lines.push(`${priced.length} de ${priced.length + missing.length} productos cotizados.`);
+    } else if (
+      data.single_store_ranking.some((store) => store.complete) &&
+      data.split_recommended &&
+      data.net_savings_vs_best_single_cents > 0
+    ) {
+      lines.push(
+        `💰 *Ahorro neto frente a una tienda:* ${formatPEN(data.net_savings_vs_best_single_cents)}`,
+      );
+    }
+  } else {
+    lines.push(`*Total óptimo:* ${formatPEN(data.best_split.total_cents)}`);
+    if (data.savings_vs_best_single_cents > 0) {
+      lines.push(
+        `💰 *Ahorro vs mejor tienda única:* ${formatPEN(data.savings_vs_best_single_cents)}`,
+      );
+    }
   }
   lines.push("");
   lines.push(`Ver lista interactiva: ${shareUrl}`);

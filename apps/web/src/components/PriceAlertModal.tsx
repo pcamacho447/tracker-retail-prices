@@ -4,8 +4,10 @@ import { useEffect, useMemo, useState, type FormEvent } from "react";
 
 import type { Retailer } from "@/api/client";
 import { Button } from "@/components/ui/button";
+import { removePriceAlert, savePriceAlert } from "@/lib/alertActions";
 import { formatPEN, RETAILER_META } from "@/lib/format";
 import { useAlertsStore, type PriceAlert } from "@/store/alertsStore";
+import { useAuthStore } from "@/store/authStore";
 
 export type PriceAlertModalProps = {
   open: boolean;
@@ -31,8 +33,9 @@ export function PriceAlertModal({
   initialTargetCents,
 }: PriceAlertModalProps) {
   const allAlerts = useAlertsStore((s) => s.alerts);
-  const upsertAlert = useAlertsStore((s) => s.upsertAlert);
-  const removeAlert = useAlertsStore((s) => s.removeAlert);
+  const status = useAuthStore((s) => s.status);
+  const account = useAuthStore((s) => s.user);
+  const syncError = useAuthStore((s) => s.syncError);
 
   const productAlerts = useMemo(
     () => allAlerts.filter((a) => a.tradeItemId === tradeItemId),
@@ -56,6 +59,8 @@ export function PriceAlertModal({
   const [email, setEmail] = useState("");
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const [savedAlert, setSavedAlert] = useState<PriceAlert | null>(null);
+  const [pending, setPending] = useState<"save" | "delete" | null>(null);
+  const disabled = pending !== null || status === "syncing";
 
   useEffect(() => {
     if (!open) return;
@@ -73,7 +78,7 @@ export function PriceAlertModal({
     setEmail(useAlertsStore.getState().lastEmail);
     setErrorMsg(null);
     setSavedAlert(null);
-  }, [open, tradeItemId, initialTargetCents, currentMinCents, preset10Cents]);
+  }, [open, tradeItemId, initialTargetCents, currentMinCents, preset10Cents, account, status]);
 
   function applyPreset(cents: number) {
     if (cents <= 0) return;
@@ -81,8 +86,9 @@ export function PriceAlertModal({
     setErrorMsg(null);
   }
 
-  function handleSubmit(e: FormEvent<HTMLFormElement>) {
+  async function handleSubmit(e: FormEvent<HTMLFormElement>) {
     e.preventDefault();
+    if (disabled) return;
     setErrorMsg(null);
 
     const parsedPen = Number(priceInput.replace(",", "."));
@@ -100,20 +106,40 @@ export function PriceAlertModal({
       return;
     }
 
-    const trimmedEmail = email.trim();
-    if (!EMAIL_RE.test(trimmedEmail)) {
+    const trimmedEmail = status === "guest" ? email.trim() : "";
+    if (status === "guest" && !EMAIL_RE.test(trimmedEmail)) {
       setErrorMsg("Ingresa un correo electrónico válido.");
       return;
     }
 
-    const saved = upsertAlert({
-      tradeItemId,
-      productName,
-      targetPriceCents: targetCents,
-      retailer,
-      email: trimmedEmail,
-    });
-    setSavedAlert(saved);
+    setPending("save");
+    try {
+      const saved = await savePriceAlert({
+        tradeItemId,
+        productName,
+        targetPriceCents: targetCents,
+        retailer,
+        email: trimmedEmail,
+      });
+      if (saved) setSavedAlert(saved);
+    } catch {
+      setErrorMsg("No pudimos guardar la alerta. Intenta otra vez.");
+    } finally {
+      setPending(null);
+    }
+  }
+
+  async function handleDelete(alert: PriceAlert) {
+    if (disabled) return;
+    setErrorMsg(null);
+    setPending("delete");
+    try {
+      await removePriceAlert(alert);
+    } catch {
+      setErrorMsg("No pudimos eliminar la alerta. Intenta otra vez.");
+    } finally {
+      setPending(null);
+    }
   }
 
   return (
@@ -144,13 +170,19 @@ export function PriceAlertModal({
                   <span>Alerta guardada</span>
                 </div>
                 <p className="mt-2 text-[var(--ink-muted)]">
-                  Te avisaremos a <span className="font-medium text-[var(--ink)]">{savedAlert.email}</span> cuando{" "}
-                  <span className="font-medium text-[var(--ink)]">{savedAlert.productName}</span> baje de{" "}
+                  {savedAlert.remoteId ? "Guardada en tu cuenta." : "Guardada en este navegador."}{" "}
+                  La meta para{" "}
+                  <span className="font-medium text-[var(--ink)]">{savedAlert.productName}</span>{" es "}
                   <span className="price-num tabular-nums font-semibold text-[var(--ink)]">
                     {formatPEN(savedAlert.targetPriceCents)}
                   </span>
                   .
                 </p>
+                {!savedAlert.remoteId && savedAlert.email && (
+                  <p className="mt-1 text-[var(--ink-muted)]">
+                    Correo guardado <span className="font-medium text-[var(--ink)]">{savedAlert.email}</span>.
+                  </p>
+                )}
               </div>
               <Button
                 type="button"
@@ -181,6 +213,7 @@ export function PriceAlertModal({
                     {preset10Cents > 0 && (
                       <button
                         type="button"
+                        disabled={disabled}
                         onClick={() => applyPreset(preset10Cents)}
                         className="price-num tabular-nums inline-flex min-h-10 items-center rounded-md border border-[var(--hairline-strong)] bg-transparent px-3 text-xs font-medium text-[var(--ink)] hover:bg-[var(--surface-subtle)] cursor-pointer"
                       >
@@ -190,6 +223,7 @@ export function PriceAlertModal({
                     {preset15Cents > 0 && (
                       <button
                         type="button"
+                        disabled={disabled}
                         onClick={() => applyPreset(preset15Cents)}
                         className="price-num tabular-nums inline-flex min-h-10 items-center rounded-md border border-[var(--hairline-strong)] bg-transparent px-3 text-xs font-medium text-[var(--ink)] hover:bg-[var(--surface-subtle)] cursor-pointer"
                       >
@@ -199,6 +233,7 @@ export function PriceAlertModal({
                     {hasMin30dPreset && (
                       <button
                         type="button"
+                        disabled={disabled}
                         onClick={() => applyPreset(presetMin30dCents)}
                         className="price-num tabular-nums inline-flex min-h-10 items-center rounded-md border border-[var(--hairline-strong)] bg-transparent px-3 text-xs font-medium text-[var(--ink)] hover:bg-[var(--surface-subtle)] cursor-pointer"
                       >
@@ -220,6 +255,7 @@ export function PriceAlertModal({
                     type="number"
                     step="0.01"
                     inputMode="decimal"
+                    disabled={disabled}
                     value={priceInput}
                     onChange={(e) => {
                       setPriceInput(e.target.value);
@@ -238,6 +274,7 @@ export function PriceAlertModal({
                   </label>
                   <select
                     id="alert-retailer"
+                    disabled={disabled}
                     value={retailer}
                     onChange={(e) => setRetailer(e.target.value as "any" | Retailer)}
                     className="mt-1 block w-full min-h-11 rounded-md border border-[var(--hairline-strong)] bg-transparent px-3 text-sm text-[var(--ink)] focus:border-[var(--ink)] focus:outline-none price-num"
@@ -251,25 +288,28 @@ export function PriceAlertModal({
                   </select>
                 </div>
 
-                <div>
-                  <label
-                    htmlFor="alert-email"
-                    className="block text-sm font-medium text-[var(--ink)]"
-                  >
-                    Correo electrónico
-                  </label>
-                  <input
-                    id="alert-email"
-                    type="email"
-                    value={email}
-                    onChange={(e) => {
-                      setEmail(e.target.value);
-                      setErrorMsg(null);
-                    }}
-                    placeholder="tu@correo.com"
-                    className="mt-1 block w-full min-h-11 rounded-md border border-[var(--hairline-strong)] bg-transparent px-3 text-sm text-[var(--ink)] placeholder:text-[var(--ink-faint)] focus:border-[var(--ink)] focus:outline-none price-num"
-                  />
-                </div>
+                {status === "guest" && (
+                  <div>
+                    <label
+                      htmlFor="alert-email"
+                      className="block text-sm font-medium text-[var(--ink)]"
+                    >
+                      Correo electrónico
+                    </label>
+                    <input
+                      id="alert-email"
+                      type="email"
+                      disabled={disabled}
+                      value={email}
+                      onChange={(e) => {
+                        setEmail(e.target.value);
+                        setErrorMsg(null);
+                      }}
+                      placeholder="tu@correo.com"
+                      className="mt-1 block w-full min-h-11 rounded-md border border-[var(--hairline-strong)] bg-transparent px-3 text-sm text-[var(--ink)] placeholder:text-[var(--ink-faint)] focus:border-[var(--ink)] focus:outline-none price-num"
+                    />
+                  </div>
+                )}
 
                 {errorMsg && (
                   <p role="alert" className="text-xs font-medium text-[var(--bad)]">
@@ -277,12 +317,20 @@ export function PriceAlertModal({
                   </p>
                 )}
 
-                <p className="text-xs text-[var(--ink-muted)]">
-                  Sin contraseña ni registro. Guardamos tu alerta y te avisaremos apenas se active el servicio de notificaciones por correo.
-                </p>
+                {status === "syncing" ? (
+                  <p role="status" className="text-xs text-[var(--ink-muted)]">
+                    {syncError ? "Abre Cuenta para reintentar la sincronización." : "Sincronizando tu cuenta…"}
+                  </p>
+                ) : (
+                  <p className="text-xs text-[var(--ink-muted)]">
+                    {status === "guest" ? "Guardaremos tu alerta en este navegador." : "Guardaremos tu alerta en tu cuenta."}{" "}
+                    El envío de notificaciones por correo está pendiente de activación.
+                  </p>
+                )}
+                {pending === "delete" && <p role="status" className="text-xs text-[var(--ink-muted)]">Eliminando alerta…</p>}
 
-                <Button type="submit" className="w-full min-h-11">
-                  Guardar alerta
+                <Button type="submit" disabled={disabled} className="w-full min-h-11">
+                  {pending === "save" ? "Guardando alerta…" : "Guardar alerta"}
                 </Button>
               </form>
 
@@ -308,11 +356,14 @@ export function PriceAlertModal({
                             <p className="font-medium text-[var(--ink)]">
                               <span className="price-num tabular-nums">{formattedPrice}</span> · {retailerLabel}
                             </p>
-                            <p className="truncate text-[var(--ink-muted)]">{alert.email}</p>
+                            {!alert.remoteId && alert.email && (
+                              <p className="truncate text-[var(--ink-muted)]">{alert.email}</p>
+                            )}
                           </div>
                           <button
                             type="button"
-                            onClick={() => removeAlert(alert.id)}
+                            disabled={disabled}
+                            onClick={() => void handleDelete(alert)}
                             aria-label={`Eliminar alerta de ${formattedPrice} en ${retailerLabel}`}
                             className="inline-flex min-h-10 min-w-10 shrink-0 items-center justify-center rounded-md text-[var(--ink-muted)] hover:bg-[var(--surface-subtle)] hover:text-[var(--bad)] cursor-pointer"
                           >

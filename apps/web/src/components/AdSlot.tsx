@@ -45,7 +45,7 @@ export function AdSlot({ slotId, variant, className }: AdSlotProps) {
       data-ad-slot-variant={variant}
       className={cn(
         "border-y border-[var(--hairline)] py-3",
-        VARIANT_CLASSES[variant],
+        VARIANT_CLASSES[!isRealAd && variant === "mid-detail" ? "in-feed" : variant],
         className,
       )}
     >

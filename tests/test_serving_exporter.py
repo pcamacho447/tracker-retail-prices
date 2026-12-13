@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+from contextlib import closing
 from datetime import date, datetime, timedelta, UTC
 import json
 from pathlib import Path
@@ -308,9 +309,17 @@ def test_typesense_sync_mocked(tmp_path: Path) -> None:
     res = export_snapshot(cfg)
 
     calls: list[tuple[str, str]] = []
+    facets: dict[str, dict] = {}
+    docs: dict[str, dict] = {}
 
     def fake_req(base_url, api_key, method, path, body=None, content_type="application/json"):
         calls.append((method, path))
+        if method == "POST" and path == "/collections":
+            facets.update({field["name"]: field for field in json.loads(body)["fields"] if field.get("facet")})
+        if method == "POST" and "/documents/import" in path:
+            for line in body.splitlines():
+                doc = json.loads(line)
+                docs[doc["trade_item_id"]] = doc
         if method == "GET" and path == "/collections":
             return 200, json.dumps([{"name": "trade_items_old"}])
         return 200, "{}"
@@ -325,6 +334,75 @@ def test_typesense_sync_mocked(tmp_path: Path) -> None:
         )
     assert ts_res["docs_indexed"] == 25
     assert any(m == "PUT" and p == "/aliases/trade_items_current" for m, p in calls)
+    assert facets["card_programs"]["type"] == "string[]"
+    assert facets["has_fake_discount"]["type"] == "bool"
+    assert docs["ti_002"]["card_programs"] == ["Cencosud"]
+    assert docs["ti_002"]["has_fake_discount"] is False
+    assert docs["ti_000"]["card_programs"] == []
+
+
+def test_export_comparison_group_uses_available_unique_offers_and_raw_name(tmp_path: Path) -> None:
+    data_dir, out_dir = tmp_path / "data", tmp_path / "serving"
+    target_dt = _write_synthetic_lakehouse(data_dir)
+    tablas = data_dir / "tablas"
+    bronze = data_dir / "bronze" / f"dt={target_dt}"
+    suspect_sku = "metro_002_duplicate"
+    copies = (
+        (tablas / "identidad" / "bridge_sku_trade_item_vigente.parquet", {"bridge_id": 101}),
+        (tablas / "productos" / "2026-12.parquet", {}),
+        (tablas / "fichas" / "fichas.parquet", {}),
+        (tablas / "precios" / f"dt={target_dt}.parquet", {"selling_price": 10.0, "card_price": 8.0}),
+        (bronze / "retailer=metro" / "part-000.parquet", {"availability_status": "listed_unknown"}),
+    )
+    for path, overrides in copies:
+        table = pq.ParquetFile(path).read()
+        rows = table.to_pylist()
+        if path.parent.name == "precios":
+            next(r for r in rows if r["sku_id"] == "wong_002")["list_price"] = 60.0
+        original = next(r for r in rows if r["sku_id"] == "metro_002")
+        rows.append({**original, **overrides, "sku_id": suspect_sku})
+        pq.write_table(pa.Table.from_pylist(rows, schema=table.schema), path)
+
+    for path, key, value, changes in (
+        (bronze / "retailer=plazavea" / "part-000.parquet", "sku_id", "plazavea_000",
+         {"availability_status": "out_of_stock"}),
+        (tablas / "identidad" / "dim_trade_item.parquet", "trade_item_id", "ti_002",
+         {"commercial_description": None}),
+    ):
+        table = pq.ParquetFile(path).read()
+        rows = table.to_pylist()
+        next(r for r in rows if r[key] == value).update(changes)
+        pq.write_table(pa.Table.from_pylist(rows, schema=table.schema), path)
+
+    res = export_snapshot(
+        ExporterConfig(
+            data_dir=data_dir, out_dir=out_dir, config_dir=Path("config"), skip_typesense=True, gates=_test_gates()
+        )
+    )
+    with closing(sqlite3.connect(res.release_dir / "catalog.sqlite")) as con:
+        selected = con.execute(
+            """SELECT canonical_name, selling_price_cents, availability_status
+               FROM comparison_group_items WHERE trade_item_id = 'ti_002' AND retailer = 'metro'"""
+        ).fetchall()
+        assert selected == [("Producto Prueba 002", 2100, "in_stock")]
+        assert con.execute(
+            "SELECT MIN(unit_price_pen), SUM(availability_status = 'out_of_stock') FROM comparison_group_items"
+        ).fetchone() == (4.0, 0)
+        assert con.execute("SELECT min_unit_price_pen FROM comparison_groups").fetchone() == (4.0,)
+        cards, fake = con.execute(
+            "SELECT card_programs, has_fake_discount FROM trade_items WHERE trade_item_id = 'ti_002'"
+        ).fetchone()
+        assert json.loads(cards) == ["Cencosud"]
+        assert fake == 1
+        assert con.execute(
+            """SELECT sku_id, selling_price_cents, availability_status
+               FROM offers WHERE trade_item_id = 'ti_002' AND retailer = 'metro'"""
+        ).fetchone() == ("metro_002", 2100, "in_stock")
+    with closing(sqlite3.connect(res.release_dir / "basket.sqlite")) as con:
+        assert con.execute(
+            """SELECT sku_id, selling_price_cents, availability_status
+               FROM basket_offers WHERE trade_item_id = 'ti_002' AND retailer = 'metro'"""
+        ).fetchone() == ("metro_002", 2100, "in_stock")
 
 
 def test_export_missing_data_dir_raises_clear_error(tmp_path: Path) -> None:

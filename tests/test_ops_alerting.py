@@ -117,6 +117,9 @@ def test_makefile_obs_targets_and_serving_mypy() -> None:
     assert ".config/retail-intel-pe/env" in obs_up_block
     assert "docker compose -f docker-compose.serving.yml --profile obs up -d" in obs_up_block
 
+    serving_up_block = makefile.split("serving-up:", 1)[1].split("\n\n", 1)[0]
+    assert ".config/retail-intel-pe/env" in serving_up_block
+
     obs_down_block = makefile.split("serving-obs-down:", 1)[1].split("\n\n", 1)[0]
     assert "docker compose -f docker-compose.serving.yml --profile obs stop grafana prometheus alertmanager alert-bridge" in obs_down_block
 
@@ -136,3 +139,34 @@ def test_ci_workflow_yaml_contains_all_expected_jobs() -> None:
     ci_cfg = yaml.safe_load((ROOT_DIR / ".github" / "workflows" / "ci.yml").read_text(encoding="utf-8"))
     jobs = set(ci_cfg.get("jobs", {}).keys())
     assert {"lint-py", "pytest", "pg-integration", "rust", "serving", "web"}.issubset(jobs)
+
+
+def test_account_compose_persists_database_without_publishing_account_port() -> None:
+    yaml = pytest.importorskip("yaml")
+
+    compose = yaml.safe_load((ROOT_DIR / "docker-compose.serving.yml").read_text(encoding="utf-8"))
+    services = compose["services"]
+    account = services["user-account-service"]
+    assert "ports" not in account
+    assert "user_data:/data" in account["volumes"]
+    assert "user_data" in compose["volumes"]
+    assert account["environment"]["ACCOUNT_DB_PATH"] == "/data/accounts.sqlite"
+    assert account["environment"]["JWT_SECRET"] == "${JWT_SECRET:-}"
+    assert account["environment"]["COOKIE_SECURE"] == "${COOKIE_SECURE:-true}"
+    for service in ("nginx", "prometheus"):
+        assert services[service]["depends_on"]["user-account-service"]["condition"] == "service_healthy"
+
+
+def test_nginx_account_routes_disable_cache_and_throttle_credentials() -> None:
+    nginx = (ROOT_DIR / "ops/serving/nginx.conf").read_text(encoding="utf-8")
+    public_proxy = nginx.index("location ^~ /api/v1/ {")
+    for location in ("= /api/v1/account/health", "^~ /api/v1/auth/", "^~ /api/v1/account/"):
+        declaration = f"location {location} {{"
+        assert nginx.index(declaration) < public_proxy
+        block = nginx.split(declaration, 1)[1].split("}", 1)[0]
+        assert "proxy_cache off;" in block
+        assert 'add_header Cache-Control "no-store, private" always;' in block
+        assert "proxy_pass http://account_api;" in block
+    assert "/api/v1/auth/login" in nginx and "/api/v1/auth/register" in nginx
+    assert "zone=auth_limit:10m rate=2r/s;" in nginx
+    assert "limit_req zone=auth_limit" in nginx

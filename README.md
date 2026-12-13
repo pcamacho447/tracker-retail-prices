@@ -175,6 +175,10 @@ erDiagram
 - **Frontend SPA y Gateway ([`apps/web/`](apps/web/), [`docker-compose.serving.yml`](docker-compose.serving.yml), [`ops/serving/nginx.conf`](ops/serving/nginx.conf)):** React 19 + Tailwind v4, gráfico bursátil de evolución de precios y *Mi Lista Inteligente* persistida en `localStorage`, servido en `http://127.0.0.1:8080`.
 - **Observabilidad (`--profile obs`):** métricas Prometheus por proceso (`/metrics`), 4 reglas de alerta en [`ops/serving/alert_rules.yml`](ops/serving/alert_rules.yml) (`:9090`) y dashboard Grafana provisionado en [`ops/serving/grafana/dashboards/cse-serving-overview.json`](ops/serving/grafana/dashboards/cse-serving-overview.json) (`:3000`).
 
+El servicio de cuentas guarda su base SQLite en el volumen `user_data`. Antes de arrancar el stack, genera un `JWT_SECRET` único con `openssl rand -hex 32` y guárdalo en el entorno del proceso o en `~/.config/retail-intel-pe/env`. El servicio exige un secreto de al menos 32 caracteres.
+
+Para desarrollo por HTTP local, configura `COOKIE_SECURE=false`. En un despliegue HTTPS con terminación TLS externa, configura `ACCOUNT_PUBLIC_ORIGIN` con el origen público completo, por ejemplo `https://canastape.pe`, y usa el valor predeterminado `COOKIE_SECURE=true`.
+
 ```bash
 make serving-setup && make serving-up && make serving-publish && make serving-obs-up
 make verify-serving && make verify-web

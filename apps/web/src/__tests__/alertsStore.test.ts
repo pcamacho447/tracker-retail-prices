@@ -183,4 +183,22 @@ describe("alertsStore", () => {
     const fallbackEmail = migrateAlertsState({ alerts: [], lastEmail: 123 }, 1);
     expect(fallbackEmail.lastEmail).toBe("");
   });
+
+  it("preserves v2 alert identities and sync states", () => {
+    const statuses = ["local_saved", "synced", "triggered", "paused"] as const;
+    const alerts = statuses.map((status, index) => ({
+      id: `local_${index}`,
+      remoteId: index === 0 ? undefined : `remote_${index}`,
+      tradeItemId: `ti_${index}`,
+      productName: "Arroz",
+      targetPriceCents: 500,
+      retailer: "any",
+      email: "",
+      createdAt: "2026-12-10T00:00:00Z",
+      status,
+    }));
+
+    expect(migrateAlertsState({ alerts }, 2).alerts).toEqual(alerts);
+    expect(useAlertsStore.persist.getOptions().version).toBe(2);
+  });
 });

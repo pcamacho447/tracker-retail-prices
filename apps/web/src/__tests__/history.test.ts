@@ -3,12 +3,27 @@ import { describe, expect, it } from "vitest";
 import {
   buildDailyHistorySeries,
   buildStoreBarData,
+  clipHistoryEvents,
   computeRetailerPeriodStats,
   computeYDomain,
   slicePointsLastDays,
 } from "@/lib/history";
 
 describe("history helpers", () => {
+  it("clips overlapping price spans to the selected window anchored at the catalog date", () => {
+    const events = [
+      { retailer: "metro" as const, valid_from: "2026-11-01", valid_to: "2026-12-02", selling_price_cents: 1200 },
+      { retailer: "plazavea" as const, valid_from: "2026-11-15", valid_to: "2026-11-30", selling_price_cents: 1300 },
+      { retailer: "wong" as const, valid_from: "2026-12-06", valid_to: "2026-12-10", selling_price_cents: 1100 },
+    ];
+
+    const points = buildDailyHistorySeries(clipHistoryEvents(events, "2026-12-07", 7));
+    expect(points.activeRetailers).toEqual(["metro", "wong"]);
+    expect(points.points).toHaveLength(7);
+    expect(points.points[0]).toMatchObject({ dt: "2026-12-01", metro: 12 });
+    expect(points.points.at(-1)).toMatchObject({ dt: "2026-12-07", wong: 11 });
+  });
+
   it("expands RLE spans day-by-day, tracks changedDates, and computes zoomed Y domain", () => {
     const events = [
       {
@@ -80,6 +95,16 @@ describe("history helpers", () => {
     expect(bars[1].todayPen).toBe(99.9);
     expect(bars[1].median30dPen).toBe(209.9);
     expect(bars[1].maxPen).toBe(209.9);
+    expect(buildStoreBarData([{
+      retailer: "wong",
+      sku_id: "1",
+      raw_name: "Gin",
+      availability_status: "in_stock",
+      selling_price_cents: 9990,
+      median_30d_cents: 20990,
+      promo_raw_labels: [],
+      is_fake_discount: false,
+    }], []).at(0)).toMatchObject({ todayPen: 99.9, median30dPen: 209.9, minPen: null, maxPen: null });
   });
 
   it("detects card-only variations and tightly zooms sub-1-sol Y domains", () => {

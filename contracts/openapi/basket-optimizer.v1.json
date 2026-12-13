@@ -3,7 +3,7 @@
   "info": {
     "title": "Basket Optimizer Service API",
     "version": "1.0.0",
-    "description": "Single-store ranking and multi-store split optimizer with exact integer-cent non-stackable promo/card evaluation."
+    "description": "Single-store ranking, multi-store split optimization with delivery costs, and head-to-head basket comparison with exact integer-cent non-stackable promo/card evaluation."
   },
   "servers": [
     {"url": "/"}
@@ -52,6 +52,37 @@
             "content": {
               "application/json": {
                 "schema": {"$ref": "#/components/schemas/BasketOptimizeResponse"}
+              }
+            }
+          },
+          "422": {"$ref": "#/components/responses/ValidationError"},
+          "503": {"$ref": "#/components/responses/ServiceUnavailable"}
+        }
+      }
+    },
+    "/api/v1/basket/compare": {
+      "post": {
+        "operationId": "compareBasket",
+        "summary": "Compare a shopping basket at two different supermarkets",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {"$ref": "#/components/schemas/BasketCompareRequest"}
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Basket comparison with the winner and savings based on items available at both supermarkets.",
+            "headers": {
+              "X-Request-ID": {"$ref": "#/components/headers/XRequestID"},
+              "X-Snapshot-Version": {"$ref": "#/components/headers/XSnapshotVersion"},
+              "Cache-Control": {"schema": {"type": "string", "const": "no-store"}}
+            },
+            "content": {
+              "application/json": {
+                "schema": {"$ref": "#/components/schemas/BasketCompareResponse"}
               }
             }
           },
@@ -129,7 +160,35 @@
           },
           "include_listed_unknown": {"type": "boolean", "default": true},
           "max_stores": {"type": "integer", "minimum": 1, "maximum": 4, "default": 2},
-          "suggest_substitutes": {"type": "boolean", "default": true}
+          "suggest_substitutes": {"type": "boolean", "default": true},
+          "delivery_cost_per_extra_store_cents": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 100000,
+            "default": 0,
+            "description": "Cost for each supermarket after the first, counting only supermarkets used in the split."
+          }
+        }
+      },
+      "BasketCompareRequest": {
+        "type": "object",
+        "required": ["left", "right", "items"],
+        "description": "The left and right retailers must be different. Duplicate item IDs are merged before pricing.",
+        "properties": {
+          "left": {"$ref": "#/components/schemas/Retailer"},
+          "right": {"$ref": "#/components/schemas/Retailer"},
+          "items": {
+            "type": "array",
+            "minItems": 1,
+            "maxItems": 60,
+            "items": {"$ref": "#/components/schemas/BasketItemInput"}
+          },
+          "cards_held": {
+            "type": "array",
+            "items": {"$ref": "#/components/schemas/CardProgram"},
+            "default": []
+          },
+          "include_listed_unknown": {"type": "boolean", "default": true}
         }
       },
       "NextTierHint": {
@@ -209,7 +268,8 @@
         "type": "object",
         "required": [
           "snapshot_id", "data_dt", "single_store_ranking", "best_split",
-          "savings_vs_best_single_cents", "per_item_breakdown", "missing_items"
+          "savings_vs_best_single_cents", "net_savings_vs_best_single_cents", "split_recommended",
+          "per_item_breakdown", "missing_items"
         ],
         "properties": {
           "snapshot_id": {"type": "string"},
@@ -217,15 +277,73 @@
           "single_store_ranking": {"type": "array", "items": {"$ref": "#/components/schemas/SingleStoreSummary"}},
           "best_split": {
             "type": "object",
-            "required": ["stores", "total_cents"],
+            "required": ["stores", "total_cents", "delivery_cost_cents", "net_total_cents"],
             "properties": {
               "stores": {"type": "array", "items": {"$ref": "#/components/schemas/Retailer"}},
-              "total_cents": {"type": "integer"}
+              "total_cents": {"type": "integer", "description": "Merchandise subtotal."},
+              "delivery_cost_cents": {"type": "integer", "default": 0},
+              "net_total_cents": {"type": "integer", "description": "Merchandise subtotal plus delivery cost."}
             }
           },
           "savings_vs_best_single_cents": {"type": "integer"},
+          "net_savings_vs_best_single_cents": {
+            "type": "integer",
+            "description": "Merchandise savings versus the best single store minus delivery cost. May be negative when the split covers more items than any single store."
+          },
+          "split_recommended": {"type": "boolean", "description": "True when the selected split uses multiple stores and net savings are positive."},
           "per_item_breakdown": {"type": "array", "items": {"$ref": "#/components/schemas/LineBreakdown"}},
           "missing_items": {"type": "array", "items": {"$ref": "#/components/schemas/MissingItem"}}
+        }
+      },
+      "BasketCompareWinner": {
+        "type": "string",
+        "enum": ["left", "right", "tie"]
+      },
+      "BasketCompareItem": {
+        "type": "object",
+        "required": [
+          "trade_item_id", "qty", "slug", "canonical_name", "left_cents", "right_cents",
+          "left_mechanism", "right_mechanism", "winner", "diff_cents"
+        ],
+        "properties": {
+          "trade_item_id": {"type": "string"},
+          "qty": {"type": "integer", "description": "Combined quantity for this item ID."},
+          "slug": {"type": ["string", "null"]},
+          "canonical_name": {"type": ["string", "null"]},
+          "left_cents": {"type": ["integer", "null"], "description": "Left store line total when the item is available."},
+          "right_cents": {"type": ["integer", "null"], "description": "Right store line total when the item is available."},
+          "left_mechanism": {"type": ["string", "null"], "enum": ["normal", "card", "promo", null]},
+          "right_mechanism": {"type": ["string", "null"], "enum": ["normal", "card", "promo", null]},
+          "winner": {
+            "description": "Cheaper retailer or tie for an item available at both stores. Null for other items.",
+            "anyOf": [{"$ref": "#/components/schemas/BasketCompareWinner"}, {"type": "null"}]
+          },
+          "diff_cents": {"type": ["integer", "null"], "description": "Absolute difference in line totals for an item available at both stores."}
+        }
+      },
+      "BasketCompareResponse": {
+        "type": "object",
+        "required": [
+          "snapshot_id", "data_dt", "left", "right", "common_items", "left_only_items", "right_only_items",
+          "neither_items", "left_common_total_cents", "right_common_total_cents", "winner", "savings_cents", "savings_pct"
+        ],
+        "properties": {
+          "snapshot_id": {"type": "string"},
+          "data_dt": {"type": "string", "format": "date"},
+          "left": {"$ref": "#/components/schemas/Retailer"},
+          "right": {"$ref": "#/components/schemas/Retailer"},
+          "common_items": {"type": "array", "items": {"$ref": "#/components/schemas/BasketCompareItem"}},
+          "left_only_items": {"type": "array", "items": {"$ref": "#/components/schemas/BasketCompareItem"}},
+          "right_only_items": {"type": "array", "items": {"$ref": "#/components/schemas/BasketCompareItem"}},
+          "neither_items": {"type": "array", "items": {"$ref": "#/components/schemas/BasketCompareItem"}},
+          "left_common_total_cents": {"type": "integer"},
+          "right_common_total_cents": {"type": "integer"},
+          "winner": {"$ref": "#/components/schemas/BasketCompareWinner"},
+          "savings_cents": {"type": "integer", "description": "Absolute difference between the two common-item subtotals."},
+          "savings_pct": {
+            "type": "number",
+            "description": "Common-item savings as a percentage of the higher common-item subtotal. Zero when there are no common items."
+          }
         }
       }
     }

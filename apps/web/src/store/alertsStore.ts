@@ -1,6 +1,7 @@
 import { create } from "zustand";
 import { persist } from "zustand/middleware";
 
+import type { AccountPriceAlert } from "@/api/account";
 import type { Retailer } from "@/api/client";
 import { ALL_RETAILERS } from "@/lib/format";
 
@@ -12,7 +13,8 @@ export type PriceAlert = {
   retailer: "any" | Retailer;
   email: string;
   createdAt: string;
-  status: "local_saved";
+  status: "local_saved" | "synced" | "triggered" | "paused";
+  remoteId?: string;
 };
 
 export type UpsertPriceAlertInput = {
@@ -30,6 +32,7 @@ export type PersistedAlertsState = {
 
 export type AlertsStore = PersistedAlertsState & {
   upsertAlert: (input: UpsertPriceAlertInput) => PriceAlert;
+  saveRemoteAlert: (remote: AccountPriceAlert, localId?: string) => PriceAlert;
   removeAlert: (id: string) => void;
   clearAlerts: () => void;
 };
@@ -52,7 +55,7 @@ function isValidRetailer(value: unknown): value is "any" | Retailer {
 
 export function migrateAlertsState(
   persisted: unknown,
-  _version: number,
+  version: number,
 ): PersistedAlertsState {
   if (!persisted || typeof persisted !== "object") {
     return { alerts: [], lastEmail: "" };
@@ -73,12 +76,14 @@ export function migrateAlertsState(
     const email = typeof obj.email === "string" ? obj.email.trim() : "";
     const rawCents = Number(obj.targetPriceCents);
     const targetPriceCents = Math.round(rawCents);
+    const status = obj.status;
+    const remoteId = typeof obj.remoteId === "string" ? obj.remoteId.trim() : "";
 
-    if (!tradeItemId || !productName || !email) continue;
+    if (!tradeItemId || !productName || (version < 2 && status === "local_saved" && !email)) continue;
     if (!Number.isFinite(rawCents) || targetPriceCents <= 0) continue;
     if (!isValidRetailer(obj.retailer)) continue;
     if (typeof obj.createdAt !== "string") continue;
-    if (obj.status !== "local_saved") continue;
+    if (status !== "local_saved" && status !== "synced" && status !== "triggered" && status !== "paused") continue;
 
     const id =
       typeof obj.id === "string" && obj.id.trim().length > 0
@@ -93,7 +98,8 @@ export function migrateAlertsState(
       retailer: obj.retailer,
       email,
       createdAt: obj.createdAt,
-      status: "local_saved",
+      status,
+      ...(remoteId ? { remoteId } : {}),
     });
   }
 
@@ -102,6 +108,20 @@ export function migrateAlertsState(
   return {
     alerts: cleanAlerts,
     lastEmail,
+  };
+}
+
+export function mapRemoteAlert(remote: AccountPriceAlert, local?: PriceAlert): PriceAlert {
+  return {
+    id: local?.id ?? remote.alert_id,
+    remoteId: remote.alert_id,
+    tradeItemId: remote.trade_item_id,
+    productName: remote.product_name,
+    targetPriceCents: remote.target_price_cents,
+    retailer: remote.retailer,
+    email: local?.email ?? "",
+    createdAt: local?.createdAt ?? remote.created_at,
+    status: remote.is_active === false ? "paused" : remote.last_triggered_at ? "triggered" : "synced",
   };
 }
 
@@ -132,14 +152,15 @@ export const useAlertsStore = create<AlertsStore>()(
               targetPriceCents,
               retailer: input.retailer,
               email,
-              createdAt,
-              status: "local_saved",
+              createdAt: existing.createdAt,
+              status: existing.status,
+              remoteId: existing.remoteId,
             };
             const nextAlerts = [...state.alerts];
             nextAlerts[existingIndex] = savedAlert;
             return {
               alerts: nextAlerts,
-              lastEmail: email,
+              lastEmail: email || state.lastEmail,
             };
           }
 
@@ -155,10 +176,23 @@ export const useAlertsStore = create<AlertsStore>()(
           };
           return {
             alerts: [...state.alerts, savedAlert],
-            lastEmail: email,
+            lastEmail: email || state.lastEmail,
           };
         });
 
+        return savedAlert;
+      },
+      saveRemoteAlert: (remote, localId) => {
+        let savedAlert!: PriceAlert;
+        set((state) => {
+          const existing = state.alerts.find((alert) => alert.id === localId || alert.remoteId === remote.alert_id)
+            ?? state.alerts.find((alert) => alert.tradeItemId === remote.trade_item_id && alert.retailer === remote.retailer);
+          savedAlert = mapRemoteAlert(remote, existing);
+          const alerts = existing
+            ? state.alerts.map((alert) => alert.id === existing.id ? savedAlert : alert)
+            : [...state.alerts, savedAlert];
+          return { alerts };
+        });
         return savedAlert;
       },
       removeAlert: (id) =>
@@ -169,7 +203,7 @@ export const useAlertsStore = create<AlertsStore>()(
     }),
     {
       name: "canastape-alerts",
-      version: 1,
+      version: 2,
       migrate: migrateAlertsState,
       partialize: (s) => ({
         alerts: s.alerts,

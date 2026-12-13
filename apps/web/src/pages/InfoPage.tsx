@@ -15,7 +15,7 @@ const SECTION_META: Record<InfoSection, { title: string; description: string }> 
   privacidad: {
     title: "Política de Privacidad",
     description:
-      "Política de privacidad de CanastaPE: sin registro, almacenamiento local y cumplimiento de la Ley N.° 29733.",
+      "Cómo guarda CanastaPE tus datos en el navegador y qué se sincroniza al usar una cuenta.",
   },
   terminos: {
     title: "Términos de Uso",
@@ -153,18 +153,24 @@ export function InfoPage({ section }: { section: InfoSection }) {
                 Política de Privacidad
               </h1>
               <p className="text-sm leading-7 text-[var(--ink-muted)]">
-                En CanastaPE puedes comparar precios y armar tu lista sin crear cuentas ni entregar
-                datos personales.
+                Puedes comparar precios y armar tu lista como invitado. Si creas una cuenta,
+                puedes guardar listas y sincronizar tus datos.
               </p>
             </header>
 
             <section className="space-y-2 border-t border-[var(--hairline)] pt-6 text-sm leading-7">
               <h2 className="text-base font-semibold text-[var(--ink)]">
-                Sin registro ni perfiles personales
+                Modo invitado y cuenta opcional
               </h2>
               <p className="text-[var(--ink-muted)]">
                 No solicitamos nombre, correo electrónico, documento de identidad ni datos bancarios
                 para usar el buscador ni el optimizador de canasta.
+              </p>
+              <p className="text-[var(--ink-muted)]">
+                La cuenta usa tu correo, una contraseña almacenada como hash y un nombre opcional.
+                Al ingresar, la lista, los favoritos, la despensa, las alertas y los programas de
+                tarjetas de invitado se pueden incorporar a tu cuenta. Guardamos tu sesión en una
+                cookie técnica que se elimina al cerrar sesión.
               </p>
             </section>
 
@@ -173,11 +179,12 @@ export function InfoPage({ section }: { section: InfoSection }) {
                 Almacenamiento local (localStorage) y enlaces compartidos
               </h2>
               <p className="text-[var(--ink-muted)]">
-                Tu lista de compras y preferencias de tarjetas se guardan únicamente en el
-                almacenamiento local de tu navegador (<code className="text-[var(--ink)]">canastape-basket</code>),
-                almacenando identificadores de producto y cantidades sin guardar precios estáticos.
-                Cuando eliges compartir tu lista por WhatsApp o copiar el enlace, la URL generada
-                contiene solo los identificadores y cantidades de tu canasta.
+                Como invitado, tu lista de compras y tus preferencias de tarjetas se guardan en
+                este navegador (<code className="text-[var(--ink)]">canastape-basket</code>). Para
+                la lista guardamos los productos y sus cantidades. Si ingresas un correo para una
+                alerta de invitado, se conserva en el navegador. Los enlaces compartidos por
+                WhatsApp o por copia incluyen los identificadores, cantidades y programas de
+                tarjetas seleccionados.
               </p>
             </section>
 

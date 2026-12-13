@@ -210,6 +210,7 @@ serving-setup:
 	fi
 	uv pip install --python $(VENV_SERVING)/bin/python -r services/serving-exporter/requirements.txt -r services/catalog-deals-service/requirements.txt -r services/basket-optimizer-service/requirements.txt
 	uv pip install --python $(VENV_SERVING)/bin/python --no-deps -e packages/pricing-core-py -e services/serving-exporter -e services/catalog-deals-service -e services/basket-optimizer-service
+	uv pip install --python $(VENV_SERVING)/bin/python -e services/user-account-service
 
 serving-export:
 	$(VENV_SERVING)/bin/python -m serving_exporter.build --data-dir $(SERVING_DATA_DIR) --out-dir $(SERVING_OUT_DIR) $(SERVING_FLAGS)
@@ -218,7 +219,7 @@ serving-publish:
 	set -a; [ -f $(HOME)/.config/retail-intel-pe/env ] && . $(HOME)/.config/retail-intel-pe/env; set +a; $(VENV_SERVING)/bin/python -m serving_exporter.publish --data-dir $(SERVING_DATA_DIR) --out-dir $(SERVING_OUT_DIR) $(SERVING_PUBLISH_FLAGS)
 
 serving-up:
-	docker compose -f docker-compose.serving.yml up -d --build
+	set -a; [ -f $(HOME)/.config/retail-intel-pe/env ] && . $(HOME)/.config/retail-intel-pe/env; set +a; docker compose -f docker-compose.serving.yml up -d --build
 
 serving-down:
 	docker compose -f docker-compose.serving.yml down
@@ -236,8 +237,8 @@ serving-obs-validate:
 	docker run --rm --entrypoint amtool -v "$(CURDIR)/ops/serving/alertmanager.yml:/etc/alertmanager/alertmanager.yml:ro" prom/alertmanager:v0.35.1 check-config /etc/alertmanager/alertmanager.yml
 
 verify-serving:
-	$(VENV_SERVING)/bin/pytest -o addopts="" -q tests/test_pricing_core.py tests/test_serving_contracts.py tests/test_serving_exporter.py tests/test_serving_publish.py tests/test_catalog_deals_service.py tests/test_basket_optimizer_service.py tests/test_repo_hygiene.py tests/test_notificador.py tests/test_alert_bridge.py tests/test_ops_alerting.py
-	$(VENV_SERVING)/bin/ruff check packages/ services/ tests/test_pricing_core.py tests/test_serving_contracts.py tests/test_serving_exporter.py tests/test_serving_publish.py tests/test_catalog_deals_service.py tests/test_basket_optimizer_service.py tests/test_notificador.py tests/test_alert_bridge.py tests/test_ops_alerting.py
+	$(VENV_SERVING)/bin/pytest -o addopts="" -q tests/test_pricing_core.py tests/test_serving_contracts.py tests/test_serving_exporter.py tests/test_serving_publish.py tests/test_catalog_deals_service.py tests/test_basket_optimizer_service.py tests/test_user_account_service.py tests/test_repo_hygiene.py tests/test_notificador.py tests/test_alert_bridge.py tests/test_ops_alerting.py
+	$(VENV_SERVING)/bin/ruff check packages/ services/ tests/test_pricing_core.py tests/test_serving_contracts.py tests/test_serving_exporter.py tests/test_serving_publish.py tests/test_catalog_deals_service.py tests/test_basket_optimizer_service.py tests/test_user_account_service.py tests/test_notificador.py tests/test_alert_bridge.py tests/test_ops_alerting.py
 	$(VENV_SERVING)/bin/mypy packages/ services/
 
 web-setup:

@@ -43,6 +43,7 @@ class CatalogSnapshotState:
     manifest_trade_items: int = 0
     manifest_audited_deals: int = 0
     manifest_isolated_n2: int = 0
+    typesense_collection_name: str | None = None
 
 
 def _parse_utc_epoch(raw: object) -> float | None:
@@ -139,6 +140,8 @@ class CatalogSnapshotManager:
 
         counts = manifest.get("counts") or {}
         sanitization = manifest.get("sanitization") or {}
+        typesense = manifest.get("typesense")
+        collection_name = typesense.get("collection_name") if isinstance(typesense, dict) else None
         self._state = CatalogSnapshotState(
             snapshot_id=snapshot_id,
             data_dt=data_dt,
@@ -153,6 +156,7 @@ class CatalogSnapshotManager:
             manifest_trade_items=int(counts.get("trade_items", ti_count)),
             manifest_audited_deals=int(counts.get("audited_deals_5pct", 0)),
             manifest_isolated_n2=int(sanitization.get("isolated_suspect_n2_offers", 0)),
+            typesense_collection_name=collection_name if isinstance(collection_name, str) else None,
         )
         if self._on_reload_ok is not None:
             self._on_reload_ok(self._state)

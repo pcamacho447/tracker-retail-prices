@@ -2,10 +2,15 @@
 
 from __future__ import annotations
 
+import re
 import threading
 import time
 
 import httpx
+
+from catalog_deals_service.schemas import CardProgram
+
+_COLLECTION_NAME = re.compile(r"[A-Za-z0-9_-]+")
 
 
 class TypesenseUnavailableError(RuntimeError):
@@ -77,7 +82,21 @@ class TypesenseClient:
         sort: str,
         page: int,
         page_size: int,
+        card_program: CardProgram | None = None,
+        is_fake_discount: bool | None = None,
+        collection_name: str | None = None,
     ) -> tuple[int, list[str]]:
+        collection = self._alias_name
+        if card_program is not None or is_fake_discount is not None:
+            # The alias can move before the SQLite snapshot changes.
+            if (
+                collection_name is None
+                or collection_name == self._alias_name
+                or not _COLLECTION_NAME.fullmatch(collection_name)
+            ):
+                raise TypesenseUnavailableError("Snapshot has no valid Typesense collection")
+            collection = collection_name
+
         query_text = q.strip() or "*"
         filters: list[str] = []
         if department:
@@ -94,6 +113,10 @@ class TypesenseClient:
             filters.append("has_promo_offer:=true")
         if has_real_drop:
             filters.append("has_real_drop:=true")
+        if card_program is not None:
+            filters.append(f"card_programs:={_escape_ts_value(card_program)}")
+        if is_fake_discount is not None:
+            filters.append(f"has_fake_discount:={'true' if is_fake_discount else 'false'}")
 
         if sort == "price_asc":
             sort_by = "min_effective_cents:asc,n_retailers:desc"
@@ -124,7 +147,7 @@ class TypesenseClient:
 
         try:
             resp = self._client.get(
-                f"/collections/{self._alias_name}/documents/search",
+                f"/collections/{collection}/documents/search",
                 params=params,
             )
             if resp.status_code != 200:

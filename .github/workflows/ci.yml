@@ -154,6 +154,7 @@ jobs:
             services/serving-exporter/requirements.txt
             services/catalog-deals-service/requirements.txt
             services/basket-optimizer-service/requirements.txt
+            services/user-account-service/pyproject.toml
 
       - name: Install serving dependencies in isolated virtualenv
         run: |
@@ -163,6 +164,7 @@ jobs:
             -r services/serving-exporter/requirements.txt \
             -r services/catalog-deals-service/requirements.txt \
             -r services/basket-optimizer-service/requirements.txt \
+            -e services/user-account-service \
             "ruff==0.17.6" "mypy==1.20.2"
           "${{ runner.temp }}/venv-serving/bin/pip" install --no-deps \
             -e packages/pricing-core-py \

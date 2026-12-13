@@ -15,7 +15,7 @@ describe("AdSlot", () => {
     expect(screen.queryByText("Publicidad")).not.toBeInTheDocument();
   });
 
-  it("renders accessible CLS=0 container with min-h classes in preview mode", () => {
+  it("renders compact preview slots and reserves the sidebar on desktop", () => {
     vi.stubEnv("VITE_ADSENSE_PREVIEW", "true");
 
     const { rerender } = render(<AdSlot slotId="slot-in-feed" variant="in-feed" />);
@@ -29,7 +29,7 @@ describe("AdSlot", () => {
 
     rerender(<AdSlot slotId="slot-mid" variant="mid-detail" />);
     const asideMid = screen.getByRole("complementary", { name: "Publicidad" });
-    expect(asideMid).toHaveClass("min-h-[250px]", "lg:min-h-[90px]");
+    expect(asideMid).toHaveClass("min-h-[100px]", "lg:min-h-[90px]");
 
     rerender(<AdSlot slotId="slot-post" variant="post-list" />);
     const asidePost = screen.getByRole("complementary", { name: "Publicidad" });

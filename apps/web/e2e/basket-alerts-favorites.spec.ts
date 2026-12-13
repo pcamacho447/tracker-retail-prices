@@ -18,47 +18,69 @@ test.describe("Basket, favorites & price alerts persistence", () => {
     const mainNav = page.getByRole("navigation", {
       name: "Navegación principal",
     });
-    await mainNav.getByRole("link", { name: /Mi Lista/i }).click();
+    await mainNav.getByRole("button", { name: /^Mi Lista 1\b/ }).click();
+    const basket = page.getByRole("dialog", { name: "Mi Lista" });
+    await expect(
+      basket.getByRole("link", { name: productName, exact: true }),
+    ).toBeVisible();
+    await basket.getByRole("link", { name: "Optimizador y Duelo" }).click();
 
     await expect(page).toHaveURL(/\/lista/);
+    await expect(basket).toBeHidden();
     await expect(
       page.getByRole("heading", { level: 1, name: "Mi Lista Inteligente" }),
     ).toBeVisible();
-    await expect(page.getByText(productName)).toBeVisible();
-    await expect(page.getByText(/Mejor tienda única/i)).toBeVisible();
-    await expect(page.getByText(/Split óptimo/i)).toBeVisible();
+    const main = page.getByRole("main");
+    const productLink = main.getByRole("link", {
+      name: productName,
+      exact: true,
+    });
+    const result = main.getByRole("region", {
+      name: "Resultado de la optimización",
+    });
+    const singleStoreRanking = main.getByRole("region", {
+      name: "Comparación en una sola tienda",
+    });
+    await expect(productLink).toBeVisible();
+    await expect(singleStoreRanking).toBeVisible();
     await expect(
-      page.locator("main .price-pen").first(),
-    ).toHaveText(/S\/\s*\d+\.\d{2}/);
+      result.getByRole("heading", { name: "Mejor 1 sola tienda" }),
+    ).toBeVisible();
+    const estimatedTotal = result.getByText("Total estimado", { exact: true });
+    await expect(estimatedTotal).toBeVisible();
+    await expect(
+      result.getByRole("paragraph").filter({ hasText: /^S\/ [\d,]+\.\d{2}$/ }),
+    ).toBeVisible();
 
     await page.reload();
     await expect(page.getByTestId("nav-basket-count")).toHaveText("1");
-    await expect(page.getByText(productName)).toBeVisible();
-    await expect(page.getByText(/Mejor tienda única/i)).toBeVisible();
+    await expect(productLink).toBeVisible();
+    await expect(estimatedTotal).toBeVisible();
 
     const qtyOptimizePromise = page.waitForResponse(
       (res) =>
-        res.url().includes("/api/v1/basket/optimize") &&
+        new URL(res.url()).pathname === "/api/v1/basket/optimize" &&
         res.request().method() === "POST" &&
-        res.status() === 200,
+        res.status() === 200 &&
+        res.request().postDataJSON().items?.[0]?.qty === 2,
     );
-    await page
-      .locator("main")
-      .getByRole("button", { name: /^Aumentar /i })
-      .first()
+    await main
+      .getByRole("button", { name: `Aumentar ${productName}`, exact: true })
       .click();
     await qtyOptimizePromise;
     await expect(page.getByTestId("nav-basket-count")).toHaveText("2");
 
-    const cardBtn = page.getByRole("button", {
-      name: "Cencosud",
+    const cardBtn = main.getByRole("button", {
+      name: "Tarjeta Cencosud",
       exact: true,
     });
+    await expect(cardBtn).toHaveAttribute("aria-pressed", "false");
     const cardOptimizePromise = page.waitForResponse(
       (res) =>
-        res.url().includes("/api/v1/basket/optimize") &&
+        new URL(res.url()).pathname === "/api/v1/basket/optimize" &&
         res.request().method() === "POST" &&
-        res.status() === 200,
+        res.status() === 200 &&
+        res.request().postDataJSON().cards_held?.includes("Cencosud"),
     );
     await cardBtn.click();
     await cardOptimizePromise;
@@ -66,9 +88,8 @@ test.describe("Basket, favorites & price alerts persistence", () => {
 
     await page.reload();
     await expect(page.getByTestId("nav-basket-count")).toHaveText("2");
-    await expect(
-      page.getByRole("button", { name: "Cencosud", exact: true }),
-    ).toHaveAttribute("aria-pressed", "true");
+    await expect(cardBtn).toHaveAttribute("aria-pressed", "true");
+    await expect(estimatedTotal).toBeVisible();
 
     const stored = await page.evaluate(() =>
       localStorage.getItem("canastape-basket"),
@@ -97,26 +118,39 @@ test.describe("Basket, favorites & price alerts persistence", () => {
       name: "Navegación principal",
     });
     await mainNav.getByRole("button", { name: /^Favoritos/i }).click();
-    const dialog = page.getByRole("dialog");
+    const dialog = page.getByRole("dialog", { name: "Mis Favoritos" });
     await expect(dialog).toBeVisible();
     await expect(
       dialog.getByRole("heading", { name: "Mis Favoritos" }),
     ).toBeVisible();
-    await expect(dialog.getByText(productName)).toBeVisible();
+    const favorite = dialog.getByRole("link", {
+      name: productName,
+      exact: true,
+    });
+    await expect(favorite).toBeVisible();
 
     await page.reload();
     await expect(page.getByTestId("nav-favorites-count")).toHaveText("1");
 
     await mainNav.getByRole("button", { name: /^Favoritos/i }).click();
     await expect(dialog).toBeVisible();
-    await expect(dialog.getByText(productName)).toBeVisible();
+    await expect(favorite).toBeVisible();
 
-    await dialog.getByRole("button", { name: "Quitar" }).click();
+    await dialog
+      .getByRole("button", {
+        name: `Quitar ${productName} de favoritos`,
+        exact: true,
+      })
+      .click();
     await expect(
-      dialog.getByText("Aún no tienes favoritos"),
+      dialog.getByText(/^Aún no tienes favoritos\./),
     ).toBeVisible();
     await dialog.getByRole("button", { name: "Cerrar favoritos" }).click();
     await expect(dialog).toBeHidden();
+    await expect(page.getByTestId("nav-favorites-count")).toHaveCount(0);
+    await expect(
+      page.getByRole("button", { name: "Guardar en favoritos" }),
+    ).toHaveAttribute("aria-pressed", "false");
   });
 
   test("PriceAlertModal flow: create valid alert, confirm UI feedback & verify persistence", async ({
@@ -125,7 +159,9 @@ test.describe("Basket, favorites & price alerts persistence", () => {
     await openComparableProductFromCatalog(page, { query: "aceite" });
 
     await page.getByRole("button", { name: "Crear alerta" }).click();
-    const dialog = page.getByRole("dialog");
+    const dialog = page.getByRole("dialog", {
+      name: "Alerta de bajada de precio",
+    });
     await expect(dialog).toBeVisible();
     await expect(
       dialog.getByRole("heading", { name: "Alerta de bajada de precio" }),
@@ -144,6 +180,7 @@ test.describe("Basket, favorites & price alerts persistence", () => {
     await dialog.getByRole("button", { name: "Guardar alerta" }).click();
 
     await expect(dialog.getByText("Alerta guardada")).toBeVisible();
+    await expect(dialog.getByText(/Guardada en este navegador\./)).toBeVisible();
     await expect(
       dialog.getByText("qa.e2e@canastape.test"),
     ).toBeVisible();
